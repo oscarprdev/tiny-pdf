@@ -1,0 +1,15 @@
+# env / secrets
+.env
+
+# backend
+backend/data/
+backend/bin/
+
+# frontend
+frontend/node_modules/
+frontend/dist/
+frontend/tmp/
+
+# os / editor
+.DS_Store
+.raycast/
