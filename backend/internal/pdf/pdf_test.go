@@ -1,0 +1,121 @@
+package pdf
+
+import (
+	"bytes"
+	"reflect"
+	"testing"
+)
+
+func fieldMap(t *testing.T, data []byte) map[string]Field {
+	t.Helper()
+	d, err := Open(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := map[string]Field{}
+	for _, f := range d.Fields() {
+		m[f.Name] = f
+	}
+	return m
+}
+
+func TestParseValues(t *testing.T) {
+	cases := map[string]Object{
+		`(a\(b\)c\\ \101\n)`:   String("a(b)c\\ A\n"),
+		`(nested (parens) ok)`: String("nested (parens) ok"),
+		`<48 656C6C6F7>`:       String("Hellop"),
+		`/A#20B`:               Name("A B"),
+		`[1 -2 3.5 4 0 R /N]`:  Array{1, -2, 3.5, Ref{4, 0}, Name("N")},
+		`<</K [true null] /S (x)>>`: Dict{
+			"K": Array{true, nil},
+			"S": String("x"),
+		},
+	}
+	for src, want := range cases {
+		p := &parser{b: []byte(src)}
+		got, err := p.parse()
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: got %#v (%v), want %#v", src, got, err, want)
+		}
+	}
+}
+
+func TestTextRoundTrip(t *testing.T) {
+	for _, s := range []string{"plain", "Café", "✓ done — 日本"} {
+		if got := decodeText(encodeText(s)); got != s {
+			t.Errorf("round trip %q = %q", s, got)
+		}
+	}
+}
+
+func TestReadAndFill(t *testing.T) {
+	for _, compressed := range []bool{false, true} {
+		src := Sample(compressed)
+		fields := fieldMap(t, src)
+		want := map[string]Field{
+			"name":       {Name: "name", Type: "text", Value: "Ada Lovelace"},
+			"email":      {Name: "email", Type: "text"},
+			"notes":      {Name: "notes", Type: "text", Value: "Edit me on the right (and watch the PDF)", Multiline: true},
+			"newsletter": {Name: "newsletter", Type: "checkbox", Value: "Off", Options: []string{"Yes"}},
+			"plan":       {Name: "plan", Type: "radio", Value: "basic", Options: []string{"basic", "pro"}},
+			"country":    {Name: "country", Type: "choice", Value: "Spain", Options: []string{"Spain", "France", "Portugal", "Italy"}},
+		}
+		if !reflect.DeepEqual(fields, want) {
+			t.Fatalf("compressed=%v fields:\n got %+v\nwant %+v", compressed, fields, want)
+		}
+
+		d, _ := Open(src)
+		out, err := d.Fill(map[string]string{
+			"name": "Grace Hopper", "notes": "Line one\nCafé ✓", "newsletter": "true",
+			"plan": "pro", "country": "France", "unknown": "x",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.HasPrefix(out, src) {
+			t.Fatal("update must append to the original bytes")
+		}
+		got := fieldMap(t, out)
+		for name, v := range map[string]string{"name": "Grace Hopper", "notes": "Line one\nCafé ✓", "newsletter": "Yes", "plan": "pro", "country": "France", "email": ""} {
+			if got[name].Value != v {
+				t.Errorf("compressed=%v %s = %q, want %q", compressed, name, got[name].Value, v)
+			}
+		}
+
+		// A second update chains onto the first through /Prev.
+		d2, _ := Open(out)
+		out2, err := d2.Fill(map[string]string{"email": "grace@navy.mil", "newsletter": "Off"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = fieldMap(t, out2)
+		if got["email"].Value != "grace@navy.mil" || got["newsletter"].Value != "Off" || got["name"].Value != "Grace Hopper" {
+			t.Errorf("compressed=%v second update: %+v", compressed, got)
+		}
+
+		// No changes means no new bytes.
+		d3, _ := Open(out2)
+		same, _ := d3.Fill(map[string]string{"email": "grace@navy.mil"})
+		if !bytes.Equal(same, out2) {
+			t.Error("unchanged values should not grow the file")
+		}
+	}
+}
+
+func TestReconstructBrokenXref(t *testing.T) {
+	src := Sample(false)
+	broken := bytes.Replace(src, []byte("startxref\n"), []byte("startxref\n9"), 1)
+	if f := fieldMap(t, broken); f["name"].Value != "Ada Lovelace" {
+		t.Fatalf("reconstruct failed: %+v", f)
+	}
+}
+
+func TestRejectsEncryptedAndJunk(t *testing.T) {
+	if _, err := Open([]byte("hello")); err == nil {
+		t.Error("junk should fail")
+	}
+	enc := bytes.Replace(Sample(false), []byte("/Root 1 0 R"), []byte("/Root 1 0 R /Encrypt << >>"), 1)
+	if _, err := Open(enc); err != ErrEncrypted {
+		t.Errorf("want ErrEncrypted, got %v", err)
+	}
+}
