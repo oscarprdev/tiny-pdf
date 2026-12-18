@@ -12,7 +12,7 @@ import (
 type Field struct {
 	Name      string   `json:"name"`
 	Label     string   `json:"label,omitempty"` // tooltip (/TU), friendlier than Name
-	Type      string   `json:"type"` // text | checkbox | radio | choice
+	Type      string   `json:"type"`            // text | checkbox | radio | choice
 	Value     string   `json:"value"`
 	Options   []string `json:"options,omitempty"`
 	Multiline bool     `json:"multiline,omitempty"`

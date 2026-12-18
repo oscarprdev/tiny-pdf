@@ -1,0 +1,251 @@
+// Package api exposes the PDF store over a small JSON/HTTP API.
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"tinypdf/internal/pdf"
+	"tinypdf/internal/storage"
+)
+
+const maxUpload = 25 << 20 // 25 MB
+
+var (
+	validID = regexp.MustCompile(`^[0-9]+-[A-Za-z0-9._-]+\.pdf$`)
+	unsafe  = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
+)
+
+// File is a stored PDF as the frontend sees it.
+type File struct {
+	ID      string    `json:"id"`
+	Name    string    `json:"name"`
+	Size    int64     `json:"size"`
+	Updated time.Time `json:"updated"`
+}
+
+// Server handles /api/* and optionally serves the built frontend.
+type Server struct {
+	store     storage.Storage
+	staticDir string
+	mu        sync.Mutex // serializes read-modify-write of PDFs
+}
+
+// New wires the server to a storage provider.
+func New(store storage.Storage, staticDir string) *Server {
+	return &Server{store: store, staticDir: staticDir}
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	start := time.Now()
+	rec := &statusRecorder{ResponseWriter: w, status: 200}
+	s.route(rec, r)
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		log.Printf("%s %s %d %s", r.Method, r.URL.Path, rec.status, time.Since(start).Round(time.Millisecond))
+	}
+}
+
+func (s *Server) route(w http.ResponseWriter, r *http.Request) {
+	path := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/pdfs"), "/")
+	if !strings.HasPrefix(r.URL.Path, "/api/") {
+		s.static(w, r)
+		return
+	}
+	if !strings.HasPrefix(r.URL.Path, "/api/pdfs") {
+		fail(w, http.StatusNotFound, "not found")
+		return
+	}
+	id, sub, _ := strings.Cut(path, "/")
+	if id != "" && !validID.MatchString(id) {
+		fail(w, http.StatusBadRequest, "invalid id")
+		return
+	}
+	switch {
+	case id == "" && r.Method == http.MethodGet:
+		s.list(w, r)
+	case id == "" && r.Method == http.MethodPost:
+		s.upload(w, r)
+	case sub == "" && r.Method == http.MethodGet:
+		s.download(w, r, id)
+	case sub == "" && r.Method == http.MethodDelete:
+		s.delete(w, r, id)
+	case sub == "fields" && r.Method == http.MethodGet:
+		s.fields(w, r, id)
+	case sub == "fields" && r.Method == http.MethodPut:
+		s.fill(w, r, id)
+	default:
+		fail(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+func (s *Server) list(w http.ResponseWriter, r *http.Request) {
+	objs, err := s.store.List(r.Context())
+	if err != nil {
+		fail(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	files := []File{}
+	for i := len(objs) - 1; i >= 0; i-- { // newest first (ids start with a timestamp)
+		if o := objs[i]; validID.MatchString(o.Key) {
+			files = append(files, File{ID: o.Key, Name: displayName(o.Key), Size: o.Size, Updated: o.Updated})
+		}
+	}
+	reply(w, http.StatusOK, files)
+}
+
+func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxUpload))
+	if err != nil {
+		fail(w, http.StatusRequestEntityTooLarge, "file too large (max 25 MB)")
+		return
+	}
+	if _, err := pdf.Open(data); err != nil {
+		fail(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	name := unsafe.ReplaceAllString(strings.TrimSuffix(filepath.Base(r.URL.Query().Get("name")), ".pdf"), "-")
+	if name = strings.Trim(name, "-."); name == "" {
+		name = "document"
+	}
+	id := fmt.Sprintf("%d-%s.pdf", time.Now().UnixMilli(), name)
+	if err := s.store.Put(r.Context(), id, data); err != nil {
+		fail(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	reply(w, http.StatusCreated, File{ID: id, Name: displayName(id), Size: int64(len(data)), Updated: time.Now()})
+}
+
+func (s *Server) download(w http.ResponseWriter, r *http.Request, id string) {
+	data, ok := s.get(w, r, id)
+	if !ok {
+		return
+	}
+	disposition := "inline"
+	if r.URL.Query().Has("download") {
+		disposition = "attachment"
+	}
+	w.Header().Set("Content-Type", "application/pdf")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("%s; filename=%q", disposition, displayName(id)))
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write(data)
+}
+
+func (s *Server) delete(w http.ResponseWriter, r *http.Request, id string) {
+	if err := s.store.Delete(r.Context(), id); err != nil && !errors.Is(err, storage.ErrNotFound) {
+		fail(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) fields(w http.ResponseWriter, r *http.Request, id string) {
+	data, ok := s.get(w, r, id)
+	if !ok {
+		return
+	}
+	doc, err := pdf.Open(data)
+	if err != nil {
+		fail(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	reply(w, http.StatusOK, doc.Fields())
+}
+
+// fill applies {"field name": "value"} and stores the updated PDF.
+func (s *Server) fill(w http.ResponseWriter, r *http.Request, id string) {
+	var values map[string]string
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&values); err != nil {
+		fail(w, http.StatusBadRequest, "body must be a JSON object of field name to value")
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	data, ok := s.get(w, r, id)
+	if !ok {
+		return
+	}
+	doc, err := pdf.Open(data)
+	if err != nil {
+		fail(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	out, err := doc.Fill(values)
+	if err != nil {
+		fail(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	if len(out) != len(data) {
+		if err := s.store.Put(r.Context(), id, out); err != nil {
+			fail(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		if doc, err = pdf.Open(out); err != nil {
+			fail(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+	reply(w, http.StatusOK, doc.Fields())
+}
+
+func (s *Server) get(w http.ResponseWriter, r *http.Request, id string) ([]byte, bool) {
+	data, err := s.store.Get(r.Context(), id)
+	if errors.Is(err, storage.ErrNotFound) {
+		fail(w, http.StatusNotFound, "pdf not found")
+		return nil, false
+	}
+	if err != nil {
+		fail(w, http.StatusBadGateway, err.Error())
+		return nil, false
+	}
+	return data, true
+}
+
+// static serves the built frontend (single page app) when configured.
+func (s *Server) static(w http.ResponseWriter, r *http.Request) {
+	if s.staticDir == "" {
+		http.NotFound(w, r)
+		return
+	}
+	p := filepath.Join(s.staticDir, filepath.Clean("/"+r.URL.Path))
+	if info, err := os.Stat(p); err != nil || info.IsDir() {
+		p = filepath.Join(s.staticDir, "index.html")
+	}
+	http.ServeFile(w, r, p)
+}
+
+func displayName(id string) string {
+	if _, rest, ok := strings.Cut(id, "-"); ok {
+		return rest
+	}
+	return id
+}
+
+func reply(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(v)
+}
+
+func fail(w http.ResponseWriter, status int, msg string) {
+	reply(w, status, map[string]string{"error": msg})
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *statusRecorder) WriteHeader(code int) {
+	r.status = code
+	r.ResponseWriter.WriteHeader(code)
+}
