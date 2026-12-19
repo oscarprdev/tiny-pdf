@@ -69,8 +69,23 @@ func (d *Doc) EditText(req TextRequest) ([]byte, TextEdit, error) {
 		}
 		edit = TextEdit{Page: req.Page, ID: m.id, Original: m.orig, Text: req.Text}
 	} else {
+		if e, ok := r.exactEdit(req); ok {
+			return d.data, e, nil // the selection is an existing edit: reuse it
+		}
+		nextID := r.lastID + 1 // ids are never reused, even for dissolved edits
+		// Earlier edits the selection touches become plain text again; the
+		// new edit takes their place. The operator count stays the same, so
+		// the run numbers of the selection still match.
+		if ids := r.overlapping(req); len(ids) > 0 {
+			for _, m := range r.markers {
+				if ids[m.id] && m.end > m.op {
+					ops[m.op] = op{args: []Object{Name("TinyPrev"), Dict{"Id": m.id}}, name: "BDC"}
+				}
+			}
+			r = d.renderOps(pg, req.Page, nil, ops)
+		}
 		var err error
-		if repl, edit, helv, err = r.newEdit(req, ops); err != nil {
+		if repl, edit, helv, err = r.newEdit(req, ops, nextID); err != nil {
 			return nil, TextEdit{}, err
 		}
 	}
@@ -99,26 +114,73 @@ func (d *Doc) EditText(req TextRequest) ([]byte, TextEdit, error) {
 // newEdit wraps the selected glyphs in a TinyEdit marker. A selection
 // inside one run keeps its exact glyphs; the text of later runs it covers
 // is removed while their spacing is kept, so nothing else on the page moves.
-func (r *renderer) newEdit(req TextRequest, ops []op) (map[int][]op, TextEdit, bool, error) {
+// involved lists the runs a selection spans, nil when it does not match
+// the page (made on an older version of it).
+func (r *renderer) involved(req TextRequest) []*run {
+	if req.Start == nil || req.End == nil {
+		return nil
+	}
+	var out []*run
+	for _, rn := range r.runs {
+		if rn.op >= req.Start.Run && rn.op <= req.End.Run {
+			out = append(out, rn)
+		}
+	}
+	if len(out) == 0 || out[0].op != req.Start.Run || out[len(out)-1].op != req.End.Run {
+		return nil
+	}
+	return out
+}
+
+// overlapping returns the ids of earlier edits the selection touches.
+func (r *renderer) overlapping(req TextRequest) map[int]bool {
+	ids := map[int]bool{}
+	for _, rn := range r.involved(req) {
+		if rn.edit != 0 {
+			ids[rn.edit] = true
+		}
+	}
+	return ids
+}
+
+// exactEdit reports whether the selection covers exactly one earlier edit:
+// all of its text and nothing else.
+func (r *renderer) exactEdit(req TextRequest) (TextEdit, bool) {
+	inv := r.involved(req)
+	if len(inv) == 0 || inv[0].edit == 0 || req.Start.Offset != 0 || req.End.Offset != utf16Len(inv[len(inv)-1].text) {
+		return TextEdit{}, false
+	}
+	id, n := inv[0].edit, 0
+	for _, rn := range inv {
+		if rn.edit != id {
+			return TextEdit{}, false
+		}
+	}
+	for _, rn := range r.runs {
+		if rn.edit == id {
+			n++
+		}
+	}
+	for _, m := range r.markers {
+		if m.id == id && n == len(inv) && m.text == req.Selected {
+			return TextEdit{Page: req.Page, ID: m.id, Original: m.orig, Text: m.text}, true
+		}
+	}
+	return TextEdit{}, false
+}
+
+func (r *renderer) newEdit(req TextRequest, ops []op, nextID int) (map[int][]op, TextEdit, bool, error) {
 	none := TextEdit{}
 	if req.Start == nil || req.End == nil {
 		return nil, none, false, errors.New("missing selection")
 	}
-	var involved []*run
-	for _, rn := range r.runs {
-		if rn.op >= req.Start.Run && rn.op <= req.End.Run {
-			involved = append(involved, rn)
-		}
-	}
-	if len(involved) == 0 || involved[0].op != req.Start.Run || involved[len(involved)-1].op != req.End.Run {
+	involved := r.involved(req)
+	if involved == nil {
 		return nil, none, false, ErrStale
 	}
 	sr, er := involved[0], involved[len(involved)-1]
 	selected := ""
 	for _, rn := range involved {
-		if rn.edit != 0 {
-			return nil, none, false, errors.New("the selection overlaps an earlier edit, change that one in the side panel")
-		}
 		lo, hi := 0, utf16Len(rn.text)
 		if rn == sr {
 			lo = req.Start.Offset
@@ -136,10 +198,7 @@ func (r *renderer) newEdit(req TextRequest, ops []op) (map[int][]op, TextEdit, b
 		return nil, none, false, errors.New("select some text first")
 	}
 
-	id := 1
-	for _, m := range r.markers {
-		id = max(id, m.id+1)
-	}
+	id := nextID
 	var text strings.Builder
 	for i, rn := range involved {
 		lo, hi := 0, len(rn.glyphs)

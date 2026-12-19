@@ -44,6 +44,12 @@ func pageRuns(t *testing.T, data []byte) ([]textRun, []TextEdit) {
 	return runs, edits
 }
 
+func mustRuns(t *testing.T, data []byte) []textRun {
+	t.Helper()
+	runs, _ := pageRuns(t, data)
+	return runs
+}
+
 func findRun(t *testing.T, runs []textRun, text string) int {
 	t.Helper()
 	for _, r := range runs {
@@ -109,16 +115,39 @@ func TestEditTextInOneRun(t *testing.T) {
 		t.Fatalf("fallback font: %s", texts(runs))
 	}
 
-	// Selecting across the edit is refused, stale selections are detected.
+	// Stale selections are detected.
 	d, _ := Open(out)
 	runs, _ = pageRuns(t, out)
 	first := runs[0].op
 	if _, _, err := d.EditText(TextRequest{Start: &TextPos{first, 0}, End: &TextPos{first, 3}, Selected: "nope"}); !errors.Is(err, ErrStale) {
 		t.Errorf("want ErrStale, got %v", err)
 	}
+
+	// Selecting exactly an edit returns it and changes nothing.
+	mid := findRun(t, runs, "Café ??")
+	same, e, err := d.EditText(TextRequest{Start: &TextPos{mid, 0}, End: &TextPos{mid, 7}, Selected: "Café ??"})
+	if err != nil || e.ID != 1 || e.Text != "Café ??" || !bytes.Equal(same, out) {
+		t.Fatalf("exact selection: %+v %v", e, err)
+	}
+
+	// Selecting across the edit replaces it with a new one.
 	prefix, last := findRun(t, runs, "Tiny PDF "), findRun(t, runs, " form")
-	if _, _, err := d.EditText(TextRequest{Start: &TextPos{prefix, 5}, End: &TextPos{last, 3}, Selected: "PDF Café ?? f"}); err == nil || errors.Is(err, ErrStale) {
-		t.Errorf("overlapping selection should be refused, got %v", err)
+	over, e := edit(t, out, TextRequest{Start: &TextPos{prefix, 5}, End: &TextPos{last, 3}, Selected: "PDF Café ?? fo"})
+	if e.ID != 2 || e.Original != "PDF Café ?? fo" {
+		t.Fatalf("overlapping edit = %+v", e)
+	}
+	if _, edits := pageRuns(t, over); len(edits) != 1 || edits[0].ID != 2 {
+		t.Fatalf("the earlier edit should be gone: %+v", edits)
+	}
+	over, _ = edit(t, over, TextRequest{Edit: 2, Text: "X"})
+	if got := texts(mustRuns(t, over)); !strings.Contains(got, "Tiny |X|rm") {
+		t.Fatalf("after replacing: %s", got)
+	}
+	// A third edit over the second gets a fresh id, never a replaced one.
+	r2 := mustRuns(t, over)
+	x := findRun(t, r2, "X")
+	if _, e = edit(t, over, TextRequest{Start: &TextPos{x, 0}, End: &TextPos{findRun(t, r2, "rm"), 1}, Selected: "Xr"}); e.ID != 3 {
+		t.Fatalf("id reused: %+v", e)
 	}
 
 	// Rewrite drops the history but keeps the result.

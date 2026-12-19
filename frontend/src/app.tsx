@@ -196,8 +196,10 @@ export const App = component$(() => {
       created = await runSave(() => api.createEdit(id, sel));
     });
     if (!created || state.selected !== id) return;
-    state.edits = [...state.edits.filter((e) => editKey(e) !== editKey(created!)), created];
     const key = editKey(created);
+    state.panel = "edit";
+    await render(id, true); // reload the list: edits the selection replaced are gone
+    if (!state.edits.some((e) => editKey(e) === key)) state.edits = [...state.edits, created];
     setTimeout(() => {
       const input = document.querySelector<HTMLTextAreaElement>(`[data-edit="${key}"]`);
       input?.focus();

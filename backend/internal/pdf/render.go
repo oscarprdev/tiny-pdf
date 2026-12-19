@@ -111,14 +111,20 @@ type renderer struct {
 	runs     []*run
 	markers  []*marker
 	marks    []int // open marked-content sequences (TinyEdit id or 0)
+	lastID   int   // highest edit id used on the page, replaced edits included
 	depth    int
 }
 
 const textScale = 100.0 // SVG font-size; the matrix scales it back
 
 func (d *Doc) renderPage(pg page, index int, imageURL func(int) string) (*renderer, []op) {
-	r := &renderer{d: d, prefix: fmt.Sprintf("p%d", index), imageURL: imageURL, fonts: map[Ref]*font{}}
 	ops := parseContent(d.content(pg))
+	return d.renderOps(pg, index, imageURL, ops), ops
+}
+
+// renderOps renders a page from the given content operations.
+func (d *Doc) renderOps(pg page, index int, imageURL func(int) string, ops []op) *renderer {
+	r := &renderer{d: d, prefix: fmt.Sprintf("p%d", index), imageURL: imageURL, fonts: map[Ref]*font{}}
 	fresh := func() *gstate {
 		return &gstate{ctm: identity, fill: "#000", stroke: "#000", fillA: 1, strokeA: 1, lw: 1, th: 1}
 	}
@@ -133,7 +139,7 @@ func (d *Doc) renderPage(pg page, index int, imageURL func(int) string) (*render
 			}
 		}
 	}
-	return r, ops
+	return r
 }
 
 // Pages renders every page and lists the text edits found in them.
@@ -394,6 +400,11 @@ func (r *renderer) exec(ops []op, res Dict, gs *gstate, top bool) {
 				orig, _ := d.Resolve(props["Orig"]).(String)
 				r.markers = append(r.markers, &marker{id: id, op: i, end: -1, orig: decodeText(orig), font: gs.font, fontName: gs.fontName, size: gs.size,
 					tc: gs.tc, tw: gs.tw, fit: d.num(props["Fit"]), tz: d.num(props["Tz"])})
+				r.lastID = max(r.lastID, id)
+			}
+			if top && o.name == "BDC" && len(o.args) == 2 && o.args[0] == Name("TinyPrev") {
+				prev, _ := d.int(d.dict(o.args[1])["Id"]) // a replaced edit
+				r.lastID = max(r.lastID, prev)
 			}
 			r.marks = append(r.marks, id)
 		case "EMC":
