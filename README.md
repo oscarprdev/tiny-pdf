@@ -38,9 +38,20 @@ Copy `.env.example` to `.env` and fill in an R2 API token (Object Read & Write) 
 3. Each edit in the form is debounced (300 ms) and sent as `{"field": "value"}`. The backend writes the new values as an **incremental update** (the original bytes stay untouched), with fresh appearance streams so every viewer shows the values. It saves the file to storage and the preview reloads.
 4. Download serves the stored, already updated file.
 
+### Where things are
+
+The screen has one place for each kind of action:
+
+| Where | What it is for | Actions |
+| --- | --- | --- |
+| **Files** (left) | Your PDFs | Upload PDF, open, delete, drag one onto another to merge |
+| **Document** (top bar) | The open PDF as a whole | Add PDF (merge), Download |
+| **View** (bar under it) | How the page is shown | Editor or Preview |
+| **Content / History** (right) | Changing the PDF | Content: edited text and form fields. History: earlier versions, restore |
+
 ### Editing text
 
-The **Edit** view draws each page as SVG with real, selectable text (the **Original** view shows the browser's PDF viewer). Select a word or sentence and click **Update**: an input for it appears under **Text** in the right panel, and every change rewrites that text in the PDF.
+The **Editor** view draws each page as SVG with real, selectable text (the **Preview** view shows the PDF in the browser's own PDF viewer). Select a word or sentence and click **Update**: an input for it appears under **Text** in the **Content** tab on the right, and every change rewrites that text in the PDF.
 
 - The selection is wrapped in a `/TinyEdit` marked-content sequence inside the page, so the edit can be changed again later, even after a reload.
 - New text reuses the original font when it has every character, otherwise it falls back to Helvetica.
@@ -90,5 +101,5 @@ The **History** tab on the right lists every saved state of the file, newest fir
 - Encrypted PDFs are rejected. Only FlateDecode streams are decoded, which covers the structural streams of nearly every form.
 - Pure XFA forms (no AcroForm fields) show no fields. Hybrid forms get their XFA dropped on the first edit so viewers show the AcroForm values.
 - The browser PDF viewer goes back to page 1 when the preview reloads.
-- The Edit view uses the fonts installed on your computer, so a PDF set in a font you don't have (Calibri on a Mac, for example) shows a similar font. Every character stays in its exact position, and the downloaded PDF uses the real font.
+- The Editor view uses the fonts installed on your computer, so a PDF set in a font you don't have (Calibri on a Mac, for example) shows a similar font. Every character stays in its exact position, and the downloaded PDF uses the real font.
 - Text inside scanned pages is an image and cannot be selected.

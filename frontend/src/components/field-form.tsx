@@ -17,7 +17,7 @@ export const FieldForm = component$<Props>(({ fields, edits, loading, onChange$,
   return (
     <div class="form-body">
       <h3 class="section">Text</h3>
-      {edits.length === 0 && <p class="muted hint">Select text in the PDF and click Update to change it.</p>}
+      {edits.length === 0 && <p class="muted hint">Select text on a page and click Update to change it here.</p>}
       {edits.map((e) => (
         <div key={editKey(e)} class="field">
           <span class="label" title={e.original}>

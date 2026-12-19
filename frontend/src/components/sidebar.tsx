@@ -41,6 +41,7 @@ export const Sidebar = component$<Props>(
           />
           {uploading ? "Uploading…" : "+ Upload PDF"}
         </label>
+        <h3 class="group-label list-label">Files{files.length > 0 && ` · ${files.length}`}</h3>
         <nav class="files">
           {files.length === 0 && <p class="muted pad">No PDFs yet. Upload or drop one anywhere.</p>}
           {files.map((f) => {

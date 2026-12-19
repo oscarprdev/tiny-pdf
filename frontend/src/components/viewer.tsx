@@ -94,21 +94,29 @@ export const Viewer = component$<Props>((props) => {
           {props.error || statusText[props.status] || ""}
         </span>
         {file && (
-          <>
-            <div class="toggle">
-              {(["edit", "original"] as const).map((m) => (
-                <button key={m} class={{ on: mode === m }} onClick$={() => props.onMode$(m)}>
-                  {m === "edit" ? "Edit" : "Original"}
-                </button>
-              ))}
-            </div>
+          <div class="actions">
             {!props.viewing && <AddMenu files={props.others} onAdd$={props.onAdd$} onAddFile$={props.onAddFile$} />}
-            <a class="button" href={props.downloadUrl}>
+            <a class="button primary" href={props.downloadUrl}>
               Download
             </a>
-          </>
+          </div>
         )}
       </header>
+      {file && (
+        <div class="viewbar">
+          <span class="group-label">View</span>
+          <div class="toggle">
+            {(["edit", "original"] as const).map((m) => (
+              <button key={m} class={{ on: mode === m }} onClick$={() => props.onMode$(m)}>
+                {m === "edit" ? "Editor" : "Preview"}
+              </button>
+            ))}
+          </div>
+          <span class="muted small">
+            {mode === "edit" ? "Select text on a page to change it" : "The PDF as a PDF viewer shows it"}
+          </span>
+        </div>
+      )}
 
       {!file && <div class="empty muted">Upload a PDF to start editing.</div>}
       {file && props.viewing && (

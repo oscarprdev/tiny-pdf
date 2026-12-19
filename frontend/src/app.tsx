@@ -354,7 +354,7 @@ export const App = component$(() => {
         <header class="panel-head tabs">
           {(["edit", "history"] as const).map((p) => (
             <button key={p} class={{ on: state.panel === p }} disabled={!state.selected} onClick$={() => showPanel(p)}>
-              {p === "edit" ? "Edit" : "History"}
+              {p === "edit" ? "Content" : "History"}
             </button>
           ))}
         </header>
