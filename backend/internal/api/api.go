@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -83,6 +84,12 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		s.fields(w, r, id)
 	case sub == "fields" && r.Method == http.MethodPut:
 		s.fill(w, r, id)
+	case sub == "pages" && r.Method == http.MethodGet:
+		s.pages(w, r, id)
+	case sub == "text" && r.Method == http.MethodPost:
+		s.text(w, r, id)
+	case strings.HasPrefix(sub, "images/") && r.Method == http.MethodGet:
+		s.image(w, r, id, strings.TrimPrefix(sub, "images/"))
 	default:
 		fail(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
@@ -185,7 +192,7 @@ func (s *Server) fill(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	if len(out) != len(data) {
-		if err := s.store.Put(r.Context(), id, out); err != nil {
+		if err := s.store.Put(r.Context(), id, compact(out)); err != nil {
 			fail(w, http.StatusBadGateway, err.Error())
 			return
 		}
@@ -195,6 +202,93 @@ func (s *Server) fill(w http.ResponseWriter, r *http.Request, id string) {
 		}
 	}
 	reply(w, http.StatusOK, doc.Fields())
+}
+
+// pages renders every page as SVG and lists the text edits made so far.
+func (s *Server) pages(w http.ResponseWriter, r *http.Request, id string) {
+	data, ok := s.get(w, r, id)
+	if !ok {
+		return
+	}
+	doc, err := pdf.Open(data)
+	if err != nil {
+		fail(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	pages, edits := doc.Pages(func(n int) string { return fmt.Sprintf("/api/pdfs/%s/images/%d", id, n) })
+	w.Header().Set("Cache-Control", "no-store")
+	reply(w, http.StatusOK, map[string]any{"pages": pages, "edits": edits})
+}
+
+// text starts a text edit from a selection, or changes an existing one.
+func (s *Server) text(w http.ResponseWriter, r *http.Request, id string) {
+	var req pdf.TextRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
+		fail(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	data, ok := s.get(w, r, id)
+	if !ok {
+		return
+	}
+	doc, err := pdf.Open(data)
+	if err != nil {
+		fail(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	out, edit, err := doc.EditText(req)
+	if errors.Is(err, pdf.ErrStale) {
+		fail(w, http.StatusConflict, err.Error())
+		return
+	}
+	if err != nil {
+		fail(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	if err := s.store.Put(r.Context(), id, compact(out)); err != nil {
+		fail(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	reply(w, http.StatusOK, edit)
+}
+
+func (s *Server) image(w http.ResponseWriter, r *http.Request, id, num string) {
+	n, err := strconv.Atoi(num)
+	if err != nil {
+		fail(w, http.StatusBadRequest, "invalid image")
+		return
+	}
+	data, ok := s.get(w, r, id)
+	if !ok {
+		return
+	}
+	doc, err := pdf.Open(data)
+	if err != nil {
+		fail(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	img, mime, err := doc.Image(n)
+	if err != nil {
+		fail(w, http.StatusNotFound, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", mime)
+	w.Header().Set("Cache-Control", "private, max-age=3600")
+	w.Write(img)
+}
+
+// compact rewrites a file once incremental updates have piled up, so
+// editing as you type does not keep growing it.
+func compact(data []byte) []byte {
+	if pdf.Updates(data) <= 12 {
+		return data
+	}
+	if doc, err := pdf.Open(data); err == nil {
+		return doc.Rewrite()
+	}
+	return data
 }
 
 func (s *Server) get(w http.ResponseWriter, r *http.Request, id string) ([]byte, bool) {

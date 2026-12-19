@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -65,6 +67,33 @@ func TestAPIFlow(t *testing.T) {
 	doc := call(http.MethodGet, "/api/pdfs/"+f.ID+"?download=1", nil, http.StatusOK)
 	if !strings.HasPrefix(string(doc), "%PDF-") {
 		t.Fatal("download is not a PDF")
+	}
+
+	var rendered struct {
+		Pages []pdf.Page
+		Edits []pdf.TextEdit
+	}
+	json.Unmarshal(call(http.MethodGet, "/api/pdfs/"+f.ID+"/pages", nil, http.StatusOK), &rendered)
+	m := regexp.MustCompile(`data-r="(\d+)"[^>]*>Tiny PDF sample form<`).FindStringSubmatch(rendered.Pages[0].SVG)
+	if len(rendered.Pages) != 1 || m == nil {
+		t.Fatalf("pages = %+v", rendered)
+	}
+	op, _ := strconv.Atoi(m[1])
+	body, _ = json.Marshal(pdf.TextRequest{Start: &pdf.TextPos{Run: op, Offset: 0}, End: &pdf.TextPos{Run: op, Offset: 4}, Selected: "Nope"})
+	call(http.MethodPost, "/api/pdfs/"+f.ID+"/text", body, http.StatusConflict)
+	body, _ = json.Marshal(pdf.TextRequest{Start: &pdf.TextPos{Run: op, Offset: 0}, End: &pdf.TextPos{Run: op, Offset: 4}, Selected: "Tiny"})
+	var e pdf.TextEdit
+	json.Unmarshal(call(http.MethodPost, "/api/pdfs/"+f.ID+"/text", body, http.StatusOK), &e)
+	for i := 0; i < 15; i++ { // enough saves to trigger compaction
+		body, _ = json.Marshal(pdf.TextRequest{Edit: e.ID, Text: "Huge " + strconv.Itoa(i)})
+		call(http.MethodPost, "/api/pdfs/"+f.ID+"/text", body, http.StatusOK)
+	}
+	json.Unmarshal(call(http.MethodGet, "/api/pdfs/"+f.ID+"/pages", nil, http.StatusOK), &rendered)
+	if len(rendered.Edits) != 1 || rendered.Edits[0].Text != "Huge 14" || !strings.Contains(rendered.Pages[0].SVG, ">Huge 14<") {
+		t.Fatalf("edits after saves = %+v", rendered.Edits)
+	}
+	if doc := call(http.MethodGet, "/api/pdfs/"+f.ID, nil, http.StatusOK); pdf.Updates(doc) > 13 {
+		t.Fatalf("file was not compacted: %d sections", pdf.Updates(doc))
 	}
 
 	call(http.MethodGet, "/api/pdfs/..%2Fsecret/fields", nil, http.StatusBadRequest)
