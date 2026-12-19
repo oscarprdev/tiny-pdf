@@ -62,6 +62,7 @@ func (d *Doc) EditText(req TextRequest) ([]byte, TextEdit, error) {
 		}
 		var inner []op
 		inner, helv = encodeOps(m.font, m.fontName, m.size, req.Text)
+		inner = fitOps(inner, emWidth(m.font, req.Text, m.tc, m.tw, m.size), m.fit, m.tz)
 		repl = map[int][]op{m.op: append([]op{ops[m.op]}, inner...)}
 		for i := m.op + 1; i < m.end; i++ {
 			repl[i] = nil
@@ -159,12 +160,18 @@ func (r *renderer) newEdit(req TextRequest, ops []op) (map[int][]op, TextEdit, b
 
 	var inner []op
 	helv := false
+	fit, tz := r.room(involved, a, b), sr.th*100
 	if sr == er {
 		inner = tjOps(tjArray(sr, a, b, false, false))
 	} else {
 		inner, helv = encodeOps(sr.font, sr.fontName, sr.size, orig)
+		inner = fitOps(inner, emWidth(sr.font, orig, sr.tc, sr.tw, sr.size), fit, tz)
 	}
-	bdc := op{args: []Object{Name("TinyEdit"), Dict{"Id": id, "Orig": encodeText(orig)}}, name: "BDC"}
+	props := Dict{"Id": id, "Orig": encodeText(orig)}
+	if fit > 0 {
+		props["Fit"], props["Tz"] = tjNum(fit), tjNum(tz)
+	}
+	bdc := op{args: []Object{Name("TinyEdit"), props}, name: "BDC"}
 
 	repl := map[int][]op{}
 	for _, rn := range involved {
@@ -206,6 +213,118 @@ func encodeOps(f *font, name Name, size float64, text string) ([]op, bool) {
 		out = append(out, op{args: []Object{name, size}, name: "Tf"})
 	}
 	return out, true
+}
+
+// room measures, in em of the first run's font, how far an edit starting
+// at glyph a may extend: up to the next text on the same line, or the right
+// edge of the page's text when nothing follows. Text of the same run that
+// comes after the selection moves along with the edit, so it is subtracted.
+// It never returns less than the width of the selection. 0 means no limit.
+func (r *renderer) room(involved []*run, a, b int) float64 {
+	sr, er := involved[0], involved[len(involved)-1]
+	unit := math.Hypot(sr.trm[0], sr.trm[1]) // user space length of 1 em
+	em := math.Hypot(sr.trm[2], sr.trm[3])
+	if unit == 0 || em == 0 {
+		return 0
+	}
+	ux, uy := sr.trm[0]/unit, sr.trm[1]/unit
+	px, py := sr.trm.apply(glyphX(sr, a), 0)
+	along := func(m matrix, x float64) (dist float64, sameLine bool) {
+		qx, qy := m.apply(x, 0)
+		dx, dy := qx-px, qy-py
+		return dx*ux + dy*uy, math.Abs(dx*uy-dy*ux) < 0.4*em
+	}
+	skip := map[*run]bool{}
+	for _, rn := range involved {
+		skip[rn] = true
+	}
+	edge, next := 0.0, math.Inf(1)
+	for _, rn := range r.runs {
+		l := math.Hypot(rn.trm[0], rn.trm[1])
+		if strings.TrimSpace(rn.text) == "" || l == 0 || (rn.trm[0]*ux+rn.trm[1]*uy)/l < 0.99 {
+			continue // blank or drawn in another direction
+		}
+		if d, _ := along(rn.trm, rn.adv); d > edge {
+			edge = d
+		}
+		if d, line := along(rn.trm, 0); !skip[rn] && line && d > 0.01*em && d < next {
+			next = d
+		}
+	}
+	follow := 0.0
+	if b < len(er.glyphs) {
+		if sr == er {
+			follow = (sr.adv - sr.glyphs[b].x) * unit
+		} else if d, _ := along(er.trm, er.glyphs[b].x); d < next {
+			next = d
+		}
+	}
+	limit := edge
+	if !math.IsInf(next, 1) {
+		limit = min(edge, next-0.25*unit) // keep about a space before it
+	}
+	if limit <= 0 {
+		return 0
+	}
+	selected, _ := along(er.trm, glyphX(er, b))
+	return max(selected, limit-follow) / unit
+}
+
+// glyphX is where glyph i of a run starts, in em from the run start.
+func glyphX(rn *run, i int) float64 {
+	if i < len(rn.glyphs) {
+		return rn.glyphs[i].x
+	}
+	return rn.adv
+}
+
+// emWidth measures text the way encodeOps draws it, in em.
+func emWidth(f *font, text string, tc, tw, size float64) float64 {
+	var arr Array
+	ok := false
+	if f != nil {
+		arr, ok = f.encode(text)
+	}
+	if !ok {
+		f, arr = helvFont, encodeHelv(text)
+	}
+	w := 0.0
+	for _, e := range arr {
+		switch v := e.(type) {
+		case String:
+			for _, g := range f.glyphs(v) {
+				w += g.w
+				if size != 0 {
+					extra := tc
+					if g.space {
+						extra += tw
+					}
+					w += extra / size
+				}
+			}
+		case int:
+			w -= float64(v) / 1000
+		}
+	}
+	return w
+}
+
+// minSqueeze is the narrowest horizontal scale used to fit longer text.
+const minSqueeze = 0.4
+
+// fitOps narrows text that is wider than its room with horizontal scaling
+// (Tz), so it does not run over the text that follows it.
+func fitOps(inner []op, width, fit, tz float64) []op {
+	if fit <= 0 || width <= fit*1.001 {
+		return inner
+	}
+	if tz <= 0 {
+		tz = 100
+	}
+	scale := max(minSqueeze, fit/width)
+	out := []op{{args: []Object{tjNum(tz * scale)}, name: "Tz"}}
+	out = append(out, inner...)
+	return append(out, op{args: []Object{tjNum(tz)}, name: "Tz"})
 }
 
 func tjOps(arr Array) []op {

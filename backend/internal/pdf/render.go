@@ -79,6 +79,8 @@ type run struct {
 	font     *font
 	fontName Name
 	size     float64
+	tc, tw   float64 // character and word spacing
+	th       float64 // horizontal scale (Tz / 100)
 	glyphs   []runGlyph
 	trail    float64 // TJ adjustment after the last glyph
 	adv      float64 // total advance in em
@@ -94,6 +96,9 @@ type marker struct {
 	font        *font
 	fontName    Name
 	size        float64
+	tc, tw      float64
+	fit         float64 // room for the text in em, 0 for no limit
+	tz          float64 // horizontal scale to restore after squeezing
 }
 
 type renderer struct {
@@ -387,7 +392,8 @@ func (r *renderer) exec(ops []op, res Dict, gs *gstate, top bool) {
 				props := d.dict(o.args[1])
 				id, _ = d.int(props["Id"])
 				orig, _ := d.Resolve(props["Orig"]).(String)
-				r.markers = append(r.markers, &marker{id: id, op: i, end: -1, orig: decodeText(orig), font: gs.font, fontName: gs.fontName, size: gs.size})
+				r.markers = append(r.markers, &marker{id: id, op: i, end: -1, orig: decodeText(orig), font: gs.font, fontName: gs.fontName, size: gs.size,
+					tc: gs.tc, tw: gs.tw, fit: d.num(props["Fit"]), tz: d.num(props["Tz"])})
 			}
 			r.marks = append(r.marks, id)
 		case "EMC":
@@ -435,7 +441,7 @@ func (r *renderer) show(i int, elems Array, gs *gstate, tm matrix, top bool) mat
 		gs.font = f
 	}
 	fs, th := gs.size, gs.th
-	rn := &run{op: i, font: f, fontName: gs.fontName, size: fs, trm: matrix{fs * th, 0, 0, fs, 0, gs.rise}.mul(tm).mul(gs.ctm)}
+	rn := &run{op: i, font: f, fontName: gs.fontName, size: fs, tc: gs.tc, tw: gs.tw, th: th, trm: matrix{fs * th, 0, 0, fs, 0, gs.rise}.mul(tm).mul(gs.ctm)}
 	x, kern := 0.0, 0.0
 	var text strings.Builder
 	for _, e := range elems {

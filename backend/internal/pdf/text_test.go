@@ -151,6 +151,51 @@ func TestEditTextAcrossRuns(t *testing.T) {
 	}
 }
 
+// runSpan returns where the run showing text starts and ends on the page (x).
+func runSpan(t *testing.T, data []byte, text string) (float64, float64) {
+	t.Helper()
+	d, err := Open(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, _ := d.renderPage(d.pages()[0], 0, nil)
+	for _, rn := range r.runs {
+		if rn.text == text {
+			x0, _ := rn.trm.apply(0, 0)
+			x1, _ := rn.trm.apply(rn.adv, 0)
+			return x0, x1
+		}
+	}
+	t.Fatalf("no run %q", text)
+	return 0, 0
+}
+
+func TestLongerTextIsSqueezedBeforeNextWord(t *testing.T) {
+	for _, compressed := range []bool{false, true} {
+		src := Sample(compressed)
+		runs, _ := pageRuns(t, src)
+		basic := findRun(t, runs, "Basic")
+		out, e := edit(t, src, TextRequest{Start: &TextPos{basic, 0}, End: &TextPos{basic, 5}, Selected: "Basic"})
+
+		long := "Something much much longer"
+		out, _ = edit(t, out, TextRequest{Edit: e.ID, Text: long})
+		start, end := runSpan(t, out, long)
+		pro, _ := runSpan(t, out, "Pro")
+		if start != 172 || end >= pro {
+			t.Fatalf("compressed=%v: %q spans %.1f-%.1f, next word starts at %.1f", compressed, long, start, end, pro)
+		}
+
+		// Short text keeps its natural width, and later text is unaffected.
+		out, _ = edit(t, out, TextRequest{Edit: e.ID, Text: "Free"})
+		if _, end := runSpan(t, out, "Free"); end-172 > 4*11*0.6 {
+			t.Fatalf("short text was stretched: ends at %.1f", end)
+		}
+		if a, b := runSpan(t, out, "Pro"); b-a < 15 {
+			t.Fatalf("scaling leaked into later text: Pro spans %.1f-%.1f", a, b)
+		}
+	}
+}
+
 func TestTJKerningIsPreserved(t *testing.T) {
 	r := &run{trail: 30}
 	for i, c := range "abcd" {
