@@ -104,7 +104,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .part.active .part-head { border-color: #34407a; background: #161a2e; }
 .part-head .file-name { flex: 0 1 auto; min-width: 0; font-weight: 500; }
 .part.active .page { outline: 1px solid #34407a; outline-offset: 3px; }
-.part-actions { margin-left: auto; display: flex; gap: 2px; }
+.part-actions { margin-left: auto; display: flex; align-items: center; gap: 2px; }
+.part-actions .button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; margin-right: 4px; }
 
 .brand, .panel-head {
   height: 48px;
@@ -185,7 +186,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .pages { flex: 1; overflow: auto; padding: 24px; display: flex; flex-direction: column; align-items: center; gap: 16px; }
 .page { width: 100%; max-width: 860px; flex: none; background: #fff; box-shadow: 0 2px 16px #0008; }
 .page svg { display: block; width: 100%; height: 100%; }
-.page text { cursor: text; }
+.page text { cursor: default; -webkit-user-select: none; user-select: none; }
+.part.editing .page text { cursor: text; -webkit-user-select: text; user-select: text; }
+.part.editing .page { outline-color: var(--accent); }
 .page-error { max-width: 520px; color: var(--bad); text-align: center; line-height: 1.6; }
 .page text::selection { fill: #fff; background: #3b6cff; }
 .tip {

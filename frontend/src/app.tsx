@@ -45,6 +45,7 @@ interface State {
   parts: Part[]; // the PDFs the open document is made of
   viewParts: Part[]; // the same for the old version shown
   activePart: number; // index of the selected part, -1 for none
+  editPart: number; // index of the part whose text can be selected and changed, -1 for none
   leftOpen: boolean; // the file list is shown
   rightOpen: boolean; // the side panel is shown
   changes: Change[] | null; // what the viewed version changed, null while loading
@@ -104,6 +105,7 @@ export const App = component$(() => {
     parts: [],
     viewParts: [],
     activePart: -1,
+    editPart: -1,
     leftOpen: wasOpen("left"),
     rightOpen: wasOpen("right"),
     changes: null,
@@ -180,6 +182,7 @@ export const App = component$(() => {
       pages: [],
       parts: [],
       activePart: -1,
+      editPart: -1,
       versions: [],
       viewing: "",
       viewPages: [],
@@ -324,6 +327,7 @@ export const App = component$(() => {
     if (fields) state.fields = fields;
     if (state.panel === "history") loadHistory(id);
     state.activePart = focus === LAST ? (state.parts[state.parts.length - 1]?.index ?? -1) : focus;
+    state.editPart = -1; // part indices changed
     state.status = "saved";
     refresh();
     if (state.activePart >= 0) setTimeout(() => centerPart(state.activePart), 80);
@@ -435,6 +439,7 @@ export const App = component$(() => {
         pages={state.viewing ? state.viewPages : state.pages}
         parts={state.viewing ? state.viewParts : state.parts}
         activePart={state.activePart}
+        editPart={state.editPart}
         leftOpen={state.leftOpen}
         rightOpen={state.rightOpen}
         rendering={state.rendering}
@@ -447,6 +452,7 @@ export const App = component$(() => {
         dragName={dragged && dragged.id !== state.selected ? dragged.name : ""}
         onMode$={$((m: ViewMode) => {
           state.mode = m;
+          state.editPart = -1;
         })}
         onUpdate$={update}
         onExitVersion$={exitVersion}
@@ -455,6 +461,11 @@ export const App = component$(() => {
         onDrop$={$(() => dropOn(state.selected))}
         onPart$={$((index: number) => {
           state.activePart = index;
+          if (state.editPart !== index) state.editPart = -1;
+        })}
+        onEditPart$={$((index: number) => {
+          state.activePart = index;
+          state.editPart = state.editPart === index ? -1 : index;
         })}
         onMovePart$={movePart}
         onRemovePart$={removePart}

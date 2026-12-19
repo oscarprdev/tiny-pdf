@@ -19,9 +19,11 @@ interface Props {
   dragName: string; // name of the PDF being dragged over, "" when none
   parts: Part[]; // the PDFs the document is made of
   activePart: number; // index of the selected part, -1 for none
+  editPart: number; // index of the part whose text can be changed, -1 for none
   leftOpen: boolean;
   rightOpen: boolean;
   onPart$: QRL<(index: number) => void>;
+  onEditPart$: QRL<(index: number) => void>;
   onMovePart$: QRL<(from: number, to: number) => void>;
   onRemovePart$: QRL<(index: number) => void>;
   onSplitPart$: QRL<(index: number) => void>;
@@ -96,9 +98,8 @@ export const Viewer = component$<Props>((props) => {
   const tip = useSignal<Tip | null>(null);
   const dropping = useSignal(false);
   const { file, mode, pages } = props;
-  // Parts get a bar when there is something to do with them: several PDFs
-  // to move around, or one PDF with several pages to split.
-  const grouped = props.parts.length > 1 || (props.parts[0]?.pages ?? 0) > 1;
+  // Every PDF of the document has a bar with its actions.
+  const grouped = props.parts.length > 0;
 
   return (
     <main class="viewer">
@@ -161,7 +162,15 @@ export const Viewer = component$<Props>((props) => {
       {file && mode === "edit" && (
         <div
           class="pages"
-          onMouseUp$={() => setTimeout(() => (tip.value = props.viewing ? null : readSelection()))}
+          onMouseUp$={() =>
+            setTimeout(() => {
+              // Only text of the PDF being edited can be changed.
+              const read = props.viewing ? null : readSelection();
+              const part = props.parts.find((p) => p.index === props.editPart);
+              const inside = !!read && !!part && read.sel.page >= part.start && read.sel.page < part.start + part.pages;
+              tip.value = inside ? read : null;
+            })
+          }
           onScroll$={() => (tip.value = null)}
           onKeyDown$={(e) => e.key === "Escape" && (tip.value = null)}
           onClick$={(e, el) => e.target === el && props.onPart$(-1)}
@@ -184,12 +193,13 @@ export const Viewer = component$<Props>((props) => {
           {grouped &&
             props.parts.map((part, k) => {
               const active = props.activePart === part.index && !props.viewing;
+              const editing = props.editPart === part.index && active;
               const prev = props.parts[k - 1]?.index ?? -1;
               const next = props.parts[k + 1]?.index ?? -1;
               return (
                 <section
                   key={`${file.id}-part-${part.index}`}
-                  class={["part", active && "active"]}
+                  class={["part", active && "active", editing && "editing"]}
                   data-part={part.index}
                   onClick$={() => {
                     if (!props.viewing && window.getSelection()?.isCollapsed !== false) props.onPart$(part.index);
@@ -202,6 +212,14 @@ export const Viewer = component$<Props>((props) => {
                     <span class="muted small">{part.pages === 1 ? "1 page" : `${part.pages} pages`}</span>
                     {active && (
                       <div class="part-actions" stoppropagation:click>
+                        <button
+                          class={["button", editing && "primary"]}
+                          aria-pressed={editing}
+                          onClick$={() => props.onEditPart$(part.index)}
+                        >
+                          <Icon name="edit" />
+                          {editing ? "Done" : "Edit"}
+                        </button>
                         {part.pages > 1 && (
                           <button
                             class="ibtn tip-end"
