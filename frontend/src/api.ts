@@ -43,14 +43,14 @@ export interface TextSelection {
 
 export interface HistoryVersion {
   id: string;
-  kind: "upload" | "edit" | "restore";
+  kind: "upload" | "edit" | "restore" | "merge";
   time: string;
   size: number;
   current: boolean;
 }
 
 export interface Change {
-  kind: "field" | "text";
+  kind: "field" | "text" | "pages";
   label: string;
   before: string;
   after: string;
@@ -68,7 +68,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 const json = { "Content-Type": "application/json" };
 
 /** API version this UI needs; must match Version in backend/internal/api. */
-export const BACKEND_VERSION = 3;
+export const BACKEND_VERSION = 4;
 
 export const OUTDATED =
   "The backend running on :8080 is an older version. Stop it (Ctrl+C or make stop) and run make run again.";
@@ -90,6 +90,12 @@ export const api = {
   fill: (id: string, values: Record<string, string>) =>
     request<Field[]>(`/pdfs/${id}/fields`, { method: "PUT", body: JSON.stringify(values), headers: json }),
   remove: (id: string) => request<void>(`/pdfs/${id}`, { method: "DELETE" }),
+  /** Appends the pages of another stored PDF to the end of `id`. */
+  merge: (id: string, source: string) =>
+    request<PdfFile>(`/pdfs/${id}/merge?source=${encodeURIComponent(source)}`, { method: "POST" }),
+  /** Appends the pages of a PDF from the computer, without storing it. */
+  mergeFile: (id: string, file: File) =>
+    request<PdfFile>(`/pdfs/${id}/merge`, { method: "POST", body: file, headers: { "Content-Type": "application/pdf" } }),
   pages: (id: string) => request<{ pages: Page[]; edits: TextEdit[] }>(`/pdfs/${id}/pages`),
   createEdit: (id: string, sel: TextSelection) =>
     request<TextEdit>(`/pdfs/${id}/text`, { method: "POST", body: JSON.stringify({ ...sel, text: "" }), headers: json }),
@@ -115,6 +121,7 @@ export const kindLabel: Record<HistoryVersion["kind"], string> = {
   upload: "Uploaded",
   edit: "Edited",
   restore: "Restored",
+  merge: "Merged",
 };
 
 /** "just now", "5 min ago", "3 h ago", then the date and time. */

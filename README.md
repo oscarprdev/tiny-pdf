@@ -46,6 +46,15 @@ The **Edit** view draws each page as SVG with real, selectable text (the **Origi
 - New text reuses the original font when it has every character, otherwise it falls back to Helvetica.
 - The line is reflowed. Text that follows the edit closely on the same line (a space apart) moves with it: a shorter edit closes the gap and a longer one pushes the rest along. Columns (wider gaps) and other lines stay put. When the new text would run into a column or past the right edge of the page's text, it is squeezed horizontally (down to 40%) instead. Lines are not re-wrapped into the next one: PDFs have no paragraphs to wrap.
 
+### Merging PDFs
+
+Add the pages of one PDF to the end of another, two ways:
+
+- **Drag** a PDF from the list onto another one in the list, or onto the open PDF.
+- Click **+ Add PDF** above the open PDF and pick another PDF from the list, or **From this computer…**.
+
+The PDF you add is not changed or removed. The result is a new version of the open PDF, so **History** can take it back. Form fields of the added PDF stay fillable; if a name is already taken it becomes `name (2)`, so the two forms do not share values. Text edits work on the added pages too.
+
 ### History
 
 The **History** tab on the right lists every saved state of the file, newest first. Click a version to see it in the viewer (read only) and what it changed compared with the version before. From there you can download it or **Restore this version**.
@@ -67,6 +76,7 @@ The **History** tab on the right lists every saved state of the file, newest fir
 | `PUT` | `/api/pdfs/{id}/fields` | Apply `{"name": "value"}` and save |
 | `GET` | `/api/pdfs/{id}/pages` | Pages as SVG, plus the text edits made so far |
 | `POST` | `/api/pdfs/{id}/text` | Start a text edit from a selection, or change one (`{"page", "edit", "text"}`) |
+| `POST` | `/api/pdfs/{id}/merge` | Append another PDF to the end: `?source={id}` for a stored one, or a raw PDF body |
 | `GET` | `/api/pdfs/{id}/images/{n}` | An image embedded in the PDF |
 | `GET` | `/api/pdfs/{id}/history` | Versions, newest first |
 | `GET` | `/api/pdfs/{id}/history/{version}` | That version's PDF (`?download=1` for an attachment) |
@@ -76,6 +86,7 @@ The **History** tab on the right lists every saved state of the file, newest fir
 
 ## Limits
 
+- Merging only appends. Pages cannot be reordered or removed, and bookmarks and named destinations of the added PDF are left behind (its links to its own pages keep working).
 - Encrypted PDFs are rejected. Only FlateDecode streams are decoded, which covers the structural streams of nearly every form.
 - Pure XFA forms (no AcroForm fields) show no fields. Hybrid forms get their XFA dropped on the first edit so viewers show the AcroForm values.
 - The browser PDF viewer goes back to page 1 when the preview reloads.

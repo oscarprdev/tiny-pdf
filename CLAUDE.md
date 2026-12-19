@@ -39,13 +39,14 @@ backend/                 Go module "tinypdf", go 1.21, stdlib only
     render.go image.go          page to SVG (<text data-r=opIndex>), images
     edit.go                     text edits wrapped in /TinyEdit BDC…EMC markers
     rewrite.go                  full rewrite to compact incremental updates
-  internal/api/          REST under /api/pdfs (fields, pages, text, images, history)
+    merge.go                    append the pages (and form fields) of another PDF
+  internal/api/          REST under /api/pdfs (fields, pages, text, merge, images, history)
     history.go           versions stored as history/<id>/<unixms>-<kind>.pdf
 frontend/                Qwik CSR + Vite, proxies /api to :8080
   src/api.ts             API client and types
   src/app.tsx            app state, panels (Form / Edit / History)
   src/autosave.ts        debounced saves
-  src/components/        sidebar, viewer, field-form, history
+  src/components/        sidebar (drag to merge), viewer, add-menu, field-form, history
 ```
 
 ## Local quirks (macOS, Go 1.21)

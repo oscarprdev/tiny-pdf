@@ -1,5 +1,6 @@
 import { component$, useSignal, type QRL } from "@builder.io/qwik";
 import { type Page, type PdfFile, type TextSelection } from "../api";
+import { AddMenu } from "./add-menu";
 
 export type ViewMode = "edit" | "original";
 
@@ -13,9 +14,14 @@ interface Props {
   viewing: string; // label of the old version shown, "" for the current file
   status: string;
   error: string;
+  others: PdfFile[]; // the PDFs that can be added to this one
+  dragName: string; // name of the PDF being dragged over, "" when none
   onMode$: QRL<(mode: ViewMode) => void>;
   onUpdate$: QRL<(sel: TextSelection) => void>;
   onExitVersion$: QRL<() => void>;
+  onAdd$: QRL<(id: string) => void>;
+  onAddFile$: QRL<(file: File) => void>;
+  onDrop$: QRL<() => void>; // the dragged PDF was dropped on the viewer
 }
 
 interface Tip {
@@ -77,6 +83,7 @@ function readSelection(): Tip | null {
 
 export const Viewer = component$<Props>((props) => {
   const tip = useSignal<Tip | null>(null);
+  const dropping = useSignal(false);
   const { file, mode, pages } = props;
 
   return (
@@ -95,6 +102,7 @@ export const Viewer = component$<Props>((props) => {
                 </button>
               ))}
             </div>
+            {!props.viewing && <AddMenu files={props.others} onAdd$={props.onAdd$} onAddFile$={props.onAddFile$} />}
             <a class="button" href={props.downloadUrl}>
               Download
             </a>
@@ -137,6 +145,25 @@ export const Viewer = component$<Props>((props) => {
               dangerouslySetInnerHTML={p.svg}
             />
           ))}
+        </div>
+      )}
+      {file && props.dragName && !props.viewing && (
+        <div
+          class={["drop-zone", dropping.value && "over"]}
+          preventdefault:dragover
+          preventdefault:drop
+          onDragOver$={() => (dropping.value = true)}
+          onDragLeave$={() => (dropping.value = false)}
+          onDrop$={() => {
+            dropping.value = false;
+            props.onDrop$();
+          }}
+        >
+          <p>
+            Drop to add <strong>{props.dragName}</strong>
+            <br />
+            to the end of {file.name}
+          </p>
         </div>
       )}
       {tip.value && mode === "edit" && (

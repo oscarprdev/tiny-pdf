@@ -33,6 +33,7 @@ interface State {
   loading: boolean;
   rendering: boolean;
   uploading: boolean;
+  dragging: string; // id of the PDF being dragged from the list, "" when none
   outdated: boolean; // the running backend lacks endpoints this UI uses
   panel: "edit" | "history";
   versions: HistoryVersion[];
@@ -61,6 +62,7 @@ export const App = component$(() => {
     loading: false,
     rendering: false,
     uploading: false,
+    dragging: "",
     outdated: false,
     panel: "edit",
     versions: [],
@@ -242,6 +244,45 @@ export const App = component$(() => {
     if (last) await select(last);
   });
 
+  // add appends a PDF (stored, or picked from the computer) to the end of
+  // target. The result is a new version of target, so it can be undone.
+  const add = $(async (target: string, source: string | File) => {
+    await flushSaves();
+    const before = state.selected === target ? state.pages.length : 0;
+    state.status = "saving";
+    state.error = state.outdated ? OUTDATED : "";
+    try {
+      await (typeof source === "string" ? api.merge(target, source) : api.mergeFile(target, source));
+    } catch (e) {
+      state.status = "error";
+      state.error = state.outdated ? OUTDATED : errorText(e);
+      return;
+    }
+    if (state.selected === target) {
+      exitVersion();
+      state.version++;
+      const [fields] = await Promise.all([api.fields(target).catch(() => null), render(target, true)]);
+      if (fields && state.selected === target) state.fields = fields;
+      if (state.panel === "history") loadHistory(target);
+    } else {
+      await select(target);
+    }
+    state.status = "saved";
+    refresh();
+    if (before) {
+      // show where the new pages start
+      setTimeout(() => {
+        document.querySelector(`.pages [data-page="${before}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 50);
+    }
+  });
+
+  const dropOn = $((target: string) => {
+    const source = state.dragging;
+    state.dragging = "";
+    if (source && target && source !== target) add(target, source);
+  });
+
   const remove = $(async (id: string) => {
     const file = state.files.find((f) => f.id === id);
     if (!confirm(`Delete ${file?.name ?? "this PDF"}?`)) return;
@@ -263,9 +304,11 @@ export const App = component$(() => {
     }
   });
 
+  const dragged = state.files.find((f) => f.id === state.dragging);
+
   return (
     <div
-      class="app"
+      class={["app", state.dragging && "dragging"]}
       preventdefault:dragover
       preventdefault:drop
       onDrop$={(e: DragEvent) => {
@@ -277,9 +320,14 @@ export const App = component$(() => {
         files={state.files}
         selected={state.selected}
         uploading={state.uploading}
+        dragging={state.dragging}
         onSelect$={select}
         onUpload$={upload}
         onDelete$={remove}
+        onDrag$={$((id: string) => {
+          state.dragging = id;
+        })}
+        onDropOn$={dropOn}
       />
       <Viewer
         file={state.files.find((f) => f.id === state.selected)}
@@ -291,11 +339,16 @@ export const App = component$(() => {
         viewing={viewingLabel(state.versions.find((v) => v.id === state.viewing))}
         status={state.status}
         error={state.error}
+        others={state.files.filter((f) => f.id !== state.selected)}
+        dragName={dragged && dragged.id !== state.selected ? dragged.name : ""}
         onMode$={$((m: ViewMode) => {
           state.mode = m;
         })}
         onUpdate$={update}
         onExitVersion$={exitVersion}
+        onAdd$={$((source: string) => add(state.selected, source))}
+        onAddFile$={$((file: File) => add(state.selected, file))}
+        onDrop$={$(() => dropOn(state.selected))}
       />
       <aside class="form">
         <header class="panel-head tabs">
