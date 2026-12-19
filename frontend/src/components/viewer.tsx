@@ -213,12 +213,13 @@ export const Viewer = component$<Props>((props) => {
                     {active && (
                       <div class="part-actions" stoppropagation:click>
                         <button
-                          class={["button", editing && "primary"]}
+                          class={["ibtn tip-end", editing && "on"]}
+                          data-tip={editing ? "Stop editing text" : "Edit text"}
+                          aria-label={editing ? "Stop editing text" : "Edit text"}
                           aria-pressed={editing}
                           onClick$={() => props.onEditPart$(part.index)}
                         >
                           <Icon name="edit" />
-                          {editing ? "Done" : "Edit"}
                         </button>
                         {part.pages > 1 && (
                           <button

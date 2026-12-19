@@ -51,7 +51,7 @@ The screen has one place for each kind of action:
 
 ### Editing text
 
-The **Editor** view draws each page as SVG with real, selectable text (the **Preview** view shows the PDF in the browser's own PDF viewer). Click a PDF to select it, press **Edit** in its bar, then select a word or sentence and click **Update** (**Done** turns editing off): an input for it appears under **Text** in the **Content** tab on the right, and every change rewrites that text in the PDF.
+The **Editor** view draws each page as SVG with real, selectable text (the **Preview** view shows the PDF in the browser's own PDF viewer). Click a PDF to select it, press the pencil (**Edit text**) in its bar, then select a word or sentence and click **Update** (press the pencil again to stop): an input for it appears under **Text** in the **Content** tab on the right, and every change rewrites that text in the PDF.
 
 - The selection is wrapped in a `/TinyEdit` marked-content sequence inside the page, so the edit can be changed again later, even after a reload.
 - New text reuses the original font when it has every character, otherwise it falls back to Helvetica.
@@ -70,7 +70,7 @@ The PDF you add is not changed or removed. The result is a new version of the op
 
 Once a document holds two or more PDFs, or one PDF with several pages, each PDF gets a header bar above its pages with its name and page count. **Click** it (or any of its pages) to select it. Icon buttons appear in its bar, each with a tooltip:
 
-- **Edit** lets you select text in that PDF and change it (see above).
+- **Edit text** (pencil) lets you select text in that PDF and change it (see above).
 - **Split into single pages** turns a PDF into one entry per page ("report.pdf · page 1", "· page 2"...), so pages can be moved and removed one by one. It also works on a PDF that was never merged.
 - **Move up** and **Move down** swap it with its neighbour.
 - **Remove from the document** takes out its pages and its form fields.

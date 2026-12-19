@@ -57,6 +57,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   transition: color 0.15s, background 0.15s, border-color 0.15s;
 }
 .ibtn:hover:not(:disabled), .ibtn:focus-visible { color: var(--text); background: #22222a; outline: none; }
+.ibtn.on, .ibtn.on:hover:not(:disabled) { color: var(--accent); background: #1c2240; }
 .ibtn.danger:hover:not(:disabled) { color: var(--bad); }
 .ibtn:disabled { opacity: 0.35; cursor: default; }
 .side-toggle { flex: none; margin: 0 -6px; }
@@ -105,7 +106,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .part-head .file-name { flex: 0 1 auto; min-width: 0; font-weight: 500; }
 .part.active .page { outline: 1px solid #34407a; outline-offset: 3px; }
 .part-actions { margin-left: auto; display: flex; align-items: center; gap: 2px; }
-.part-actions .button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; margin-right: 4px; }
 
 .brand, .panel-head {
   height: 48px;
