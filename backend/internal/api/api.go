@@ -4,6 +4,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,7 +27,7 @@ const maxUpload = 25 << 20 // 25 MB
 
 // Version is bumped whenever the frontend needs new endpoints, so the UI
 // can tell when it is talking to an older backend that is still running.
-const Version = 5
+const Version = 6
 
 var (
 	validID = regexp.MustCompile(`^[0-9]+-[A-Za-z0-9._-]+\.pdf$`)
@@ -46,11 +47,23 @@ type Server struct {
 	store     storage.Storage
 	staticDir string
 	mu        sync.Mutex // serializes read-modify-write of PDFs
+
+	upMu   sync.Mutex // serializes uploads
+	recent map[string]recentUpload
+}
+
+// A file sent twice within duplicateWindow (a double click, a retried
+// request) is stored once: the second upload gets the first one's id.
+const duplicateWindow = 10 * time.Second
+
+type recentUpload struct {
+	id string
+	at time.Time
 }
 
 // New wires the server to a storage provider.
 func New(store storage.Storage, staticDir string) *Server {
-	return &Server{store: store, staticDir: staticDir}
+	return &Server{store: store, staticDir: staticDir, recent: map[string]recentUpload{}}
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -142,11 +155,24 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	if name = strings.Trim(name, "-."); name == "" {
 		name = "document"
 	}
+	sum := sha256.Sum256(append([]byte(name+"\x00"), data...))
+	s.upMu.Lock()
+	defer s.upMu.Unlock()
+	for k, u := range s.recent {
+		if time.Since(u.at) > duplicateWindow {
+			delete(s.recent, k)
+		}
+	}
+	if u, ok := s.recent[string(sum[:])]; ok {
+		reply(w, http.StatusCreated, File{ID: u.id, Name: displayName(u.id), Size: int64(len(data)), Updated: u.at})
+		return
+	}
 	id := fmt.Sprintf("%d-%s.pdf", time.Now().UnixMilli(), name)
 	if err := s.store.Put(r.Context(), id, data); err != nil {
 		fail(w, http.StatusBadGateway, err.Error())
 		return
 	}
+	s.recent[string(sum[:])] = recentUpload{id, time.Now()}
 	s.record(r.Context(), id, nil, data, "upload")
 	reply(w, http.StatusCreated, File{ID: id, Name: displayName(id), Size: int64(len(data)), Updated: time.Now()})
 }
@@ -174,6 +200,13 @@ func (s *Server) delete(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	s.deleteHistory(r.Context(), id)
+	s.upMu.Lock()
+	for k, u := range s.recent {
+		if u.id == id {
+			delete(s.recent, k) // uploading the same file again is a new file
+		}
+	}
+	s.upMu.Unlock()
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -352,6 +385,8 @@ func (s *Server) part(w http.ResponseWriter, r *http.Request, id, path string) {
 	switch {
 	case rest == "" && r.Method == http.MethodDelete:
 		s.change(w, r, id, "remove", func(d *pdf.Doc) ([]byte, error) { return d.RemovePart(n) })
+	case rest == "split" && r.Method == http.MethodPost:
+		s.change(w, r, id, "split", func(d *pdf.Doc) ([]byte, error) { return d.SplitPart(n, displayName(id)) })
 	case rest == "move" && r.Method == http.MethodPost:
 		to, err := strconv.Atoi(r.URL.Query().Get("to"))
 		if err != nil {

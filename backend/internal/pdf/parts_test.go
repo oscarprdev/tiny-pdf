@@ -2,6 +2,8 @@ package pdf
 
 import (
 	"bytes"
+	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -194,5 +196,157 @@ func TestRewriteDropsUnreachableObjects(t *testing.T) {
 	}
 	if got := mustOpen(t, withJunk.Rewrite()); len(got.Fields()) != 6 || got.PageCount() != 1 {
 		t.Fatalf("rewrite lost content: %d fields, %d pages", len(got.Fields()), got.PageCount())
+	}
+}
+
+// pagesPDF is a PDF of n pages, "Page 1" to "Page n". The page size and the
+// font are set on the page tree and inherited by the pages, like many real
+// files do.
+func pagesPDF(n int) []byte {
+	objs := []string{"", "", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"}
+	var kids []string
+	for i := 1; i <= n; i++ {
+		page := len(objs) + 1
+		kids = append(kids, fmt.Sprintf("%d 0 R", page))
+		objs = append(objs,
+			fmt.Sprintf("<< /Type /Page /Parent 2 0 R /Contents %d 0 R >>", page+1),
+			streamObj("", fmt.Sprintf("BT /F1 12 Tf 20 300 Td (Page %d) Tj ET", i)))
+	}
+	objs[0] = "<< /Type /Catalog /Pages 2 0 R >>"
+	objs[1] = fmt.Sprintf("<< /Type /Pages /Kids [%s] /Count %d /MediaBox [0 0 300 400] /Resources << /Font << /F1 3 0 R >> >> >>", strings.Join(kids, " "), n)
+	var b bytes.Buffer
+	b.WriteString("%PDF-1.4\n")
+	offsets := make([]int, len(objs))
+	for i, o := range objs {
+		offsets[i] = b.Len()
+		fmt.Fprintf(&b, "%d 0 obj\n%s\nendobj\n", i+1, o)
+	}
+	xref := b.Len()
+	fmt.Fprintf(&b, "xref\n0 %d\n0000000000 65535 f\r\n", len(objs)+1)
+	for _, o := range offsets {
+		fmt.Fprintf(&b, "%010d 00000 n\r\n", o)
+	}
+	fmt.Fprintf(&b, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(objs)+1, xref)
+	return b.Bytes()
+}
+
+var pageText = regexp.MustCompile(`>(Page \d+)<`)
+
+// shown lists the text of every page, in page order, and checks that each
+// one kept the size it inherited.
+func shown(t *testing.T, d *Doc) string {
+	t.Helper()
+	pages, _ := d.Pages(nil)
+	var out []string
+	for i, p := range pages {
+		if p.Width != 300 || p.Height != 400 {
+			t.Errorf("page %d is %.0fx%.0f, it lost the size it inherited", i, p.Width, p.Height)
+		}
+		if m := pageText.FindStringSubmatch(p.SVG); m != nil {
+			out = append(out, strings.TrimPrefix(m[1], "Page "))
+		}
+	}
+	return strings.Join(out, ",")
+}
+
+func TestSplitAPlainPDFIntoPages(t *testing.T) {
+	src := pagesPDF(5)
+	d := mustOpen(t, src)
+	if p := d.Parts(); len(p) != 1 || p[0].Pages != 5 {
+		t.Fatalf("parts = %+v", p)
+	}
+	out, err := d.SplitPart(0, "report.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(out, src) {
+		t.Fatal("a split must append an incremental update")
+	}
+	split := mustOpen(t, out)
+	if split.PageCount() != 5 || len(split.Parts()) != 5 || shown(t, split) != "1,2,3,4,5" {
+		t.Fatalf("after split: %d pages, %d parts, %s", split.PageCount(), len(split.Parts()), shown(t, split))
+	}
+	if names := partNames(split); names != "report.pdf · page 1,report.pdf · page 2,report.pdf · page 3,report.pdf · page 4,report.pdf · page 5" {
+		t.Fatalf("names = %s", names)
+	}
+
+	// Each page can now be moved or removed on its own.
+	out, err = split.MovePart(4, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved := mustOpen(t, out)
+	if shown(t, moved) != "5,1,2,3,4" {
+		t.Fatalf("after move: %s", shown(t, moved))
+	}
+	out, err = moved.RemovePart(2) // "Page 2"
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left := mustOpen(t, out); shown(t, left) != "5,1,3,4" || left.PageCount() != 4 {
+		t.Fatalf("after remove: %s", shown(t, left))
+	}
+
+	if _, err := mustOpen(t, pagesPDF(1)).SplitPart(0, "one.pdf"); err == nil {
+		t.Error("a single page cannot be split")
+	}
+	if _, err := split.SplitPart(0, "x"); err == nil {
+		t.Error("a page cannot be split again")
+	}
+	if _, err := d.SplitPart(3, "x"); err == nil {
+		t.Error("there is no part 3")
+	}
+}
+
+func TestSplitOnePDFOfAMergedDocument(t *testing.T) {
+	merged, err := mustOpen(t, pagesPDF(2)).Merge(mustOpen(t, pagesPDF(3)), "two.pdf", "three.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := mustOpen(t, merged)
+	out, err := d.SplitPart(1, "ignored")
+	if err != nil {
+		t.Fatal(err)
+	}
+	split := mustOpen(t, out)
+	parts := split.Parts()
+	if len(parts) != 4 || parts[0].Name != "two.pdf" || parts[0].Pages != 2 || parts[1].Name != "three.pdf · page 1" || parts[3].Name != "three.pdf · page 3" {
+		t.Fatalf("parts = %+v", parts)
+	}
+	if shown(t, split) != "1,2,1,2,3" || split.PageCount() != 5 {
+		t.Fatalf("pages = %s", shown(t, split))
+	}
+
+	// The PDF before it can still be split, and a new merge goes last.
+	out, err = split.SplitPart(0, "ignored")
+	if err != nil {
+		t.Fatal(err)
+	}
+	both := mustOpen(t, out)
+	if len(both.Parts()) != 5 || partNames(both) != "two.pdf · page 1,two.pdf · page 2,three.pdf · page 1,three.pdf · page 2,three.pdf · page 3" {
+		t.Fatalf("names = %s", partNames(both))
+	}
+	more, err := both.Merge(mustOpen(t, pagesPDF(1)), "x", "one.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := mustOpen(t, more); len(got.Parts()) != 6 || got.Parts()[5].Name != "one.pdf" {
+		t.Fatalf("after merging again: %+v", got.Parts())
+	}
+}
+
+// Removing a PDF takes its form fields along and leaves the others.
+func TestRemovingAPartKeepsTheFieldsOfTheOthers(t *testing.T) {
+	src, err := mustOpen(t, Sample(false)).Merge(mustOpen(t, Sample(false)), "a.pdf", "b.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := mustOpen(t, src)
+	out, err := d.RemovePart(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := mustOpen(t, out); len(got.Fields()) != 6 || fieldNames(got) != "country (2),email (2),name (2),newsletter (2),notes (2),plan (2)" {
+		t.Fatalf("fields = %s", fieldNames(got))
 	}
 }

@@ -1,9 +1,12 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -173,4 +176,118 @@ func TestMovingAndRemovingParts(t *testing.T) {
 		c.call(http.MethodDelete, "/api/pdfs/"+a.ID+"/parts/0", nil, http.StatusOK)
 	}
 	c.call(http.MethodDelete, "/api/pdfs/"+a.ID+"/parts/0", nil, http.StatusUnprocessableEntity) // the last one
+}
+
+func TestSplittingAPDF(t *testing.T) {
+	defer func(w time.Duration) { mergeWindow = w }(mergeWindow)
+	mergeWindow = 0
+
+	store, _ := storage.NewLocal(t.TempDir())
+	srv := httptest.NewServer(New(store, ""))
+	defer srv.Close()
+	c := client{t, srv.URL}
+
+	var a, b File
+	json.Unmarshal(c.call(http.MethodPost, "/api/pdfs?name=a.pdf", pdf.Sample(false), http.StatusCreated), &a)
+	time.Sleep(2 * time.Millisecond)
+	json.Unmarshal(c.call(http.MethodPost, "/api/pdfs?name=b.pdf", pdf.Sample(true), http.StatusCreated), &b)
+	time.Sleep(2 * time.Millisecond)
+	c.call(http.MethodPost, "/api/pdfs/"+a.ID+"/merge?source="+b.ID, nil, http.StatusOK)
+
+	names := func() string {
+		var res struct{ Parts []pdf.Part }
+		json.Unmarshal(c.call(http.MethodGet, "/api/pdfs/"+a.ID+"/pages", nil, http.StatusOK), &res)
+		var n []string
+		for _, p := range res.Parts {
+			n = append(n, p.Name)
+		}
+		return strings.Join(n, ",")
+	}
+	// Every PDF here has one page, so there is nothing to split.
+	c.call(http.MethodPost, "/api/pdfs/"+a.ID+"/parts/0/split", nil, http.StatusUnprocessableEntity)
+	c.call(http.MethodPost, "/api/pdfs/"+a.ID+"/parts/x/split", nil, http.StatusBadRequest)
+	c.call(http.MethodGet, "/api/pdfs/"+a.ID+"/parts/0/split", nil, http.StatusMethodNotAllowed)
+	if got := names(); got != "a.pdf,b.pdf" {
+		t.Fatalf("parts = %s", got)
+	}
+
+	// A PDF with several pages is split, and it shows in the history.
+	var five File
+	time.Sleep(2 * time.Millisecond)
+	json.Unmarshal(c.call(http.MethodPost, "/api/pdfs?name=five.pdf", pagesFixture(5), http.StatusCreated), &five)
+	time.Sleep(2 * time.Millisecond)
+	c.call(http.MethodPost, "/api/pdfs/"+five.ID+"/parts/0/split", nil, http.StatusOK)
+	var res struct{ Parts []pdf.Part }
+	json.Unmarshal(c.call(http.MethodGet, "/api/pdfs/"+five.ID+"/pages", nil, http.StatusOK), &res)
+	if len(res.Parts) != 5 || res.Parts[2].Name != "five.pdf · page 3" {
+		t.Fatalf("parts = %+v", res.Parts)
+	}
+	vers := c.history(five.ID)
+	if vers[0].Kind != "split" {
+		t.Fatalf("history = %s", kinds(vers))
+	}
+	if ch := c.changes(five.ID, vers[0].ID); len(ch) != 1 || ch[0].Before != "1 PDF" || ch[0].After != "5 PDFs" {
+		t.Fatalf("changes = %+v", ch)
+	}
+}
+
+// pagesFixture is a PDF of n blank pages.
+func pagesFixture(n int) []byte {
+	var kids []string
+	objs := []string{"", ""}
+	for i := 0; i < n; i++ {
+		objs = append(objs, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>")
+		kids = append(kids, strconv.Itoa(len(objs))+" 0 R")
+	}
+	objs[0] = "<< /Type /Catalog /Pages 2 0 R >>"
+	objs[1] = "<< /Type /Pages /Kids [" + strings.Join(kids, " ") + "] /Count " + strconv.Itoa(n) + " >>"
+	var b bytes.Buffer
+	b.WriteString("%PDF-1.4\n")
+	offsets := make([]int, len(objs))
+	for i, o := range objs {
+		offsets[i] = b.Len()
+		b.WriteString(strconv.Itoa(i+1) + " 0 obj\n" + o + "\nendobj\n")
+	}
+	xref := b.Len()
+	b.WriteString("xref\n0 " + strconv.Itoa(len(objs)+1) + "\n0000000000 65535 f\r\n")
+	for _, o := range offsets {
+		b.WriteString(fmt.Sprintf("%010d 00000 n\r\n", o))
+	}
+	b.WriteString("trailer\n<< /Size " + strconv.Itoa(len(objs)+1) + " /Root 1 0 R >>\nstartxref\n" + strconv.Itoa(xref) + "\n%%EOF\n")
+	return b.Bytes()
+}
+
+// The same file sent twice in a row is stored once.
+func TestUploadingTheSameFileTwiceStoresItOnce(t *testing.T) {
+	store, _ := storage.NewLocal(t.TempDir())
+	srv := httptest.NewServer(New(store, ""))
+	defer srv.Close()
+	c := client{t, srv.URL}
+
+	upload := func(name string) File {
+		var f File
+		json.Unmarshal(c.call(http.MethodPost, "/api/pdfs?name="+name, pdf.Sample(false), http.StatusCreated), &f)
+		return f
+	}
+	list := func() []File {
+		var files []File
+		json.Unmarshal(c.call(http.MethodGet, "/api/pdfs", nil, http.StatusOK), &files)
+		return files
+	}
+
+	first := upload("form.pdf")
+	if again := upload("form.pdf"); again.ID != first.ID || len(list()) != 1 {
+		t.Fatalf("second upload = %+v, list = %+v", again, list())
+	}
+	time.Sleep(2 * time.Millisecond)
+	if other := upload("other.pdf"); other.ID == first.ID || len(list()) != 2 {
+		t.Fatalf("another name is another file: %+v", list())
+	}
+
+	// After deleting it, the same file can be uploaded again.
+	c.call(http.MethodDelete, "/api/pdfs/"+first.ID, nil, http.StatusNoContent)
+	time.Sleep(2 * time.Millisecond)
+	if back := upload("form.pdf"); back.ID == first.ID || len(list()) != 2 {
+		t.Fatalf("re-upload after delete = %+v", back)
+	}
 }

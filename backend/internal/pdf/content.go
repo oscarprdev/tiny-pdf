@@ -90,7 +90,8 @@ type page struct {
 	resources Dict
 	box       [4]float64 // crop box: x0 y0 x1 y1
 	rotate    int
-	part      int // which child of a merged document's root it belongs to
+	part      int  // which child of a merged document's root it belongs to
+	inh       Dict // what it inherits from its page tree: Resources, MediaBox, CropBox, Rotate
 }
 
 func (d *Doc) pages() []page {
@@ -119,7 +120,7 @@ func (d *Doc) pages() []page {
 			return
 		}
 		ref, _ := o.(Ref)
-		pg := page{ref: ref, dict: node, resources: d.dict(in["Resources"]), part: part}
+		pg := page{ref: ref, dict: node, resources: d.dict(in["Resources"]), part: part, inh: in}
 		pg.box = [4]float64{0, 0, 612, 792}
 		box := d.array(in["CropBox"])
 		if len(box) != 4 {

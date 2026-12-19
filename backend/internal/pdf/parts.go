@@ -1,6 +1,9 @@
 package pdf
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 // Part is one PDF of a merged document. Merge hangs each PDF's page tree
 // from the page tree root, which is marked /TinyParts; every child of that
@@ -68,6 +71,75 @@ func (d *Doc) MovePart(from, to int) ([]byte, error) {
 	order = append(order, rest[to:]...)
 	u := d.newUpdate()
 	u.edit(widget{ref, node, true})["Kids"] = order
+	return u.bytes(), nil
+}
+
+// SplitPart turns one PDF of the document into one part per page, so its
+// pages can be moved and removed one by one. A document that was never
+// merged is a single part, and becomes a merged one. name labels the pages
+// of a PDF that has no name of its own: "name · page 1", "name · page 2"...
+// Pages keep what they inherited from their page tree (size, resources,
+// rotation), since they no longer hang from it.
+func (d *Doc) SplitPart(index int, name string) ([]byte, error) {
+	rootRef, ok := d.trailer["Root"].(Ref)
+	catalog := d.dict(rootRef)
+	if !ok || catalog == nil {
+		return nil, errors.New("pdf: the document has no pages")
+	}
+	var leaves []page
+	for _, pg := range d.pages() {
+		if pg.part == index {
+			leaves = append(leaves, pg)
+		}
+	}
+	if len(leaves) < 2 {
+		return nil, errors.New("pdf: there is no PDF with several pages to split")
+	}
+	for _, pg := range leaves {
+		if pg.ref.Num == 0 {
+			return nil, errors.New("pdf: the pages of this PDF cannot be split")
+		}
+	}
+
+	treeRef, tree, merged := d.partsRoot()
+	kids := d.array(tree["Kids"])
+	base := name
+	if merged {
+		if t, ok := d.Resolve(d.dict(kids[index])["TinyName"]).(String); ok && len(t) > 0 {
+			base = decodeText(t)
+		}
+	}
+	if base == "" {
+		base = "PDF"
+	}
+
+	u := d.newUpdate()
+	root := treeRef
+	if !merged {
+		root = u.add(nil)
+	}
+	var order Array
+	if merged {
+		order = append(order, kids[:index]...)
+	}
+	for i, pg := range leaves {
+		pd := u.edit(widget{pg.ref, pg.dict, true})
+		for k, v := range pg.inh {
+			if _, has := pd[k]; !has {
+				pd[k] = v
+			}
+		}
+		pd["Parent"] = root
+		pd["TinyName"] = encodeText(fmt.Sprintf("%s · page %d", base, i+1))
+		order = append(order, pg.ref)
+	}
+	if merged {
+		order = append(order, kids[index+1:]...)
+		u.edit(widget{treeRef, tree, true})["Kids"] = order
+	} else {
+		u.objs[root.Num] = Dict{"Type": Name("Pages"), "Kids": order, "Count": len(leaves), "TinyParts": true}
+		u.edit(widget{rootRef, catalog, true})["Pages"] = root
+	}
 	return u.bytes(), nil
 }
 

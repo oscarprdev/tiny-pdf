@@ -22,12 +22,12 @@ import (
 // same version, so typing does not create one version per keystroke.
 var mergeWindow = time.Minute
 
-var validVersion = regexp.MustCompile(`^([0-9]+)-(upload|edit|restore|merge|move|remove)$`)
+var validVersion = regexp.MustCompile(`^([0-9]+)-(upload|edit|restore|merge|move|remove|split)$`)
 
 // HistoryVersion is one saved state of a PDF.
 type HistoryVersion struct {
 	ID      string    `json:"id"`
-	Kind    string    `json:"kind"` // upload | edit | restore | merge | move | remove
+	Kind    string    `json:"kind"` // upload | edit | restore | merge | move | remove | split
 	Time    time.Time `json:"time"`
 	Size    int64     `json:"size"`
 	Current bool      `json:"current"`
@@ -188,8 +188,26 @@ func (s *Server) changes(w http.ResponseWriter, r *http.Request, id, ver string)
 	case "move":
 		reply(w, http.StatusOK, orderChange(before, after))
 		return
+	case "split":
+		reply(w, http.StatusOK, splitChange(before, after))
+		return
 	}
 	reply(w, http.StatusOK, diff(before, after))
+}
+
+// splitChange describes a split: how many PDFs the document is made of.
+func splitChange(before, after []byte) []Change {
+	count := func(data []byte) string {
+		doc, err := pdf.Open(data)
+		if err != nil {
+			return ""
+		}
+		if n := len(doc.Parts()); n != 1 {
+			return fmt.Sprintf("%d PDFs", n)
+		}
+		return "1 PDF"
+	}
+	return []Change{{Kind: "pages", Label: "Split into pages", Before: count(before), After: count(after)}}
 }
 
 // orderChange describes a move: the PDFs of the document, before and after.
