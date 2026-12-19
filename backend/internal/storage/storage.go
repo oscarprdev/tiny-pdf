@@ -20,7 +20,7 @@ type Object struct {
 
 // Storage is the common interface every storage provider implements.
 type Storage interface {
-	List(ctx context.Context) ([]Object, error)
+	List(ctx context.Context, prefix string) ([]Object, error) // keys starting with prefix
 	Get(ctx context.Context, key string) ([]byte, error)
 	Put(ctx context.Context, key string, data []byte) error
 	Delete(ctx context.Context, key string) error

@@ -48,11 +48,14 @@ func NewR2(cfg R2Config, client *http.Client) *R2 {
 
 func (r *R2) Name() string { return "r2:" + r.cfg.Bucket }
 
-func (r *R2) List(ctx context.Context) ([]Object, error) {
+func (r *R2) List(ctx context.Context, prefix string) ([]Object, error) {
 	var out []Object
 	token := ""
 	for {
 		q := url.Values{"list-type": {"2"}}
+		if prefix != "" {
+			q.Set("prefix", prefix)
+		}
 		if token != "" {
 			q.Set("continuation-token", token)
 		}

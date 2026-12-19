@@ -2,6 +2,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,7 +25,7 @@ const maxUpload = 25 << 20 // 25 MB
 
 // Version is bumped whenever the frontend needs new endpoints, so the UI
 // can tell when it is talking to an older backend that is still running.
-const Version = 2
+const Version = 3
 
 var (
 	validID = regexp.MustCompile(`^[0-9]+-[A-Za-z0-9._-]+\.pdf$`)
@@ -98,13 +99,17 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		s.text(w, r, id)
 	case strings.HasPrefix(sub, "images/") && r.Method == http.MethodGet:
 		s.image(w, r, id, strings.TrimPrefix(sub, "images/"))
+	case sub == "history" && r.Method == http.MethodGet:
+		s.history(w, r, id)
+	case strings.HasPrefix(sub, "history/"):
+		s.historyItem(w, r, id, strings.TrimPrefix(sub, "history/"))
 	default:
 		fail(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
 }
 
 func (s *Server) list(w http.ResponseWriter, r *http.Request) {
-	objs, err := s.store.List(r.Context())
+	objs, err := s.store.List(r.Context(), "")
 	if err != nil {
 		fail(w, http.StatusBadGateway, err.Error())
 		return
@@ -137,20 +142,23 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadGateway, err.Error())
 		return
 	}
+	s.record(r.Context(), id, nil, data, "upload")
 	reply(w, http.StatusCreated, File{ID: id, Name: displayName(id), Size: int64(len(data)), Updated: time.Now()})
 }
 
 func (s *Server) download(w http.ResponseWriter, r *http.Request, id string) {
-	data, ok := s.get(w, r, id)
-	if !ok {
-		return
+	if data, ok := s.get(w, r, id); ok {
+		servePDF(w, r, data, displayName(id))
 	}
+}
+
+func servePDF(w http.ResponseWriter, r *http.Request, data []byte, filename string) {
 	disposition := "inline"
 	if r.URL.Query().Has("download") {
 		disposition = "attachment"
 	}
 	w.Header().Set("Content-Type", "application/pdf")
-	w.Header().Set("Content-Disposition", fmt.Sprintf("%s; filename=%q", disposition, displayName(id)))
+	w.Header().Set("Content-Disposition", fmt.Sprintf("%s; filename=%q", disposition, filename))
 	w.Header().Set("Cache-Control", "no-store")
 	w.Write(data)
 }
@@ -160,6 +168,7 @@ func (s *Server) delete(w http.ResponseWriter, r *http.Request, id string) {
 		fail(w, http.StatusBadGateway, err.Error())
 		return
 	}
+	s.deleteHistory(r.Context(), id)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -200,7 +209,7 @@ func (s *Server) fill(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	if len(out) != len(data) {
-		if err := s.store.Put(r.Context(), id, compact(out)); err != nil {
+		if err := s.commit(r.Context(), id, data, out, "edit"); err != nil {
 			fail(w, http.StatusBadGateway, err.Error())
 			return
 		}
@@ -214,16 +223,19 @@ func (s *Server) fill(w http.ResponseWriter, r *http.Request, id string) {
 
 // pages renders every page as SVG and lists the text edits made so far.
 func (s *Server) pages(w http.ResponseWriter, r *http.Request, id string) {
-	data, ok := s.get(w, r, id)
-	if !ok {
-		return
+	if data, ok := s.get(w, r, id); ok {
+		renderPages(w, data, "/api/pdfs/"+id)
 	}
+}
+
+// renderPages replies with the pages of data; image URLs start with base.
+func renderPages(w http.ResponseWriter, data []byte, base string) {
 	doc, err := pdf.Open(data)
 	if err != nil {
 		fail(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	pages, edits := doc.Pages(func(n int) string { return fmt.Sprintf("/api/pdfs/%s/images/%d", id, n) })
+	pages, edits := doc.Pages(func(n int) string { return fmt.Sprintf("%s/images/%d", base, n) })
 	w.Header().Set("Cache-Control", "no-store")
 	reply(w, http.StatusOK, map[string]any{"pages": pages, "edits": edits})
 }
@@ -255,7 +267,11 @@ func (s *Server) text(w http.ResponseWriter, r *http.Request, id string) {
 		fail(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	if err := s.store.Put(r.Context(), id, compact(out)); err != nil {
+	kind := "edit"
+	if req.Edit == 0 {
+		kind = "" // a new edit only marks the selection; nothing visible changed
+	}
+	if err := s.commit(r.Context(), id, data, out, kind); err != nil {
 		fail(w, http.StatusBadGateway, err.Error())
 		return
 	}
@@ -263,13 +279,15 @@ func (s *Server) text(w http.ResponseWriter, r *http.Request, id string) {
 }
 
 func (s *Server) image(w http.ResponseWriter, r *http.Request, id, num string) {
+	if data, ok := s.get(w, r, id); ok {
+		serveImage(w, data, num)
+	}
+}
+
+func serveImage(w http.ResponseWriter, data []byte, num string) {
 	n, err := strconv.Atoi(num)
 	if err != nil {
 		fail(w, http.StatusBadRequest, "invalid image")
-		return
-	}
-	data, ok := s.get(w, r, id)
-	if !ok {
 		return
 	}
 	doc, err := pdf.Open(data)
@@ -299,10 +317,23 @@ func compact(data []byte) []byte {
 	return data
 }
 
-func (s *Server) get(w http.ResponseWriter, r *http.Request, id string) ([]byte, bool) {
-	data, err := s.store.Get(r.Context(), id)
+// commit stores a new state of the file and records it in its history,
+// unless kind is empty.
+func (s *Server) commit(ctx context.Context, id string, before, after []byte, kind string) error {
+	after = compact(after)
+	if err := s.store.Put(ctx, id, after); err != nil {
+		return err
+	}
+	if kind != "" {
+		s.record(ctx, id, before, after, kind)
+	}
+	return nil
+}
+
+func (s *Server) get(w http.ResponseWriter, r *http.Request, key string) ([]byte, bool) {
+	data, err := s.store.Get(r.Context(), key)
 	if errors.Is(err, storage.ErrNotFound) {
-		fail(w, http.StatusNotFound, "pdf not found")
+		fail(w, http.StatusNotFound, "not found")
 		return nil, false
 	}
 	if err != nil {
