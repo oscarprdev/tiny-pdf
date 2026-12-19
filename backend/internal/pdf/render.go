@@ -85,6 +85,7 @@ type run struct {
 	trail    float64 // TJ adjustment after the last glyph
 	adv      float64 // total advance in em
 	trm      matrix  // text rendering matrix at the start
+	cont     bool    // starts where the previous run ended (no Td, Tm, T* or BT between)
 	edit     int     // id of the TinyEdit marker around it, 0 if none
 	text     string
 }
@@ -189,9 +190,11 @@ func (r *renderer) exec(ops []op, res Dict, gs *gstate, top bool) {
 	var cx, cy float64
 	clip := ""
 	tm, tlm := identity, identity
+	moved := true // the text position was set since the last text was shown
 	nextLine := func() {
 		tlm = matrix{1, 0, 0, 1, 0, -gs.tl}.mul(tlm)
 		tm = tlm
+		moved = true
 	}
 
 	for i, o := range ops {
@@ -325,6 +328,7 @@ func (r *renderer) exec(ops []op, res Dict, gs *gstate, top bool) {
 
 		case "BT":
 			tm, tlm = identity, identity
+			moved = true
 		case "Tc":
 			if len(n) == 1 {
 				gs.tc = n[0]
@@ -361,11 +365,13 @@ func (r *renderer) exec(ops []op, res Dict, gs *gstate, top bool) {
 				}
 				tlm = matrix{1, 0, 0, 1, n[0], n[1]}.mul(tlm)
 				tm = tlm
+				moved = true
 			}
 		case "Tm":
 			if len(n) == 6 {
 				tlm = matrix(n)
 				tm = tlm
+				moved = true
 			}
 		case "T*":
 			nextLine()
@@ -385,6 +391,10 @@ func (r *renderer) exec(ops []op, res Dict, gs *gstate, top bool) {
 				elems = Array{last}
 			}
 			tm = r.show(i, elems, gs, tm, top)
+			if top && len(r.runs) > 0 {
+				r.runs[len(r.runs)-1].cont = !moved
+			}
+			moved = false
 
 		case "Do":
 			if len(o.args) == 1 {

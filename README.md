@@ -44,7 +44,7 @@ The **Edit** view draws each page as SVG with real, selectable text (the **Origi
 
 - The selection is wrapped in a `/TinyEdit` marked-content sequence inside the page, so the edit can be changed again later, even after a reload.
 - New text reuses the original font when it has every character, otherwise it falls back to Helvetica.
-- Text after the edit is not reflowed. When the new text is longer than the space before the next word on the line, it is squeezed horizontally (down to 40%) so it does not run over it.
+- The line is reflowed. Text that follows the edit closely on the same line (a space apart) moves with it: a shorter edit closes the gap and a longer one pushes the rest along. Columns (wider gaps) and other lines stay put. When the new text would run into a column or past the right edge of the page's text, it is squeezed horizontally (down to 40%) instead. Lines are not re-wrapped into the next one: PDFs have no paragraphs to wrap.
 
 ### History
 

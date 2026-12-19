@@ -3,6 +3,7 @@ package pdf
 import (
 	"errors"
 	"math"
+	"sort"
 	"strings"
 	"unicode/utf16"
 )
@@ -62,8 +63,47 @@ func (d *Doc) EditText(req TextRequest) ([]byte, TextEdit, error) {
 		}
 		var inner []op
 		inner, helv = encodeOps(m.font, m.fontName, m.size, req.Text)
-		inner = fitOps(inner, emWidth(m.font, req.Text, m.tc, m.tw, m.size), m.fit, m.tz)
-		repl = map[int][]op{m.op: append([]op{ops[m.op]}, inner...)}
+		width := emWidth(m.font, req.Text, m.tc, m.tw, m.size)
+		repl = map[int][]op{}
+
+		// The text after the edit follows its new width. Positions are
+		// relative to the page as it is now, so this works the same for
+		// the first change and for every later one.
+		var mine []*run
+		for _, rn := range r.runs {
+			if rn.edit == m.id {
+				mine = append(mine, rn)
+			}
+		}
+		if len(mine) > 0 && unitOf(mine[0]) > 0 {
+			first := mine[0]
+			fl := r.layout(mine, 0, len(mine[len(mine)-1].glyphs))
+			unit := unitOf(first)
+			normal := unit // length of 1 em before squeezing
+			if m.tz > 0 && first.th > 0 {
+				normal = unit / first.th * m.tz / 100
+			}
+			newUnit := normal * squeeze(width, m.fit)
+			// Text before this one may have pushed it along: keep that.
+			lead := 0.0
+			if len(first.glyphs) > 0 {
+				lead = glyphX(first, 0) * unit
+			}
+			if lead != 0 {
+				inner = append(tjOps(Array{tjNum(-lead / newUnit * 1000)}), inner...)
+			}
+			oldW := -lead
+			adv := map[*run]float64{}
+			for _, rn := range mine {
+				oldW += rn.adv * unitOf(rn)
+				adv[rn] = -rn.adv * unitOf(rn) // the old text goes away
+			}
+			newW := width * newUnit
+			adv[first] += lead + newW
+			r.reflow(fl, adv, newW-oldW, ops, repl)
+		}
+		inner = fitOps(inner, width, m.fit, m.tz)
+		repl[m.op] = append([]op{ops[m.op]}, inner...)
 		for i := m.op + 1; i < m.end; i++ {
 			repl[i] = nil
 		}
@@ -219,12 +259,18 @@ func (r *renderer) newEdit(req TextRequest, ops []op, nextID int) (map[int][]op,
 
 	var inner []op
 	helv := false
-	fit, tz := r.room(involved, a, b), sr.th*100
+	fl := r.layout(involved, a, b)
+	fit, tz := fl.fit, sr.th*100
+	adv, delta := map[*run]float64{}, 0.0
 	if sr == er {
 		inner = tjOps(tjArray(sr, a, b, false, false))
 	} else {
+		width := emWidth(sr.font, orig, sr.tc, sr.tw, sr.size)
 		inner, helv = encodeOps(sr.font, sr.fontName, sr.size, orig)
-		inner = fitOps(inner, emWidth(sr.font, orig, sr.tc, sr.tw, sr.size), fit, tz)
+		inner = fitOps(inner, width, fit, tz)
+		newW := width * squeeze(width, fit) * fl.unit
+		adv[sr] = newW - (sr.adv-glyphX(sr, a))*fl.unit // the rest of the first run goes away
+		delta = newW - fl.span
 	}
 	props := Dict{"Id": id, "Orig": encodeText(orig)}
 	if fit > 0 {
@@ -233,6 +279,7 @@ func (r *renderer) newEdit(req TextRequest, ops []op, nextID int) (map[int][]op,
 	bdc := op{args: []Object{Name("TinyEdit"), props}, name: "BDC"}
 
 	repl := map[int][]op{}
+	moved := r.reflow(fl, adv, delta, ops, repl)
 	for _, rn := range involved {
 		pieces := lineOps(ops[rn.op])
 		n := len(rn.glyphs)
@@ -246,7 +293,7 @@ func (r *renderer) newEdit(req TextRequest, ops []op, nextID int) (map[int][]op,
 				pieces = append(pieces, tjOps(tjArray(sr, b, n, true, true))...)
 			}
 		case rn == er && b < n:
-			skip := Array{tjNum(-rn.glyphs[b].x * 1000)}
+			skip := Array{tjNum(-(rn.glyphs[b].x + moved[rn]) * 1000)}
 			pieces = append(pieces, tjOps(append(skip, tjArray(rn, b, n, false, true)...))...)
 		default:
 			pieces = append(pieces, tjOps(Array{tjNum(-rn.adv * 1000)})...)
@@ -274,18 +321,38 @@ func encodeOps(f *font, name Name, size float64, text string) ([]op, bool) {
 	return out, true
 }
 
-// room measures, in em of the first run's font, how far an edit starting
-// at glyph a may extend: up to the next text on the same line, or the right
-// edge of the page's text when nothing follows. Text of the same run that
-// comes after the selection moves along with the edit, so it is subtracted.
-// It never returns less than the width of the selection. 0 means no limit.
-func (r *renderer) room(involved []*run, a, b int) float64 {
+// maxGap is the widest space, in em, between two pieces of text that still
+// read as one line. Wider gaps are columns, and columns stay where they are.
+const maxGap = 0.75
+
+// flow describes the line an edit sits on: what follows it and how much
+// room it has.
+type flow struct {
+	skip      map[*run]bool // runs the edit replaces
+	moving    map[*run]bool // text after the edit on its line that moves with it
+	rest      *run          // last replaced run when some of its text is left after the edit
+	restMoves bool          // that text is on the edit's line, so it moves too
+	fit       float64       // room for the edit in em of the first run's font, 0 for no limit
+	span      float64       // length of the replaced text, in user space
+	unit      float64       // user space length of 1 em of the first run, 0 if unusable
+}
+
+// layout looks at the line of an edit that replaces glyphs [a,b) of the
+// involved runs. The text that follows closely (a space apart) moves with
+// the edit. The room is how far the edit may extend: up to the next text on
+// the line that does not move, or the right edge of the page's text. It
+// never is less than the width of the selection.
+func (r *renderer) layout(involved []*run, a, b int) flow {
 	sr, er := involved[0], involved[len(involved)-1]
-	unit := math.Hypot(sr.trm[0], sr.trm[1]) // user space length of 1 em
-	em := math.Hypot(sr.trm[2], sr.trm[3])
-	if unit == 0 || em == 0 {
-		return 0
+	f := flow{skip: map[*run]bool{}, moving: map[*run]bool{}}
+	for _, rn := range involved {
+		f.skip[rn] = true
 	}
+	unit, em := unitOf(sr), math.Hypot(sr.trm[2], sr.trm[3])
+	if unit == 0 || em == 0 {
+		return f
+	}
+	f.unit = unit
 	ux, uy := sr.trm[0]/unit, sr.trm[1]/unit
 	px, py := sr.trm.apply(glyphX(sr, a), 0)
 	along := func(m matrix, x float64) (dist float64, sameLine bool) {
@@ -293,41 +360,119 @@ func (r *renderer) room(involved []*run, a, b int) float64 {
 		dx, dy := qx-px, qy-py
 		return dx*ux + dy*uy, math.Abs(dx*uy-dy*ux) < 0.4*em
 	}
-	skip := map[*run]bool{}
-	for _, rn := range involved {
-		skip[rn] = true
+
+	type piece struct {
+		run        *run
+		start, end float64
 	}
-	edge, next := 0.0, math.Inf(1)
+	var after []piece // text on the line, past the start of the edit
+	edge := 0.0
 	for _, rn := range r.runs {
-		l := math.Hypot(rn.trm[0], rn.trm[1])
+		l := unitOf(rn)
 		if strings.TrimSpace(rn.text) == "" || l == 0 || (rn.trm[0]*ux+rn.trm[1]*uy)/l < 0.99 {
 			continue // blank or drawn in another direction
 		}
-		if d, _ := along(rn.trm, rn.adv); d > edge {
-			edge = d
-		}
-		if d, line := along(rn.trm, 0); !skip[rn] && line && d > 0.01*em && d < next {
-			next = d
+		end, _ := along(rn.trm, rn.adv)
+		edge = max(edge, end)
+		if start, line := along(rn.trm, glyphX(rn, 0)); !f.skip[rn] && line && start > 0.01*em {
+			after = append(after, piece{rn, start, end})
 		}
 	}
-	follow := 0.0
+	sort.Slice(after, func(i, j int) bool { return after[i].start < after[j].start })
+
+	selEnd, sameLine := along(er.trm, glyphX(er, b))
+	f.span = selEnd
+	tailEnd, next := selEnd, math.Inf(1) // where the moving text ends, where fixed text starts
 	if b < len(er.glyphs) {
-		if sr == er {
-			follow = (sr.adv - sr.glyphs[b].x) * unit
-		} else if d, _ := along(er.trm, er.glyphs[b].x); d < next {
-			next = d
+		if sr != er {
+			f.rest, f.restMoves = er, sameLine
+		}
+		if end, _ := along(er.trm, er.adv); sameLine {
+			tailEnd = max(tailEnd, end)
+		} else if sr != er {
+			next = selEnd
 		}
 	}
+	for _, p := range after {
+		if sameLine && math.IsInf(next, 1) && p.start >= selEnd-0.01*em && p.start-tailEnd <= maxGap*unit {
+			f.moving[p.run] = true
+			tailEnd = max(tailEnd, p.end)
+		} else {
+			next = min(next, p.start)
+		}
+	}
+
 	limit := edge
 	if !math.IsInf(next, 1) {
 		limit = min(edge, next-0.25*unit) // keep about a space before it
 	}
-	if limit <= 0 {
-		return 0
+	if limit > 0 {
+		f.fit = max(selEnd, limit-(tailEnd-selEnd)) / unit
 	}
-	selected, _ := along(er.trm, glyphX(er, b))
-	return max(selected, limit-follow) / unit
+	return f
 }
+
+// reflow moves the text that follows an edit so the line stays whole: it
+// shifts by delta, how much the edit grew or shrank, while everything else
+// stays where it was. adv holds how much the advance of each run changes,
+// since a run that continues where the previous one ended follows by itself
+// and must not be shifted twice. It writes the shifted operators into repl
+// and returns the shift of the run left over from the selection, in em.
+func (r *renderer) reflow(f flow, adv map[*run]float64, delta float64, ops []op, repl map[int][]op) map[*run]float64 {
+	if f.unit == 0 {
+		return nil
+	}
+	shifts := map[*run]float64{}
+	cur := 0.0 // how far the text position has moved at the end of the previous run
+	for _, rn := range r.runs {
+		start, shift := 0.0, 0.0
+		if rn.cont {
+			start = cur
+		}
+		isRest := rn == f.rest
+		if u := unitOf(rn); u > 0 && (isRest || !f.skip[rn]) && strings.TrimSpace(rn.text) != "" {
+			want := 0.0
+			if f.moving[rn] || isRest && f.restMoves {
+				want = delta
+			}
+			if math.Abs(want-start) > 0.01 {
+				shift = want - start
+				shifts[rn] = shift / u
+				if !f.skip[rn] {
+					repl[rn.op] = shiftOps(ops[rn.op], shift/u)
+				}
+			}
+		}
+		cur = start + shift + adv[rn]
+	}
+	return shifts
+}
+
+// shiftOps moves what a text-showing operator draws right by em (left when
+// negative) with a leading TJ number. The operator count of the page stays
+// the same, so selections made on the old page still line up.
+func shiftOps(o op, em float64) []op {
+	arr := Array{o.args[len(o.args)-1]}
+	if a, ok := arr[0].(Array); ok {
+		arr = a
+	}
+	k := -em * 1000
+	if len(arr) > 0 {
+		switch v := arr[0].(type) {
+		case int:
+			k, arr = k+float64(v), arr[1:]
+		case float64:
+			k, arr = k+v, arr[1:]
+		}
+	}
+	if k != 0 {
+		arr = append(Array{tjNum(k)}, arr...)
+	}
+	return append(lineOps(o), tjOps(arr)...)
+}
+
+// unitOf is the user space length of 1 em of a run.
+func unitOf(rn *run) float64 { return math.Hypot(rn.trm[0], rn.trm[1]) }
 
 // glyphX is where glyph i of a run starts, in em from the run start.
 func glyphX(rn *run, i int) float64 {
@@ -371,16 +516,25 @@ func emWidth(f *font, text string, tc, tw, size float64) float64 {
 // minSqueeze is the narrowest horizontal scale used to fit longer text.
 const minSqueeze = 0.4
 
+// squeeze is the horizontal scale text of the given width (em) needs to fit
+// in its room: 1 when it fits.
+func squeeze(width, fit float64) float64 {
+	if fit <= 0 || width <= fit*1.001 {
+		return 1
+	}
+	return max(minSqueeze, fit/width)
+}
+
 // fitOps narrows text that is wider than its room with horizontal scaling
 // (Tz), so it does not run over the text that follows it.
 func fitOps(inner []op, width, fit, tz float64) []op {
-	if fit <= 0 || width <= fit*1.001 {
+	scale := squeeze(width, fit)
+	if scale == 1 {
 		return inner
 	}
 	if tz <= 0 {
 		tz = 100
 	}
-	scale := max(minSqueeze, fit/width)
 	out := []op{{args: []Object{tjNum(tz * scale)}, name: "Tz"}}
 	out = append(out, inner...)
 	return append(out, op{args: []Object{tjNum(tz)}, name: "Tz"})
@@ -454,7 +608,7 @@ func needsSpace(p, q *run, sofar string) bool {
 		return false
 	}
 	ex, ey := p.trm.apply(p.adv, 0)
-	sx, sy := q.trm.apply(0, 0)
+	sx, sy := q.trm.apply(glyphX(q, 0), 0) // where its first glyph is, after any shift
 	em := math.Hypot(p.trm[2], p.trm[3])
 	return math.Hypot(sx-ex, sy-ey) > 0.15*em
 }
