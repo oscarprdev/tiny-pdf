@@ -1,6 +1,6 @@
 # tiny-pdf
 
-A tiny PDF form editor. Upload PDFs, edit their form fields in the right-hand panel, watch the PDF update as you type, and download the result.
+A tiny PDF editor. Upload PDFs, change any text on the page or fill in form fields from the right-hand panel, watch the PDF update as you type, and download the result.
 
 - `frontend/`: Qwik (client-rendered), no other runtime dependencies. Dark mode only.
 - `backend/`: Go standard library only. Stores PDFs in a Cloudflare R2 bucket, or in `backend/data/` when R2 is not configured.
@@ -35,6 +35,14 @@ Copy `.env.example` to `.env` and fill in an R2 API token (Object Read & Write) 
 3. Each edit in the form is debounced (300 ms) and sent as `{"field": "value"}`. The backend writes the new values as an **incremental update** (the original bytes stay untouched), with fresh appearance streams so every viewer shows the values. It saves the file to storage and the preview reloads.
 4. Download serves the stored, already updated file.
 
+### Editing text
+
+The **Edit** view draws each page as SVG with real, selectable text (the **Original** view shows the browser's PDF viewer). Select a word or sentence and click **Update**: an input for it appears under **Text** in the right panel, and every change rewrites that text in the PDF.
+
+- The selection is wrapped in a `/TinyEdit` marked-content sequence inside the page, so the edit can be changed again later, even after a reload.
+- New text reuses the original font when it has every character, otherwise it falls back to Helvetica.
+- Text after the edit is not reflowed. When the new text is longer than the space before the next word on the line, it is squeezed horizontally (down to 40%) so it does not run over it.
+
 ## API
 
 | Method | Path | |
@@ -45,9 +53,14 @@ Copy `.env.example` to `.env` and fill in an R2 API token (Object Read & Write) 
 | `DELETE` | `/api/pdfs/{id}` | Delete |
 | `GET` | `/api/pdfs/{id}/fields` | Form fields |
 | `PUT` | `/api/pdfs/{id}/fields` | Apply `{"name": "value"}` and save |
+| `GET` | `/api/pdfs/{id}/pages` | Pages as SVG, plus the text edits made so far |
+| `POST` | `/api/pdfs/{id}/text` | Start a text edit from a selection, or change one (`{"page", "edit", "text"}`) |
+| `GET` | `/api/pdfs/{id}/images/{n}` | An image embedded in the PDF |
 
 ## Limits
 
 - Encrypted PDFs are rejected. Only FlateDecode streams are decoded, which covers the structural streams of nearly every form.
 - Pure XFA forms (no AcroForm fields) show no fields. Hybrid forms get their XFA dropped on the first edit so viewers show the AcroForm values.
 - The browser PDF viewer goes back to page 1 when the preview reloads.
+- The Edit view uses the fonts installed on your computer, so a PDF set in a font you don't have (Calibri on a Mac, for example) shows a similar font. Every character stays in its exact position, and the downloaded PDF uses the real font.
+- Text inside scanned pages is an image and cannot be selected.

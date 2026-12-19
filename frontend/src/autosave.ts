@@ -1,30 +1,31 @@
-// Debounces form edits into one PUT per pause, and runs saves in order so
-// an older request can never overwrite a newer value.
+// Debounces edits into one save per key and pause, and runs every save in
+// order so an older request can never overwrite a newer value.
 
-type Saver = (id: string, values: Record<string, string>) => unknown;
+type Job = () => unknown;
 
 let timer: ReturnType<typeof setTimeout> | undefined;
-let pendingId = "";
-let pending: Record<string, string> = {};
-let saver: Saver | undefined;
+const jobs = new Map<string, Job>();
 let chain: Promise<unknown> = Promise.resolve();
 
-export function queueEdit(id: string, name: string, value: string, save: Saver, delay = 300) {
-  if (pendingId && pendingId !== id) flushEdits();
-  pendingId = id;
-  pending[name] = value;
-  saver = save;
+/** Queues a save; a newer job for the same key replaces the pending one. */
+export function queueSave(key: string, job: Job, delay = 300) {
+  jobs.set(key, job);
   clearTimeout(timer);
-  timer = setTimeout(flushEdits, delay);
+  timer = setTimeout(flushSaves, delay);
 }
 
-export function flushEdits(): Promise<unknown> {
+/** Starts all pending saves now and resolves when every save is done. */
+export function flushSaves(): Promise<unknown> {
   clearTimeout(timer);
-  if (pendingId && saver) {
-    const [id, values, save] = [pendingId, pending, saver];
-    pendingId = "";
-    pending = {};
-    chain = chain.then(() => save(id, values)).catch(() => {});
-  }
+  for (const job of jobs.values()) chain = chain.then(job).catch(() => {});
+  jobs.clear();
   return chain;
+}
+
+/** Runs a job right away, after the saves already queued. */
+export function runSave<T>(job: () => Promise<T>): Promise<T> {
+  flushSaves();
+  const result = chain.then(job);
+  chain = result.catch(() => {});
+  return result;
 }

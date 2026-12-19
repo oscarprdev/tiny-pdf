@@ -1,13 +1,15 @@
 import { component$, useSignal, type QRL } from "@builder.io/qwik";
-import { fieldLabel, type Field } from "../api";
+import { editKey, fieldLabel, type Field, type TextEdit } from "../api";
 
 interface Props {
   fields: Field[];
+  edits: TextEdit[];
   loading: boolean;
   onChange$: QRL<(name: string, value: string) => void>;
+  onEditText$: QRL<(edit: TextEdit, text: string) => void>;
 }
 
-export const FieldForm = component$<Props>(({ fields, loading, onChange$ }) => {
+export const FieldForm = component$<Props>(({ fields, edits, loading, onChange$, onEditText$ }) => {
   const filter = useSignal("");
   const q = filter.value.trim().toLowerCase();
   const shown = q ? fields.filter((f) => `${f.label} ${f.name}`.toLowerCase().includes(q)) : fields;
@@ -15,15 +17,30 @@ export const FieldForm = component$<Props>(({ fields, loading, onChange$ }) => {
   return (
     <aside class="form">
       <header class="panel-head">
-        <span>Fields</span>
-        <span class="muted small">{fields.length || ""}</span>
+        <span>Edit</span>
+        <span class="muted small">{edits.length + fields.length || ""}</span>
       </header>
-      {fields.length > 8 && (
-        <input class="search" placeholder="Filter fields…" bind:value={filter} />
-      )}
       <div class="form-body">
-        {loading && <p class="muted pad">Reading form…</p>}
-        {!loading && fields.length === 0 && <p class="muted pad">This PDF has no form fields.</p>}
+        <h3 class="section">Text</h3>
+        {edits.length === 0 && <p class="muted hint">Select text in the PDF and click Update to change it.</p>}
+        {edits.map((e) => (
+          <div key={editKey(e)} class="field">
+            <span class="label" title={e.original}>
+              Page {e.page + 1} · was “{e.original}”
+            </span>
+            <textarea
+              data-edit={editKey(e)}
+              rows={Math.min(6, Math.max(1, Math.ceil(e.text.length / 38)))}
+              value={e.text}
+              onInput$={(_, el) => onEditText$(e, el.value)}
+            />
+          </div>
+        ))}
+
+        <h3 class="section">Form fields</h3>
+        {loading && <p class="muted hint">Reading form…</p>}
+        {!loading && fields.length === 0 && <p class="muted hint">This PDF has no form fields.</p>}
+        {fields.length > 8 && <input class="search" placeholder="Filter fields…" bind:value={filter} />}
         {shown.map((f) => (
           <div key={f.name} class="field" title={f.name}>
             {f.type === "checkbox" ? (

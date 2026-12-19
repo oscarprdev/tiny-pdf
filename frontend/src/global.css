@@ -92,8 +92,33 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .status.saved { color: var(--ok); }
 .status.error { color: var(--bad); }
 
-.search { margin: 12px 16px 0; }
-.form-body { overflow: auto; flex: 1; padding: 8px 16px 24px; }
+.toggle { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.toggle button { border: 0; background: none; color: var(--muted); padding: 6px 10px; cursor: pointer; }
+.toggle button.on { background: var(--raised); color: var(--text); }
+
+.pages { flex: 1; overflow: auto; padding: 24px; display: flex; flex-direction: column; align-items: center; gap: 16px; }
+.page { width: 100%; max-width: 860px; flex: none; background: #fff; box-shadow: 0 2px 16px #0008; }
+.page svg { display: block; width: 100%; height: 100%; }
+.page text { cursor: text; }
+.page text::selection { fill: #fff; background: #3b6cff; }
+.tip {
+  position: fixed;
+  z-index: 10;
+  transform: translate(-50%, calc(-100% - 8px));
+  padding: 6px 12px;
+  border: 1px solid #3a3a40;
+  border-radius: 6px;
+  background: var(--raised);
+  box-shadow: 0 4px 16px #000a;
+  cursor: pointer;
+}
+.tip:hover { border-color: var(--accent); }
+
+.section { margin: 12px 0 2px; font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.section:first-child { margin-top: 4px; }
+.hint { margin: 4px 0 8px; font-size: 12px; }
+.search { margin: 4px 0 8px; }
+.form-body { overflow: auto; flex: 1; padding: 12px 16px 24px; }
 .field { display: flex; flex-direction: column; gap: 5px; padding: 8px 0; }
 .label { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 

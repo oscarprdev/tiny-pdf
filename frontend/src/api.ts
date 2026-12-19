@@ -16,6 +16,31 @@ export interface Field {
   maxLen?: number;
 }
 
+export interface Page {
+  width: number;
+  height: number;
+  svg: string; // text elements carry data-r, the PDF operator they come from
+}
+
+export interface TextEdit {
+  page: number;
+  id: number;
+  original: string;
+  text: string;
+}
+
+export interface TextPos {
+  run: number;
+  offset: number; // UTF-16 offset, as the Selection API reports it
+}
+
+export interface TextSelection {
+  page: number;
+  start: TextPos;
+  end: TextPos;
+  selected: string;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api${path}`, init);
   if (!res.ok) {
@@ -39,9 +64,16 @@ export const api = {
   fill: (id: string, values: Record<string, string>) =>
     request<Field[]>(`/pdfs/${id}/fields`, { method: "PUT", body: JSON.stringify(values), headers: json }),
   remove: (id: string) => request<void>(`/pdfs/${id}`, { method: "DELETE" }),
+  pages: (id: string) => request<{ pages: Page[]; edits: TextEdit[] }>(`/pdfs/${id}/pages`),
+  createEdit: (id: string, sel: TextSelection) =>
+    request<TextEdit>(`/pdfs/${id}/text`, { method: "POST", body: JSON.stringify({ ...sel, text: "" }), headers: json }),
+  updateEdit: (id: string, page: number, edit: number, text: string) =>
+    request<TextEdit>(`/pdfs/${id}/text`, { method: "POST", body: JSON.stringify({ page, edit, text }), headers: json }),
   viewUrl: (id: string, version: number) => `/api/pdfs/${id}?v=${version}#navpanes=0&view=FitH`,
   downloadUrl: (id: string) => `/api/pdfs/${id}?download=1`,
 };
+
+export const editKey = (e: { page: number; id: number }) => `${e.page}:${e.id}`;
 
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
