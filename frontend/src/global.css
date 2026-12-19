@@ -22,14 +22,89 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .pad { padding: 12px 16px; margin: 0; }
 
 .app {
+  --left: 240px;
+  --right: 340px;
   display: grid;
-  grid-template-columns: 240px minmax(0, 1fr) 340px;
+  grid-template-columns: var(--left) minmax(0, 1fr) var(--right);
   height: 100vh;
+  transition: grid-template-columns 0.22s ease;
 }
+.app.no-left { --left: 0px; }
+.app.no-right { --right: 0px; }
 
-.sidebar, .form { background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
-.sidebar { border-right: 1px solid var(--line); }
-.form { border-left: 1px solid var(--line); }
+/* The side panels slide shut. Their content keeps its width, so it is
+   cut off by the edge instead of reflowing while it moves. */
+.sidebar, .form { background: var(--panel); min-height: 0; min-width: 0; overflow: hidden; }
+.sidebar { box-shadow: inset -1px 0 0 var(--line); }
+.form { box-shadow: inset 1px 0 0 var(--line); }
+.inner { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.sidebar .inner { width: 240px; }
+.form .inner { width: 340px; }
+.app.no-left .sidebar, .app.no-right .form { visibility: hidden; transition: visibility 0s linear 0.22s; }
+
+.ibtn {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s, border-color 0.15s;
+}
+.ibtn:hover:not(:disabled), .ibtn:focus-visible { color: var(--text); background: #22222a; outline: none; }
+.ibtn.danger:hover:not(:disabled) { color: var(--bad); }
+.ibtn:disabled { opacity: 0.35; cursor: default; }
+.side-toggle { flex: none; margin: 0 -6px; }
+
+/* Tooltips: any element with data-tip shows it under itself. */
+[data-tip] { position: relative; }
+[data-tip]:hover::after, [data-tip]:focus-visible::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  padding: 4px 8px;
+  border: 1px solid #3a3a40;
+  border-radius: 6px;
+  background: var(--raised);
+  box-shadow: 0 4px 12px #000a;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 400;
+  white-space: nowrap;
+  pointer-events: none;
+}
+[data-tip].tip-start:hover::after, [data-tip].tip-start:focus-visible::after { left: 0; transform: none; }
+[data-tip].tip-end:hover::after, [data-tip].tip-end:focus-visible::after { left: auto; right: 0; transform: none; }
+
+.part { position: relative; width: 100%; max-width: 860px; flex: none; display: flex; flex-direction: column; gap: 16px; }
+.part-head {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding: 4px 6px 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--raised);
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+.part-head:hover { border-color: #3a3a40; }
+.part.active .part-head { border-color: #34407a; background: #161a2e; }
+.part-head .file-name { flex: 0 1 auto; min-width: 0; font-weight: 500; }
+.part.active .page { outline: 1px solid #34407a; outline-offset: 3px; }
+.part-actions { margin-left: auto; display: flex; gap: 2px; }
 
 .brand, .panel-head {
   height: 48px;
@@ -41,7 +116,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
   border-bottom: 1px solid var(--line);
 }
 .brand { font-weight: 600; letter-spacing: 0.02em; }
-.panel-head > :first-child { flex: 1; font-weight: 500; }
+.panel-head > :first-child:not(.side-toggle) { flex: 1; font-weight: 500; }
+.viewer .panel-head .file-name { flex: 1; }
 
 .upload, .button {
   display: block;
@@ -99,7 +175,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .status.error { color: var(--bad); }
 
 .actions { display: flex; align-items: center; gap: 8px; }
-.viewbar { flex: none; display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 16px; border-bottom: 1px solid var(--line); }
+.viewbar { flex: none; display: flex; align-items: center; justify-content: center; height: 44px; padding: 0 16px; border-bottom: 1px solid var(--line); }
 .group-label { margin: 0; font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .list-label { padding: 4px 18px 6px; }
 .toggle { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }

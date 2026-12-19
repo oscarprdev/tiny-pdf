@@ -22,6 +22,14 @@ export interface Page {
   svg: string; // text elements carry data-r, the PDF operator they come from
 }
 
+/** One PDF of a merged document. */
+export interface Part {
+  index: number; // position among the PDFs, what the part endpoints take
+  name: string;
+  start: number; // index of its first page
+  pages: number;
+}
+
 export interface TextEdit {
   page: number;
   id: number;
@@ -43,14 +51,14 @@ export interface TextSelection {
 
 export interface HistoryVersion {
   id: string;
-  kind: "upload" | "edit" | "restore" | "merge";
+  kind: "upload" | "edit" | "restore" | "merge" | "move" | "remove";
   time: string;
   size: number;
   current: boolean;
 }
 
 export interface Change {
-  kind: "field" | "text" | "pages";
+  kind: "field" | "text" | "pages" | "order";
   label: string;
   before: string;
   after: string;
@@ -68,7 +76,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 const json = { "Content-Type": "application/json" };
 
 /** API version this UI needs; must match Version in backend/internal/api. */
-export const BACKEND_VERSION = 4;
+export const BACKEND_VERSION = 5;
 
 export const OUTDATED =
   "The backend running on :8080 is an older version. Stop it (Ctrl+C or make stop) and run make run again.";
@@ -95,8 +103,17 @@ export const api = {
     request<PdfFile>(`/pdfs/${id}/merge?source=${encodeURIComponent(source)}`, { method: "POST" }),
   /** Appends the pages of a PDF from the computer, without storing it. */
   mergeFile: (id: string, file: File) =>
-    request<PdfFile>(`/pdfs/${id}/merge`, { method: "POST", body: file, headers: { "Content-Type": "application/pdf" } }),
-  pages: (id: string) => request<{ pages: Page[]; edits: TextEdit[] }>(`/pdfs/${id}/pages`),
+    request<PdfFile>(`/pdfs/${id}/merge?name=${encodeURIComponent(file.name)}`, {
+      method: "POST",
+      body: file,
+      headers: { "Content-Type": "application/pdf" },
+    }),
+  /** Moves a PDF of a merged document to another position. */
+  movePart: (id: string, from: number, to: number) =>
+    request<PdfFile>(`/pdfs/${id}/parts/${from}/move?to=${to}`, { method: "POST" }),
+  /** Takes a PDF out of a merged document. */
+  removePart: (id: string, index: number) => request<PdfFile>(`/pdfs/${id}/parts/${index}`, { method: "DELETE" }),
+  pages: (id: string) => request<{ pages: Page[]; edits: TextEdit[]; parts: Part[] }>(`/pdfs/${id}/pages`),
   createEdit: (id: string, sel: TextSelection) =>
     request<TextEdit>(`/pdfs/${id}/text`, { method: "POST", body: JSON.stringify({ ...sel, text: "" }), headers: json }),
   updateEdit: (id: string, page: number, edit: number, text: string) =>
@@ -104,7 +121,7 @@ export const api = {
   viewUrl: (id: string, version: number) => `/api/pdfs/${id}?v=${version}#navpanes=0&view=FitH`,
   downloadUrl: (id: string) => `/api/pdfs/${id}?download=1`,
   history: (id: string) => request<HistoryVersion[]>(`/pdfs/${id}/history`),
-  versionPages: (id: string, ver: string) => request<{ pages: Page[] }>(`/pdfs/${id}/history/${ver}/pages`),
+  versionPages: (id: string, ver: string) => request<{ pages: Page[]; parts: Part[] }>(`/pdfs/${id}/history/${ver}/pages`),
   changes: (id: string, ver: string) => request<Change[]>(`/pdfs/${id}/history/${ver}/changes`),
   restore: (id: string, ver: string) => request<PdfFile>(`/pdfs/${id}/history/${ver}/restore`, { method: "POST" }),
   versionUrl: (id: string, ver: string, download = false) =>
@@ -122,6 +139,8 @@ export const kindLabel: Record<HistoryVersion["kind"], string> = {
   edit: "Edited",
   restore: "Restored",
   merge: "Merged",
+  move: "Moved",
+  remove: "Removed",
 };
 
 /** "just now", "5 min ago", "3 h ago", then the date and time. */

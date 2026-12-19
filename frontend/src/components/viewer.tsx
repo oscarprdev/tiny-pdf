@@ -1,6 +1,7 @@
 import { component$, useSignal, type QRL } from "@builder.io/qwik";
-import { type Page, type PdfFile, type TextSelection } from "../api";
+import { type Page, type Part, type PdfFile, type TextSelection } from "../api";
 import { AddMenu } from "./add-menu";
+import { Icon } from "./icons";
 
 export type ViewMode = "edit" | "original";
 
@@ -16,6 +17,15 @@ interface Props {
   error: string;
   others: PdfFile[]; // the PDFs that can be added to this one
   dragName: string; // name of the PDF being dragged over, "" when none
+  parts: Part[]; // the PDFs the document is made of
+  activePart: number; // index of the selected part, -1 for none
+  leftOpen: boolean;
+  rightOpen: boolean;
+  onPart$: QRL<(index: number) => void>;
+  onMovePart$: QRL<(from: number, to: number) => void>;
+  onRemovePart$: QRL<(index: number) => void>;
+  onToggleLeft$: QRL<() => void>;
+  onToggleRight$: QRL<() => void>;
   onMode$: QRL<(mode: ViewMode) => void>;
   onUpdate$: QRL<(sel: TextSelection) => void>;
   onExitVersion$: QRL<() => void>;
@@ -89,6 +99,14 @@ export const Viewer = component$<Props>((props) => {
   return (
     <main class="viewer">
       <header class="panel-head">
+        <button
+          class="ibtn side-toggle tip-start"
+          data-tip={props.leftOpen ? "Hide the file list" : "Show the file list"}
+          aria-label={props.leftOpen ? "Hide the file list" : "Show the file list"}
+          onClick$={() => props.onToggleLeft$()}
+        >
+          <Icon name="panelLeft" />
+        </button>
         <span class="file-name">{file?.name ?? "No PDF selected"}</span>
         <span class={["status", props.status]} title={props.error}>
           {props.error || statusText[props.status] || ""}
@@ -101,10 +119,17 @@ export const Viewer = component$<Props>((props) => {
             </a>
           </div>
         )}
+        <button
+          class="ibtn side-toggle tip-end"
+          data-tip={props.rightOpen ? "Hide the side panel" : "Show the side panel"}
+          aria-label={props.rightOpen ? "Hide the side panel" : "Show the side panel"}
+          onClick$={() => props.onToggleRight$()}
+        >
+          <Icon name="panelRight" />
+        </button>
       </header>
       {file && (
         <div class="viewbar">
-          <span class="group-label">View</span>
           <div class="toggle">
             {(["edit", "original"] as const).map((m) => (
               <button key={m} class={{ on: mode === m }} onClick$={() => props.onMode$(m)}>
@@ -112,9 +137,6 @@ export const Viewer = component$<Props>((props) => {
               </button>
             ))}
           </div>
-          <span class="muted small">
-            {mode === "edit" ? "Select text on a page to change it" : "The PDF as a PDF viewer shows it"}
-          </span>
         </div>
       )}
 
@@ -138,21 +160,85 @@ export const Viewer = component$<Props>((props) => {
           onMouseUp$={() => setTimeout(() => (tip.value = props.viewing ? null : readSelection()))}
           onScroll$={() => (tip.value = null)}
           onKeyDown$={(e) => e.key === "Escape" && (tip.value = null)}
+          onClick$={(e, el) => e.target === el && props.onPart$(-1)}
         >
           {pages.length === 0 && (
             <p class={["pad", props.error && !props.rendering ? "page-error" : "muted"]}>
               {props.rendering ? "Rendering…" : props.error || "No pages."}
             </p>
           )}
-          {pages.map((p, i) => (
-            <div
-              key={`${file.id}-${i}`}
-              class="page"
-              data-page={i}
-              style={{ aspectRatio: `${p.width} / ${p.height}` }}
-              dangerouslySetInnerHTML={p.svg}
-            />
-          ))}
+          {props.parts.length < 2 &&
+            pages.map((p, i) => (
+              <div
+                key={`${file.id}-${i}`}
+                class="page"
+                data-page={i}
+                style={{ aspectRatio: `${p.width} / ${p.height}` }}
+                dangerouslySetInnerHTML={p.svg}
+              />
+            ))}
+          {props.parts.length > 1 &&
+            props.parts.map((part, k) => {
+              const active = props.activePart === part.index && !props.viewing;
+              const prev = props.parts[k - 1]?.index ?? -1;
+              const next = props.parts[k + 1]?.index ?? -1;
+              return (
+                <section
+                  key={`${file.id}-part-${part.index}`}
+                  class={["part", active && "active"]}
+                  data-part={part.index}
+                  onClick$={() => {
+                    if (!props.viewing && window.getSelection()?.isCollapsed !== false) props.onPart$(part.index);
+                  }}
+                >
+                  <header class="part-head" title={active || props.viewing ? undefined : "Click to move or remove this PDF"}>
+                    <span class="file-name" title={part.name}>
+                      {part.name || `PDF ${k + 1}`}
+                    </span>
+                    <span class="muted small">{part.pages === 1 ? "1 page" : `${part.pages} pages`}</span>
+                    {active && (
+                      <div class="part-actions" stoppropagation:click>
+                        <button
+                          class="ibtn tip-end"
+                          disabled={prev < 0}
+                          data-tip={prev < 0 ? "Already the first PDF" : "Move this PDF up"}
+                          aria-label="Move this PDF up"
+                          onClick$={() => props.onMovePart$(part.index, prev)}
+                        >
+                          <Icon name="up" />
+                        </button>
+                        <button
+                          class="ibtn danger tip-end"
+                          data-tip="Remove this PDF from the document"
+                          aria-label="Remove this PDF from the document"
+                          onClick$={() => props.onRemovePart$(part.index)}
+                        >
+                          <Icon name="trash" />
+                        </button>
+                        <button
+                          class="ibtn tip-end"
+                          disabled={next < 0}
+                          data-tip={next < 0 ? "Already the last PDF" : "Move this PDF down"}
+                          aria-label="Move this PDF down"
+                          onClick$={() => props.onMovePart$(part.index, next)}
+                        >
+                          <Icon name="down" />
+                        </button>
+                      </div>
+                    )}
+                  </header>
+                  {pages.slice(part.start, part.start + part.pages).map((p, j) => (
+                    <div
+                      key={`${file.id}-${part.start + j}`}
+                      class="page"
+                      data-page={part.start + j}
+                      style={{ aspectRatio: `${p.width} / ${p.height}` }}
+                      dangerouslySetInnerHTML={p.svg}
+                    />
+                  ))}
+                </section>
+              );
+            })}
         </div>
       )}
       {file && props.dragName && !props.viewing && (

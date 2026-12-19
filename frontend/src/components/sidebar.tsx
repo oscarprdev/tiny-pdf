@@ -26,6 +26,7 @@ export const Sidebar = component$<Props>(
 
     return (
       <aside class="sidebar">
+        <div class="inner">
         <header class="brand">tiny-pdf</header>
         <label class={["upload", uploading && "busy"]}>
           <input
@@ -83,6 +84,7 @@ export const Sidebar = component$<Props>(
           })}
         </nav>
         {files.length > 1 && <p class="foot muted small">Drag a PDF onto another to merge them.</p>}
+        </div>
       </aside>
     );
   },

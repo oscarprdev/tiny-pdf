@@ -10,6 +10,7 @@ import {
   type Field,
   type HistoryVersion,
   type Page,
+  type Part,
   type PdfFile,
   type TextEdit,
   type TextSelection,
@@ -40,10 +41,29 @@ interface State {
   historyLoading: boolean;
   viewing: string; // id of the old version shown in the viewer, "" for current
   viewPages: Page[];
+  parts: Part[]; // the PDFs the open document is made of
+  viewParts: Part[]; // the same for the old version shown
+  activePart: number; // index of the selected part, -1 for none
+  leftOpen: boolean; // the file list is shown
+  rightOpen: boolean; // the side panel is shown
   changes: Change[] | null; // what the viewed version changed, null while loading
 }
 
 const renders = { latest: 0 }; // only the newest page render is applied
+
+const LAST = -2; // "the part that was just added"
+
+// Whether a side panel was left open, remembered between visits.
+const wasOpen = (side: string) => typeof localStorage === "undefined" || localStorage.getItem(`tinypdf.${side}`) !== "0";
+
+// centerPart scrolls the viewer so a part sits in the middle of it, or at
+// its top when it is taller than the viewer.
+function centerPart(index: number) {
+  const el = document.querySelector<HTMLElement>(`.pages [data-part="${index}"]`);
+  const box = el?.closest<HTMLElement>(".pages");
+  if (!el || !box) return;
+  el.scrollIntoView({ behavior: "smooth", block: el.offsetHeight > box.clientHeight ? "start" : "center" });
+}
 
 const viewingLabel = (v?: HistoryVersion) =>
   v ? `${kindLabel[v.kind].toLowerCase()} version from ${new Date(v.time).toLocaleString()}` : "";
@@ -69,6 +89,11 @@ export const App = component$(() => {
     historyLoading: false,
     viewing: "",
     viewPages: [],
+    parts: [],
+    viewParts: [],
+    activePart: -1,
+    leftOpen: wasOpen("left"),
+    rightOpen: wasOpen("right"),
     changes: null,
   });
 
@@ -85,6 +110,7 @@ export const App = component$(() => {
       const res = await api.pages(id);
       if (req !== renders.latest || state.selected !== id) return;
       state.pages = res.pages;
+      state.parts = res.parts ?? [];
       if (withEdits) state.edits = res.edits;
     } catch (e) {
       state.error = state.outdated ? OUTDATED : errorText(e);
@@ -106,7 +132,7 @@ export const App = component$(() => {
   });
 
   const exitVersion = $(() => {
-    Object.assign(state, { viewing: "", viewPages: [], changes: null });
+    Object.assign(state, { viewing: "", viewPages: [], viewParts: [], changes: null });
   });
 
   // viewVersion shows an old version in the viewer and lists its changes;
@@ -118,8 +144,10 @@ export const App = component$(() => {
     const [pages, changes] = await Promise.allSettled([api.versionPages(id, ver), api.changes(id, ver)]);
     if (state.viewing !== ver || state.selected !== id) return;
     state.rendering = false;
-    if (pages.status === "fulfilled") state.viewPages = pages.value.pages;
-    else state.error = errorText(pages.reason);
+    if (pages.status === "fulfilled") {
+      state.viewPages = pages.value.pages;
+      state.viewParts = pages.value.parts ?? [];
+    } else state.error = errorText(pages.reason);
     state.changes = changes.status === "fulfilled" ? changes.value : [];
   });
 
@@ -136,9 +164,12 @@ export const App = component$(() => {
       fields: [],
       edits: [],
       pages: [],
+      parts: [],
+      activePart: -1,
       versions: [],
       viewing: "",
       viewPages: [],
+      viewParts: [],
       changes: null,
       status: "",
       error: state.outdated ? OUTDATED : "",
@@ -244,37 +275,58 @@ export const App = component$(() => {
     if (last) await select(last);
   });
 
-  // add appends a PDF (stored, or picked from the computer) to the end of
-  // target. The result is a new version of target, so it can be undone.
-  const add = $(async (target: string, source: string | File) => {
+  // restructure runs a change to the PDFs a document is made of (add, move
+  // or remove one), shows the result and scrolls to the part it concerns,
+  // so the view follows what the user did. focus is the index of that part,
+  // LAST for the one just added, -1 for none. Every change is a new version
+  // of the document, so it can be undone from the history.
+  const restructure = $(async (id: string, request: () => Promise<unknown>, focus: number) => {
     await flushSaves();
-    const before = state.selected === target ? state.pages.length : 0;
     state.status = "saving";
     state.error = state.outdated ? OUTDATED : "";
     try {
-      await (typeof source === "string" ? api.merge(target, source) : api.mergeFile(target, source));
+      await request();
     } catch (e) {
       state.status = "error";
       state.error = state.outdated ? OUTDATED : errorText(e);
       return;
     }
-    if (state.selected === target) {
-      exitVersion();
-      state.version++;
-      const [fields] = await Promise.all([api.fields(target).catch(() => null), render(target, true)]);
-      if (fields && state.selected === target) state.fields = fields;
-      if (state.panel === "history") loadHistory(target);
-    } else {
-      await select(target);
-    }
+    if (state.selected !== id) await select(id);
+    exitVersion();
+    state.version++;
+    const [fields] = await Promise.all([api.fields(id).catch(() => null), render(id, true)]);
+    if (state.selected !== id) return;
+    if (fields) state.fields = fields;
+    if (state.panel === "history") loadHistory(id);
+    state.activePart = focus === LAST ? (state.parts[state.parts.length - 1]?.index ?? -1) : focus;
     state.status = "saved";
     refresh();
-    if (before) {
-      // show where the new pages start
-      setTimeout(() => {
-        document.querySelector(`.pages [data-page="${before}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" });
-      }, 50);
-    }
+    if (state.activePart >= 0) setTimeout(() => centerPart(state.activePart), 80);
+  });
+
+  // add appends a PDF (stored, or picked from the computer) to the end of target.
+  const add = $((target: string, source: string | File) =>
+    restructure(
+      target,
+      () => (typeof source === "string" ? api.merge(target, source) : api.mergeFile(target, source)),
+      LAST,
+    ),
+  );
+
+  const movePart = $((from: number, to: number) => {
+    const id = state.selected;
+    return restructure(id, () => api.movePart(id, from, to), to);
+  });
+
+  const removePart = $((index: number) => {
+    const id = state.selected;
+    return restructure(id, () => api.removePart(id, index), -1);
+  });
+
+  const toggleSide = $((side: "left" | "right") => {
+    const key = side === "left" ? "leftOpen" : "rightOpen";
+    state[key] = !state[key];
+    localStorage.setItem(`tinypdf.${side}`, state[key] ? "1" : "0");
   });
 
   const dropOn = $((target: string) => {
@@ -308,7 +360,7 @@ export const App = component$(() => {
 
   return (
     <div
-      class={["app", state.dragging && "dragging"]}
+      class={["app", state.dragging && "dragging", !state.leftOpen && "no-left", !state.rightOpen && "no-right"]}
       preventdefault:dragover
       preventdefault:drop
       onDrop$={(e: DragEvent) => {
@@ -333,6 +385,10 @@ export const App = component$(() => {
         file={state.files.find((f) => f.id === state.selected)}
         mode={state.mode}
         pages={state.viewing ? state.viewPages : state.pages}
+        parts={state.viewing ? state.viewParts : state.parts}
+        activePart={state.activePart}
+        leftOpen={state.leftOpen}
+        rightOpen={state.rightOpen}
         rendering={state.rendering}
         pdfUrl={state.viewing ? api.versionUrl(state.selected, state.viewing) : api.viewUrl(state.selected, state.version)}
         downloadUrl={state.viewing ? api.versionUrl(state.selected, state.viewing, true) : api.downloadUrl(state.selected)}
@@ -349,8 +405,16 @@ export const App = component$(() => {
         onAdd$={$((source: string) => add(state.selected, source))}
         onAddFile$={$((file: File) => add(state.selected, file))}
         onDrop$={$(() => dropOn(state.selected))}
+        onPart$={$((index: number) => {
+          state.activePart = index;
+        })}
+        onMovePart$={movePart}
+        onRemovePart$={removePart}
+        onToggleLeft$={$(() => toggleSide("left"))}
+        onToggleRight$={$(() => toggleSide("right"))}
       />
       <aside class="form">
+        <div class="inner">
         <header class="panel-head tabs">
           {(["edit", "history"] as const).map((p) => (
             <button key={p} class={{ on: state.panel === p }} disabled={!state.selected} onClick$={() => showPanel(p)}>
@@ -377,6 +441,7 @@ export const App = component$(() => {
             onRestore$={restore}
           />
         )}
+        </div>
       </aside>
     </div>
   );

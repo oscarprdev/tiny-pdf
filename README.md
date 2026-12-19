@@ -44,10 +44,10 @@ The screen has one place for each kind of action:
 
 | Where | What it is for | Actions |
 | --- | --- | --- |
-| **Files** (left) | Your PDFs | Upload PDF, open, delete, drag one onto another to merge |
+| **Files** (left, collapsible) | Your PDFs | Upload PDF, open, delete, drag one onto another to merge |
 | **Document** (top bar) | The open PDF as a whole | Add PDF (merge), Download |
-| **View** (bar under it) | How the page is shown | Editor or Preview |
-| **Content / History** (right) | Changing the PDF | Content: edited text and form fields. History: earlier versions, restore |
+| **View** (centred bar) | How the page is shown | Editor or Preview |
+| **Content / History** (right, collapsible) | Changing the PDF | Content: edited text and form fields. History: earlier versions, restore |
 
 ### Editing text
 
@@ -65,6 +65,15 @@ Add the pages of one PDF to the end of another, two ways:
 - Click **+ Add PDF** above the open PDF and pick another PDF from the list, or **From this computer…**.
 
 The PDF you add is not changed or removed. The result is a new version of the open PDF, so **History** can take it back. Form fields of the added PDF stay fillable; if a name is already taken it becomes `name (2)`, so the two forms do not share values. Text edits work on the added pages too.
+
+### Reordering and removing PDFs
+
+Once a document holds two or more PDFs, each one gets a header bar above its pages with its name and page count. **Click** it (or any of its pages) to select the PDF. Three icon buttons appear in its bar, each with a tooltip:
+
+- **Move this PDF up** and **Move this PDF down** swap it with its neighbour.
+- **Remove this PDF from the document** takes out its pages and its form fields.
+
+Every change scrolls the view to the PDF it concerns, so you can follow it. Each change is a version in **History** (consecutive moves share one), so it can be undone. A removal rewrites the file without the removed PDF, so it is not carried along in the download. Its bookmarks and named destinations are dropped with it. Documents merged before this feature show up as one single PDF.
 
 ### History
 
@@ -88,6 +97,8 @@ The **History** tab on the right lists every saved state of the file, newest fir
 | `GET` | `/api/pdfs/{id}/pages` | Pages as SVG, plus the text edits made so far |
 | `POST` | `/api/pdfs/{id}/text` | Start a text edit from a selection, or change one (`{"page", "edit", "text"}`) |
 | `POST` | `/api/pdfs/{id}/merge` | Append another PDF to the end: `?source={id}` for a stored one, or a raw PDF body |
+| `POST` | `/api/pdfs/{id}/parts/{n}/move?to={k}` | Move the n-th PDF of a merged document to position k |
+| `DELETE` | `/api/pdfs/{id}/parts/{n}` | Remove the n-th PDF of a merged document |
 | `GET` | `/api/pdfs/{id}/images/{n}` | An image embedded in the PDF |
 | `GET` | `/api/pdfs/{id}/history` | Versions, newest first |
 | `GET` | `/api/pdfs/{id}/history/{version}` | That version's PDF (`?download=1` for an attachment) |
@@ -97,7 +108,7 @@ The **History** tab on the right lists every saved state of the file, newest fir
 
 ## Limits
 
-- Merging only appends. Pages cannot be reordered or removed, and bookmarks and named destinations of the added PDF are left behind (its links to its own pages keep working).
+- Merging appends; the PDFs of a document can be moved or removed as a whole, but single pages cannot be reordered or removed. Bookmarks and named destinations of the added PDF are left behind (its links to its own pages keep working).
 - Encrypted PDFs are rejected. Only FlateDecode streams are decoded, which covers the structural streams of nearly every form.
 - Pure XFA forms (no AcroForm fields) show no fields. Hybrid forms get their XFA dropped on the first edit so viewers show the AcroForm values.
 - The browser PDF viewer goes back to page 1 when the preview reloads.
