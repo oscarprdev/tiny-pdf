@@ -11,8 +11,11 @@ Requirements: Go 1.21+, Node 20+.
 
 ```sh
 make run      # backend on :8080, frontend on http://localhost:5173
+make stop     # stops a tiny-pdf left running in another terminal
 make sample   # optional: writes sample-form.pdf to try it with
 ```
+
+`make run` stops an earlier tiny-pdf and builds the current code first, so the API always matches the UI. If the UI says the backend is an older version, a server from before is still running: run `make stop`, then `make run`.
 
 `make help` lists the other targets (`test`, `build`, `start`, ...).
 

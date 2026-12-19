@@ -22,6 +22,10 @@ import (
 
 const maxUpload = 25 << 20 // 25 MB
 
+// Version is bumped whenever the frontend needs new endpoints, so the UI
+// can tell when it is talking to an older backend that is still running.
+const Version = 2
+
 var (
 	validID = regexp.MustCompile(`^[0-9]+-[A-Za-z0-9._-]+\.pdf$`)
 	unsafe  = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
@@ -60,6 +64,10 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 	path := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/pdfs"), "/")
 	if !strings.HasPrefix(r.URL.Path, "/api/") {
 		s.static(w, r)
+		return
+	}
+	if r.URL.Path == "/api/health" {
+		reply(w, http.StatusOK, map[string]any{"version": Version, "storage": s.store.Name()})
 		return
 	}
 	if !strings.HasPrefix(r.URL.Path, "/api/pdfs") {

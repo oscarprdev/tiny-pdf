@@ -38,6 +38,12 @@ func TestAPIFlow(t *testing.T) {
 		return out
 	}
 
+	var health struct{ Version int }
+	json.Unmarshal(call(http.MethodGet, "/api/health", nil, http.StatusOK), &health)
+	if health.Version != Version {
+		t.Fatalf("health = %+v", health)
+	}
+
 	call(http.MethodPost, "/api/pdfs?name=junk.pdf", []byte("not a pdf"), http.StatusUnprocessableEntity)
 
 	var f File

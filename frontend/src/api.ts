@@ -52,7 +52,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 const json = { "Content-Type": "application/json" };
 
+/** API version this UI needs; must match Version in backend/internal/api. */
+export const BACKEND_VERSION = 2;
+
+export const OUTDATED =
+  "The backend running on :8080 is an older version. Stop it (Ctrl+C or make stop) and run make run again.";
+
 export const api = {
+  health: async () => {
+    const res = await fetch("/api/health");
+    const body = res.ok ? await res.json() : {};
+    return { version: Number(body.version) || 1 };
+  },
   list: () => request<PdfFile[]>("/pdfs"),
   upload: (file: File) =>
     request<PdfFile>(`/pdfs?name=${encodeURIComponent(file.name)}`, {

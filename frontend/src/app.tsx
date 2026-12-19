@@ -1,5 +1,5 @@
 import { $, component$, useStore, useTask$ } from "@builder.io/qwik";
-import { api, editKey, errorText, type Field, type Page, type PdfFile, type TextEdit, type TextSelection } from "./api";
+import { api, BACKEND_VERSION, editKey, errorText, OUTDATED, type Field, type Page, type PdfFile, type TextEdit, type TextSelection } from "./api";
 import { flushSaves, queueSave, runSave } from "./autosave";
 import { FieldForm } from "./components/field-form";
 import { Sidebar } from "./components/sidebar";
@@ -18,6 +18,7 @@ interface State {
   loading: boolean;
   rendering: boolean;
   uploading: boolean;
+  outdated: boolean; // the running backend lacks endpoints this UI uses
 }
 
 const renders = { latest: 0 }; // only the newest page render is applied
@@ -36,6 +37,7 @@ export const App = component$(() => {
     loading: false,
     rendering: false,
     uploading: false,
+    outdated: false,
   });
 
   const refresh = $(async () => {
@@ -53,7 +55,7 @@ export const App = component$(() => {
       state.pages = res.pages;
       if (withEdits) state.edits = res.edits;
     } catch (e) {
-      state.error = errorText(e);
+      state.error = state.outdated ? OUTDATED : errorText(e);
     } finally {
       if (req === renders.latest) state.rendering = false;
     }
@@ -61,7 +63,7 @@ export const App = component$(() => {
 
   const select = $(async (id: string) => {
     await flushSaves();
-    Object.assign(state, { selected: id, fields: [], edits: [], pages: [], status: "", error: "" });
+    Object.assign(state, { selected: id, fields: [], edits: [], pages: [], status: "", error: state.outdated ? OUTDATED : "" });
     if (!id) return;
     state.loading = true;
     render(id, true);
@@ -89,7 +91,7 @@ export const App = component$(() => {
       refresh();
     } catch (e) {
       state.status = "error";
-      state.error = errorText(e);
+      state.error = state.outdated ? OUTDATED : errorText(e);
     }
   });
 
@@ -150,6 +152,10 @@ export const App = component$(() => {
 
   useTask$(async () => {
     try {
+      if ((await api.health()).version < BACKEND_VERSION) {
+        state.error = OUTDATED;
+        state.outdated = true;
+      }
       await refresh();
       if (state.files.length) await select(state.files[0].id);
     } catch (e) {

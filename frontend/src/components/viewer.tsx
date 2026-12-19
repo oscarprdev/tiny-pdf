@@ -110,7 +110,11 @@ export const Viewer = component$<Props>((props) => {
           onScroll$={() => (tip.value = null)}
           onKeyDown$={(e) => e.key === "Escape" && (tip.value = null)}
         >
-          {pages.length === 0 && <p class="muted pad">{props.rendering ? "Rendering…" : "No pages."}</p>}
+          {pages.length === 0 && (
+            <p class={["pad", props.error && !props.rendering ? "page-error" : "muted"]}>
+              {props.rendering ? "Rendering…" : props.error || "No pages."}
+            </p>
+          )}
           {pages.map((p, i) => (
             <div
               key={`${file.id}-${i}`}
