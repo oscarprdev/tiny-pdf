@@ -45,7 +45,9 @@ export const Sidebar = component$<Props>(
         <h3 class="group-label list-label">Files{files.length > 0 && ` · ${files.length}`}</h3>
         <nav class="files">
           {files.length === 0 && <p class="muted pad">No PDFs yet. Upload or drop one anywhere.</p>}
-          {files.map((f) => {
+          {files
+            .filter((f, i) => files.findIndex((g) => g.id === f.id) === i)
+            .map((f) => {
             const target = over.value === f.id && !!dragging && dragging !== f.id;
             return (
               <div

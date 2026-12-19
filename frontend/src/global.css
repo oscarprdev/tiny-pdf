@@ -300,3 +300,23 @@ input:disabled, textarea:disabled, select:disabled { opacity: 0.5; }
 .check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .check input { accent-color: var(--accent); margin: 0; }
 .radios { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+
+/* Dialogs */
+.button.danger { border-color: #6b2c2c; background: #2a1515; color: var(--bad); }
+.button.danger:hover { border-color: var(--bad); }
+.dialog {
+  width: min(420px, calc(100vw - 32px));
+  padding: 0;
+  border: 1px solid #3a3a40;
+  border-radius: 12px;
+  background: var(--raised);
+  color: var(--text);
+  box-shadow: 0 16px 48px #000c;
+}
+.dialog[open] { animation: dialog-in 0.14s ease-out; }
+.dialog::backdrop { background: #000a; backdrop-filter: blur(2px); }
+.dialog-body { padding: 20px 20px 16px; }
+.dialog h2 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
+.dialog p { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 0 20px 18px; }
+@keyframes dialog-in { from { opacity: 0; transform: scale(0.97); } }

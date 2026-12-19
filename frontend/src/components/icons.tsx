@@ -19,6 +19,12 @@ const paths = {
       <path d="M10 11v6M14 11v6" />
     </>
   ),
+  split: (
+    <>
+      <rect x="5" y="3" width="14" height="7" rx="1.5" />
+      <rect x="5" y="14" width="14" height="7" rx="1.5" />
+    </>
+  ),
   panelLeft: (
     <>
       <rect x="3" y="4" width="18" height="16" rx="2" />

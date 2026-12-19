@@ -16,6 +16,7 @@ import {
   type TextSelection,
 } from "./api";
 import { flushSaves, queueSave, runSave } from "./autosave";
+import { ConfirmDialog } from "./components/confirm-dialog";
 import { FieldForm } from "./components/field-form";
 import { HistoryPanel } from "./components/history";
 import { Sidebar } from "./components/sidebar";
@@ -47,6 +48,17 @@ interface State {
   leftOpen: boolean; // the file list is shown
   rightOpen: boolean; // the side panel is shown
   changes: Change[] | null; // what the viewed version changed, null while loading
+  dialog: Ask | null; // the confirmation shown, if any
+}
+
+// A question put to the user before something that cannot be taken back
+// with a click. arg is what the action works on (a file id, a version id).
+interface Ask {
+  kind: "delete" | "restore";
+  arg: string;
+  title: string;
+  message: string;
+  confirm: string;
 }
 
 const renders = { latest: 0 }; // only the newest page render is applied
@@ -95,10 +107,12 @@ export const App = component$(() => {
     leftOpen: wasOpen("left"),
     rightOpen: wasOpen("right"),
     changes: null,
+    dialog: null,
   });
 
   const refresh = $(async () => {
-    state.files = await api.list();
+    const seen = new Set<string>();
+    state.files = (await api.list()).filter((f) => !seen.has(f.id) && !!seen.add(f.id));
   });
 
   // render reloads the page images; withEdits also replaces the edit list
@@ -244,9 +258,6 @@ export const App = component$(() => {
   // the history, so this can be undone.
   const restore = $(async (ver: string) => {
     const id = state.selected;
-    const v = state.versions.find((x) => x.id === ver);
-    const when = v ? new Date(v.time).toLocaleString() : "this version";
-    if (!confirm(`Restore the version from ${when}? The current state stays in the history.`)) return;
     try {
       await runSave(() => api.restore(id, ver));
     } catch (e) {
@@ -259,7 +270,21 @@ export const App = component$(() => {
     refresh();
   });
 
+  // askRestore puts the question before restore runs.
+  const askRestore = $((ver: string) => {
+    const v = state.versions.find((x) => x.id === ver);
+    const when = v ? new Date(v.time).toLocaleString() : "this version";
+    state.dialog = {
+      kind: "restore",
+      arg: ver,
+      title: "Restore this version?",
+      message: `The file goes back to the version from ${when}. What it is now stays in the history, so you can undo this.`,
+      confirm: "Restore",
+    };
+  });
+
   const upload = $(async (files: File[]) => {
+    if (state.uploading) return; // one upload at a time, so an event that fires twice does not upload twice
     state.uploading = true;
     state.error = "";
     let last = "";
@@ -323,6 +348,11 @@ export const App = component$(() => {
     return restructure(id, () => api.removePart(id, index), -1);
   });
 
+  const splitPart = $((index: number) => {
+    const id = state.selected;
+    return restructure(id, () => api.splitPart(id, index), -1);
+  });
+
   const toggleSide = $((side: "left" | "right") => {
     const key = side === "left" ? "leftOpen" : "rightOpen";
     state[key] = !state[key];
@@ -336,11 +366,29 @@ export const App = component$(() => {
   });
 
   const remove = $(async (id: string) => {
-    const file = state.files.find((f) => f.id === id);
-    if (!confirm(`Delete ${file?.name ?? "this PDF"}?`)) return;
     await api.remove(id);
     await refresh();
     if (state.selected === id) await select(state.files[0]?.id ?? "");
+  });
+
+  // askRemove puts the question before remove runs.
+  const askRemove = $((id: string) => {
+    const file = state.files.find((f) => f.id === id);
+    state.dialog = {
+      kind: "delete",
+      arg: id,
+      title: "Delete this PDF?",
+      message: `${file?.name ?? "This PDF"} and its history will be deleted. This cannot be undone.`,
+      confirm: "Delete",
+    };
+  });
+
+  const answer = $(async (yes: boolean) => {
+    const ask = state.dialog;
+    state.dialog = null;
+    if (!yes || !ask) return;
+    if (ask.kind === "delete") await remove(ask.arg);
+    else await restore(ask.arg);
   });
 
   useTask$(async () => {
@@ -375,7 +423,7 @@ export const App = component$(() => {
         dragging={state.dragging}
         onSelect$={select}
         onUpload$={upload}
-        onDelete$={remove}
+        onDelete$={askRemove}
         onDrag$={$((id: string) => {
           state.dragging = id;
         })}
@@ -410,6 +458,7 @@ export const App = component$(() => {
         })}
         onMovePart$={movePart}
         onRemovePart$={removePart}
+        onSplitPart$={splitPart}
         onToggleLeft$={$(() => toggleSide("left"))}
         onToggleRight$={$(() => toggleSide("right"))}
       />
@@ -438,11 +487,20 @@ export const App = component$(() => {
             viewing={state.viewing}
             changes={state.changes}
             onView$={viewVersion}
-            onRestore$={restore}
+            onRestore$={askRestore}
           />
         )}
         </div>
       </aside>
+      <ConfirmDialog
+        open={!!state.dialog}
+        title={state.dialog?.title ?? ""}
+        message={state.dialog?.message ?? ""}
+        confirmLabel={state.dialog?.confirm ?? ""}
+        danger={state.dialog?.kind === "delete"}
+        onConfirm$={$(() => answer(true))}
+        onCancel$={$(() => answer(false))}
+      />
     </div>
   );
 });

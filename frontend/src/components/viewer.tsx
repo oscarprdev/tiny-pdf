@@ -24,6 +24,7 @@ interface Props {
   onPart$: QRL<(index: number) => void>;
   onMovePart$: QRL<(from: number, to: number) => void>;
   onRemovePart$: QRL<(index: number) => void>;
+  onSplitPart$: QRL<(index: number) => void>;
   onToggleLeft$: QRL<() => void>;
   onToggleRight$: QRL<() => void>;
   onMode$: QRL<(mode: ViewMode) => void>;
@@ -95,6 +96,9 @@ export const Viewer = component$<Props>((props) => {
   const tip = useSignal<Tip | null>(null);
   const dropping = useSignal(false);
   const { file, mode, pages } = props;
+  // Parts get a bar when there is something to do with them: several PDFs
+  // to move around, or one PDF with several pages to split.
+  const grouped = props.parts.length > 1 || (props.parts[0]?.pages ?? 0) > 1;
 
   return (
     <main class="viewer">
@@ -167,7 +171,7 @@ export const Viewer = component$<Props>((props) => {
               {props.rendering ? "Rendering…" : props.error || "No pages."}
             </p>
           )}
-          {props.parts.length < 2 &&
+          {!grouped &&
             pages.map((p, i) => (
               <div
                 key={`${file.id}-${i}`}
@@ -177,7 +181,7 @@ export const Viewer = component$<Props>((props) => {
                 dangerouslySetInnerHTML={p.svg}
               />
             ))}
-          {props.parts.length > 1 &&
+          {grouped &&
             props.parts.map((part, k) => {
               const active = props.activePart === part.index && !props.viewing;
               const prev = props.parts[k - 1]?.index ?? -1;
@@ -191,39 +195,53 @@ export const Viewer = component$<Props>((props) => {
                     if (!props.viewing && window.getSelection()?.isCollapsed !== false) props.onPart$(part.index);
                   }}
                 >
-                  <header class="part-head" title={active || props.viewing ? undefined : "Click to move or remove this PDF"}>
-                    <span class="file-name" title={part.name}>
-                      {part.name || `PDF ${k + 1}`}
+                  <header class="part-head" title={active || props.viewing ? undefined : "Click to show the actions"}>
+                    <span class="file-name" title={part.name || file.name}>
+                      {part.name || file.name}
                     </span>
                     <span class="muted small">{part.pages === 1 ? "1 page" : `${part.pages} pages`}</span>
                     {active && (
                       <div class="part-actions" stoppropagation:click>
-                        <button
-                          class="ibtn tip-end"
-                          disabled={prev < 0}
-                          data-tip={prev < 0 ? "Already the first PDF" : "Move this PDF up"}
-                          aria-label="Move this PDF up"
-                          onClick$={() => props.onMovePart$(part.index, prev)}
-                        >
-                          <Icon name="up" />
-                        </button>
-                        <button
-                          class="ibtn danger tip-end"
-                          data-tip="Remove this PDF from the document"
-                          aria-label="Remove this PDF from the document"
-                          onClick$={() => props.onRemovePart$(part.index)}
-                        >
-                          <Icon name="trash" />
-                        </button>
-                        <button
-                          class="ibtn tip-end"
-                          disabled={next < 0}
-                          data-tip={next < 0 ? "Already the last PDF" : "Move this PDF down"}
-                          aria-label="Move this PDF down"
-                          onClick$={() => props.onMovePart$(part.index, next)}
-                        >
-                          <Icon name="down" />
-                        </button>
+                        {part.pages > 1 && (
+                          <button
+                            class="ibtn tip-end"
+                            data-tip="Split into single pages"
+                            aria-label="Split into single pages"
+                            onClick$={() => props.onSplitPart$(part.index)}
+                          >
+                            <Icon name="split" />
+                          </button>
+                        )}
+                        {props.parts.length > 1 && (
+                          <>
+                            <button
+                              class="ibtn tip-end"
+                              disabled={prev < 0}
+                              data-tip={prev < 0 ? "Already first" : "Move up"}
+                              aria-label="Move up"
+                              onClick$={() => props.onMovePart$(part.index, prev)}
+                            >
+                              <Icon name="up" />
+                            </button>
+                            <button
+                              class="ibtn danger tip-end"
+                              data-tip="Remove from the document"
+                              aria-label="Remove from the document"
+                              onClick$={() => props.onRemovePart$(part.index)}
+                            >
+                              <Icon name="trash" />
+                            </button>
+                            <button
+                              class="ibtn tip-end"
+                              disabled={next < 0}
+                              data-tip={next < 0 ? "Already last" : "Move down"}
+                              aria-label="Move down"
+                              onClick$={() => props.onMovePart$(part.index, next)}
+                            >
+                              <Icon name="down" />
+                            </button>
+                          </>
+                        )}
                       </div>
                     )}
                   </header>

@@ -51,7 +51,7 @@ export interface TextSelection {
 
 export interface HistoryVersion {
   id: string;
-  kind: "upload" | "edit" | "restore" | "merge" | "move" | "remove";
+  kind: "upload" | "edit" | "restore" | "merge" | "move" | "remove" | "split";
   time: string;
   size: number;
   current: boolean;
@@ -76,7 +76,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 const json = { "Content-Type": "application/json" };
 
 /** API version this UI needs; must match Version in backend/internal/api. */
-export const BACKEND_VERSION = 5;
+export const BACKEND_VERSION = 6;
 
 export const OUTDATED =
   "The backend running on :8080 is an older version. Stop it (Ctrl+C or make stop) and run make run again.";
@@ -111,6 +111,8 @@ export const api = {
   /** Moves a PDF of a merged document to another position. */
   movePart: (id: string, from: number, to: number) =>
     request<PdfFile>(`/pdfs/${id}/parts/${from}/move?to=${to}`, { method: "POST" }),
+  /** Makes every page of a PDF a PDF of its own. */
+  splitPart: (id: string, index: number) => request<PdfFile>(`/pdfs/${id}/parts/${index}/split`, { method: "POST" }),
   /** Takes a PDF out of a merged document. */
   removePart: (id: string, index: number) => request<PdfFile>(`/pdfs/${id}/parts/${index}`, { method: "DELETE" }),
   pages: (id: string) => request<{ pages: Page[]; edits: TextEdit[]; parts: Part[] }>(`/pdfs/${id}/pages`),
@@ -141,6 +143,7 @@ export const kindLabel: Record<HistoryVersion["kind"], string> = {
   merge: "Merged",
   move: "Moved",
   remove: "Removed",
+  split: "Split",
 };
 
 /** "just now", "5 min ago", "3 h ago", then the date and time. */

@@ -8,6 +8,7 @@ Tiny app to upload, list, fill, edit and download PDFs. Go stdlib backend and a 
   - `make test` / `go test ./...` and `go vet ./...` in `backend/`
   - `npx tsc --noEmit` and `npx vite build` in `frontend/`
 - **No external libraries.** The backend uses only the Go standard library. The frontend depends only on Qwik, Vite and TypeScript. Don't add dependencies.
+- **No browser dialogs** (`confirm`, `alert`, `prompt`): use `ConfirmDialog` (`frontend/src/components/confirm-dialog.tsx`, state in `app.tsx`).
 - **Dark mode only** and a minimal UI. Styles live in `frontend/src/global.css`.
 - **Swappable implementations use the Strategy pattern:** an interface, one type per provider, and constructor injection. See `backend/internal/storage`.
 - **Commits:** one commit per work unit, then push to `origin main`. Every message ends with a blank line and `Co-Authored-By: Raycast Agent <agent@raycast.com>`.
@@ -39,14 +40,14 @@ backend/                 Go module "tinypdf", go 1.21, stdlib only
     render.go image.go          page to SVG (<text data-r=opIndex>), images
     edit.go                     text edits wrapped in /TinyEdit BDC…EMC markers
     rewrite.go                  full rewrite to compact incremental updates
-    merge.go parts.go           append another PDF; list, move, remove the PDFs of a merged document
+    merge.go parts.go           append another PDF; list, split, move, remove the PDFs of a document
   internal/api/          REST under /api/pdfs (fields, pages, text, merge, parts, images, history)
     history.go           versions stored as history/<id>/<unixms>-<kind>.pdf
 frontend/                Qwik CSR + Vite, proxies /api to :8080
   src/api.ts             API client and types
   src/app.tsx            app state, panels (Form / Edit / History)
   src/autosave.ts        debounced saves
-  src/components/        sidebar (drag to merge), viewer (part bars), add-menu, icons, field-form, history
+  src/components/        sidebar (drag to merge), viewer (part bars), add-menu, confirm-dialog, icons, field-form, history
 ```
 
 ## Local quirks (macOS, Go 1.21)
