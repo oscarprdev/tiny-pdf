@@ -46,6 +46,15 @@ The **Edit** view draws each page as SVG with real, selectable text (the **Origi
 - New text reuses the original font when it has every character, otherwise it falls back to Helvetica.
 - Text after the edit is not reflowed. When the new text is longer than the space before the next word on the line, it is squeezed horizontally (down to 40%) so it does not run over it.
 
+### History
+
+The **History** tab on the right lists every saved state of the file, newest first. Click a version to see it in the viewer (read only) and what it changed compared with the version before. From there you can download it or **Restore this version**.
+
+- Each version is a full copy of the PDF at `history/<id>/<timestamp>-<kind>.pdf` in the same R2 bucket (or `backend/data/`).
+- Edits made less than a minute after the previous one merge into the same version, so typing doesn't create one version per keystroke.
+- A restore is itself a new version, so it can be undone. Deleting a PDF deletes its history.
+- Files uploaded before history existed start their history on their next save.
+
 ## API
 
 | Method | Path | |
@@ -59,6 +68,11 @@ The **Edit** view draws each page as SVG with real, selectable text (the **Origi
 | `GET` | `/api/pdfs/{id}/pages` | Pages as SVG, plus the text edits made so far |
 | `POST` | `/api/pdfs/{id}/text` | Start a text edit from a selection, or change one (`{"page", "edit", "text"}`) |
 | `GET` | `/api/pdfs/{id}/images/{n}` | An image embedded in the PDF |
+| `GET` | `/api/pdfs/{id}/history` | Versions, newest first |
+| `GET` | `/api/pdfs/{id}/history/{version}` | That version's PDF (`?download=1` for an attachment) |
+| `GET` | `/api/pdfs/{id}/history/{version}/pages` | That version's pages as SVG |
+| `GET` | `/api/pdfs/{id}/history/{version}/changes` | What changed compared with the version before |
+| `POST` | `/api/pdfs/{id}/history/{version}/restore` | Make that version current |
 
 ## Limits
 

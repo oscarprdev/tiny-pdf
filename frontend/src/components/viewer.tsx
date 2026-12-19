@@ -1,5 +1,5 @@
 import { component$, useSignal, type QRL } from "@builder.io/qwik";
-import { api, type Page, type PdfFile, type TextSelection } from "../api";
+import { type Page, type PdfFile, type TextSelection } from "../api";
 
 export type ViewMode = "edit" | "original";
 
@@ -8,11 +8,14 @@ interface Props {
   mode: ViewMode;
   pages: Page[];
   rendering: boolean;
-  version: number;
+  pdfUrl: string;
+  downloadUrl: string;
+  viewing: string; // label of the old version shown, "" for the current file
   status: string;
   error: string;
   onMode$: QRL<(mode: ViewMode) => void>;
   onUpdate$: QRL<(sel: TextSelection) => void>;
+  onExitVersion$: QRL<() => void>;
 }
 
 interface Tip {
@@ -92,7 +95,7 @@ export const Viewer = component$<Props>((props) => {
                 </button>
               ))}
             </div>
-            <a class="button" href={api.downloadUrl(file.id)} download={file.name}>
+            <a class="button" href={props.downloadUrl}>
               Download
             </a>
           </>
@@ -100,13 +103,23 @@ export const Viewer = component$<Props>((props) => {
       </header>
 
       {!file && <div class="empty muted">Upload a PDF to start editing.</div>}
+      {file && props.viewing && (
+        <div class="version-banner">
+          <span>
+            Viewing <strong>{props.viewing}</strong>, read only
+          </span>
+          <button class="button" onClick$={() => props.onExitVersion$()}>
+            Back to current
+          </button>
+        </div>
+      )}
       {file && mode === "original" && (
-        <iframe key={file.id} class="pdf" title={file.name} src={api.viewUrl(file.id, props.version)} />
+        <iframe key={file.id} class="pdf" title={file.name} src={props.pdfUrl} />
       )}
       {file && mode === "edit" && (
         <div
           class="pages"
-          onMouseUp$={() => setTimeout(() => (tip.value = readSelection()))}
+          onMouseUp$={() => setTimeout(() => (tip.value = props.viewing ? null : readSelection()))}
           onScroll$={() => (tip.value = null)}
           onKeyDown$={(e) => e.key === "Escape" && (tip.value = null)}
         >

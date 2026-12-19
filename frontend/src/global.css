@@ -115,6 +115,42 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .tip:hover { border-color: var(--accent); }
 
+.button.primary { border-color: #34407a; background: #1c2240; }
+.button.primary:hover { border-color: var(--accent); }
+
+.tabs { gap: 4px; padding: 0 10px; }
+.tabs > button { flex: none; border: 0; background: none; color: var(--muted); padding: 6px 10px; border-radius: 6px; cursor: pointer; font-weight: 500; }
+.tabs > button.on { background: var(--raised); color: var(--text); }
+.tabs > button:disabled { opacity: 0.4; cursor: default; }
+
+.versions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.version { border-radius: 8px; }
+.version.open { background: var(--raised); }
+.version-row { width: 100%; display: flex; align-items: center; gap: 8px; padding: 9px 10px; border: 0; border-radius: 8px; background: none; text-align: left; cursor: pointer; }
+.version-row:hover { background: var(--raised); }
+.version-kind { flex: 1; }
+.badge { font-size: 10px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ok); border: 1px solid #2c4a38; border-radius: 4px; padding: 1px 5px; }
+.version-body { padding: 0 10px 12px; }
+.changes { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.changes li { display: flex; flex-direction: column; gap: 2px; }
+.change { overflow-wrap: anywhere; }
+.change del { color: var(--bad); text-decoration: line-through; opacity: 0.8; }
+.change ins { color: var(--ok); text-decoration: none; }
+.version-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.version-actions .button { display: inline-block; }
+
+.version-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 16px;
+  border-bottom: 1px solid #34407a;
+  background: #161a2e;
+  font-size: 12px;
+}
+.version-banner .button { padding: 4px 10px; }
+
 .section { margin: 12px 0 2px; font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .section:first-child { margin-top: 4px; }
 .hint { margin: 4px 0 8px; font-size: 12px; }

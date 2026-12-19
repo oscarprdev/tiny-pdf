@@ -41,6 +41,21 @@ export interface TextSelection {
   selected: string;
 }
 
+export interface HistoryVersion {
+  id: string;
+  kind: "upload" | "edit" | "restore";
+  time: string;
+  size: number;
+  current: boolean;
+}
+
+export interface Change {
+  kind: "field" | "text";
+  label: string;
+  before: string;
+  after: string;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api${path}`, init);
   if (!res.ok) {
@@ -53,7 +68,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 const json = { "Content-Type": "application/json" };
 
 /** API version this UI needs; must match Version in backend/internal/api. */
-export const BACKEND_VERSION = 2;
+export const BACKEND_VERSION = 3;
 
 export const OUTDATED =
   "The backend running on :8080 is an older version. Stop it (Ctrl+C or make stop) and run make run again.";
@@ -82,6 +97,12 @@ export const api = {
     request<TextEdit>(`/pdfs/${id}/text`, { method: "POST", body: JSON.stringify({ page, edit, text }), headers: json }),
   viewUrl: (id: string, version: number) => `/api/pdfs/${id}?v=${version}#navpanes=0&view=FitH`,
   downloadUrl: (id: string) => `/api/pdfs/${id}?download=1`,
+  history: (id: string) => request<HistoryVersion[]>(`/pdfs/${id}/history`),
+  versionPages: (id: string, ver: string) => request<{ pages: Page[] }>(`/pdfs/${id}/history/${ver}/pages`),
+  changes: (id: string, ver: string) => request<Change[]>(`/pdfs/${id}/history/${ver}/changes`),
+  restore: (id: string, ver: string) => request<PdfFile>(`/pdfs/${id}/history/${ver}/restore`, { method: "POST" }),
+  versionUrl: (id: string, ver: string, download = false) =>
+    `/api/pdfs/${id}/history/${ver}${download ? "?download=1" : "#navpanes=0&view=FitH"}`,
 };
 
 export const editKey = (e: { page: number; id: number }) => `${e.page}:${e.id}`;
@@ -89,6 +110,21 @@ export const editKey = (e: { page: number; id: number }) => `${e.page}:${e.id}`;
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export const fieldLabel = (f: Field) => f.label || f.name.split(".").pop()!.replace(/\[\d+\]$/, "");
+
+export const kindLabel: Record<HistoryVersion["kind"], string> = {
+  upload: "Uploaded",
+  edit: "Edited",
+  restore: "Restored",
+};
+
+/** "just now", "5 min ago", "3 h ago", then the date and time. */
+export function timeAgo(iso: string): string {
+  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (s < 45) return "just now";
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  return new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+}
 
 export const formatSize = (n: number) =>
   n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1048576).toFixed(1)} MB`;
