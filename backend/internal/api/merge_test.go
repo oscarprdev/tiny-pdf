@@ -85,3 +85,92 @@ func TestMerge(t *testing.T) {
 		t.Fatalf("error does not say which file is wrong: %s", out)
 	}
 }
+
+func TestMovingAndRemovingParts(t *testing.T) {
+	defer func(w time.Duration) { mergeWindow = w }(mergeWindow)
+	mergeWindow = 0
+
+	store, _ := storage.NewLocal(t.TempDir())
+	srv := httptest.NewServer(New(store, ""))
+	defer srv.Close()
+	c := client{t, srv.URL}
+
+	var files []File
+	for _, name := range []string{"a.pdf", "b.pdf", "c.pdf"} {
+		time.Sleep(2 * time.Millisecond)
+		var f File
+		json.Unmarshal(c.call(http.MethodPost, "/api/pdfs?name="+name, pdf.Sample(false), http.StatusCreated), &f)
+		files = append(files, f)
+	}
+	a := files[0]
+	for _, f := range files[1:] {
+		time.Sleep(2 * time.Millisecond)
+		c.call(http.MethodPost, "/api/pdfs/"+a.ID+"/merge?source="+f.ID, nil, http.StatusOK)
+	}
+
+	names := func() string {
+		var res struct{ Parts []pdf.Part }
+		json.Unmarshal(c.call(http.MethodGet, "/api/pdfs/"+a.ID+"/pages", nil, http.StatusOK), &res)
+		var n []string
+		for _, p := range res.Parts {
+			n = append(n, p.Name)
+		}
+		return strings.Join(n, ",")
+	}
+	if got := names(); got != "a.pdf,b.pdf,c.pdf" {
+		t.Fatalf("parts = %s", got)
+	}
+
+	time.Sleep(2 * time.Millisecond)
+	c.call(http.MethodPost, "/api/pdfs/"+a.ID+"/parts/0/move?to=2", nil, http.StatusOK)
+	if got := names(); got != "b.pdf,c.pdf,a.pdf" {
+		t.Fatalf("after move = %s", got)
+	}
+	vers := c.history(a.ID)
+	if vers[0].Kind != "move" {
+		t.Fatalf("history = %s", kinds(vers))
+	}
+	if ch := c.changes(a.ID, vers[0].ID); len(ch) != 1 || ch[0].Kind != "order" ||
+		ch[0].Before != "a.pdf, b.pdf, c.pdf" || ch[0].After != "b.pdf, c.pdf, a.pdf" {
+		t.Fatalf("changes = %+v", ch)
+	}
+
+	time.Sleep(2 * time.Millisecond)
+	c.call(http.MethodDelete, "/api/pdfs/"+a.ID+"/parts/1", nil, http.StatusOK)
+	if got := names(); got != "b.pdf,a.pdf" {
+		t.Fatalf("after remove = %s", got)
+	}
+	vers = c.history(a.ID)
+	if vers[0].Kind != "remove" {
+		t.Fatalf("history = %s", kinds(vers))
+	}
+	if ch := c.changes(a.ID, vers[0].ID); len(ch) != 1 || ch[0].Label != "Removed pages" || ch[0].Before != "3 pages" || ch[0].After != "2 pages" {
+		t.Fatalf("changes = %+v", ch)
+	}
+
+	// The removal can be undone from the history.
+	c.call(http.MethodPost, "/api/pdfs/"+a.ID+"/history/"+vers[1].ID+"/restore", nil, http.StatusOK)
+	if got := names(); got != "b.pdf,c.pdf,a.pdf" {
+		t.Fatalf("after restore = %s", got)
+	}
+
+	// Nothing changes, and nothing is saved, when a PDF is moved onto itself.
+	before := len(c.history(a.ID))
+	c.call(http.MethodPost, "/api/pdfs/"+a.ID+"/parts/1/move?to=1", nil, http.StatusOK)
+	if len(c.history(a.ID)) != before {
+		t.Fatal("a move onto itself should not create a version")
+	}
+
+	c.call(http.MethodPost, "/api/pdfs/"+a.ID+"/parts/0/move?to=9", nil, http.StatusUnprocessableEntity)
+	c.call(http.MethodPost, "/api/pdfs/"+a.ID+"/parts/0/move", nil, http.StatusBadRequest)
+	c.call(http.MethodPost, "/api/pdfs/"+a.ID+"/parts/x/move?to=1", nil, http.StatusBadRequest)
+	c.call(http.MethodDelete, "/api/pdfs/"+a.ID+"/parts/7", nil, http.StatusUnprocessableEntity)
+	c.call(http.MethodGet, "/api/pdfs/"+a.ID+"/parts/0", nil, http.StatusMethodNotAllowed)
+	c.call(http.MethodDelete, "/api/pdfs/"+files[1].ID+"/parts/0", nil, http.StatusUnprocessableEntity) // not merged
+
+	for i := 0; i < 2; i++ {
+		time.Sleep(2 * time.Millisecond)
+		c.call(http.MethodDelete, "/api/pdfs/"+a.ID+"/parts/0", nil, http.StatusOK)
+	}
+	c.call(http.MethodDelete, "/api/pdfs/"+a.ID+"/parts/0", nil, http.StatusUnprocessableEntity) // the last one
+}

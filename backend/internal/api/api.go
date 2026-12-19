@@ -2,6 +2,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -25,7 +26,7 @@ const maxUpload = 25 << 20 // 25 MB
 
 // Version is bumped whenever the frontend needs new endpoints, so the UI
 // can tell when it is talking to an older backend that is still running.
-const Version = 4
+const Version = 5
 
 var (
 	validID = regexp.MustCompile(`^[0-9]+-[A-Za-z0-9._-]+\.pdf$`)
@@ -99,6 +100,8 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		s.text(w, r, id)
 	case sub == "merge" && r.Method == http.MethodPost:
 		s.merge(w, r, id)
+	case strings.HasPrefix(sub, "parts/"):
+		s.part(w, r, id, strings.TrimPrefix(sub, "parts/"))
 	case strings.HasPrefix(sub, "images/") && r.Method == http.MethodGet:
 		s.image(w, r, id, strings.TrimPrefix(sub, "images/"))
 	case sub == "history" && r.Method == http.MethodGet:
@@ -239,7 +242,7 @@ func renderPages(w http.ResponseWriter, data []byte, base string) {
 	}
 	pages, edits := doc.Pages(func(n int) string { return fmt.Sprintf("%s/images/%d", base, n) })
 	w.Header().Set("Cache-Control", "no-store")
-	reply(w, http.StatusOK, map[string]any{"pages": pages, "edits": edits})
+	reply(w, http.StatusOK, map[string]any{"pages": pages, "edits": edits, "parts": doc.Parts()})
 }
 
 // text starts a text edit from a selection, or changes an existing one.
@@ -318,7 +321,14 @@ func (s *Server) merge(w http.ResponseWriter, r *http.Request, id string) {
 		fail(w, http.StatusUnprocessableEntity, "the PDF to add: "+err.Error())
 		return
 	}
-	out, err := doc.Merge(add)
+	otherName := displayName(source)
+	if source == "" {
+		otherName = strings.TrimSpace(filepath.Base(r.URL.Query().Get("name")))
+		if otherName == "" || otherName == "." {
+			otherName = "PDF"
+		}
+	}
+	out, err := doc.Merge(add, displayName(id), otherName)
 	if err != nil {
 		fail(w, http.StatusUnprocessableEntity, err.Error())
 		return
@@ -326,6 +336,58 @@ func (s *Server) merge(w http.ResponseWriter, r *http.Request, id string) {
 	if err := s.commit(r.Context(), id, data, out, "merge"); err != nil {
 		fail(w, http.StatusBadGateway, err.Error())
 		return
+	}
+	reply(w, http.StatusOK, File{ID: id, Name: displayName(id), Size: int64(len(out)), Updated: time.Now()})
+}
+
+// part serves /api/pdfs/{id}/parts/{n}: DELETE takes the n-th PDF out of a
+// merged document, POST .../move?to=k moves it to position k.
+func (s *Server) part(w http.ResponseWriter, r *http.Request, id, path string) {
+	num, rest, _ := strings.Cut(path, "/")
+	n, err := strconv.Atoi(num)
+	if err != nil || n < 0 {
+		fail(w, http.StatusBadRequest, "invalid part")
+		return
+	}
+	switch {
+	case rest == "" && r.Method == http.MethodDelete:
+		s.change(w, r, id, "remove", func(d *pdf.Doc) ([]byte, error) { return d.RemovePart(n) })
+	case rest == "move" && r.Method == http.MethodPost:
+		to, err := strconv.Atoi(r.URL.Query().Get("to"))
+		if err != nil {
+			fail(w, http.StatusBadRequest, "invalid position")
+			return
+		}
+		s.change(w, r, id, "move", func(d *pdf.Doc) ([]byte, error) { return d.MovePart(n, to) })
+	default:
+		fail(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+// change applies a change to the structure of a PDF and stores the result
+// as a new version of kind.
+func (s *Server) change(w http.ResponseWriter, r *http.Request, id, kind string, apply func(*pdf.Doc) ([]byte, error)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	data, ok := s.get(w, r, id)
+	if !ok {
+		return
+	}
+	doc, err := pdf.Open(data)
+	if err != nil {
+		fail(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	out, err := apply(doc)
+	if err != nil {
+		fail(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	if !bytes.Equal(out, data) {
+		if err := s.commit(r.Context(), id, data, out, kind); err != nil {
+			fail(w, http.StatusBadGateway, err.Error())
+			return
+		}
 	}
 	reply(w, http.StatusOK, File{ID: id, Name: displayName(id), Size: int64(len(out)), Updated: time.Now()})
 }

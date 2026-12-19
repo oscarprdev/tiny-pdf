@@ -9,14 +9,46 @@ import (
 // Updates counts the sections a file has (1 + incremental updates).
 func Updates(data []byte) int { return bytes.Count(data, []byte("%%EOF")) }
 
+// reachable lists the objects the document can get to from its catalog
+// and info dictionary. Anything else (pages that were removed, appearance
+// streams that were replaced) is garbage.
+func (d *Doc) reachable() map[int]bool {
+	seen := map[int]bool{}
+	var walk func(o Object)
+	walk = func(o Object) {
+		switch v := o.(type) {
+		case Ref:
+			if !seen[v.Num] {
+				seen[v.Num] = true
+				walk(d.object(v.Num))
+			}
+		case Array:
+			for _, e := range v {
+				walk(e)
+			}
+		case Dict:
+			for _, e := range v {
+				walk(e)
+			}
+		case *Stream:
+			walk(v.Dict)
+		}
+	}
+	walk(d.trailer["Root"])
+	walk(d.trailer["Info"])
+	return seen
+}
+
 // Rewrite returns the document as a fresh file holding only the current
-// version of each object, dropping the history incremental updates keep.
+// version of each object that is still in use, dropping the history
+// incremental updates keep and whatever is no longer reachable.
 func (d *Doc) Rewrite() []byte {
 	var b bytes.Buffer
 	b.WriteString("%PDF-1.7\n%\xe2\xe3\xcf\xd3\n")
+	live := d.reachable()
 	nums := make([]int, 0, len(d.xref))
 	for n, e := range d.xref {
-		if e.typ != 0 && n > 0 {
+		if e.typ != 0 && n > 0 && live[n] {
 			nums = append(nums, n)
 		}
 	}

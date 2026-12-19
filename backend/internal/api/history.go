@@ -22,12 +22,12 @@ import (
 // same version, so typing does not create one version per keystroke.
 var mergeWindow = time.Minute
 
-var validVersion = regexp.MustCompile(`^([0-9]+)-(upload|edit|restore|merge)$`)
+var validVersion = regexp.MustCompile(`^([0-9]+)-(upload|edit|restore|merge|move|remove)$`)
 
 // HistoryVersion is one saved state of a PDF.
 type HistoryVersion struct {
 	ID      string    `json:"id"`
-	Kind    string    `json:"kind"` // upload | edit | restore | merge
+	Kind    string    `json:"kind"` // upload | edit | restore | merge | move | remove
 	Time    time.Time `json:"time"`
 	Size    int64     `json:"size"`
 	Current bool      `json:"current"`
@@ -35,7 +35,7 @@ type HistoryVersion struct {
 
 // Change is one difference between a version and the one before it.
 type Change struct {
-	Kind   string `json:"kind"` // field | text | pages
+	Kind   string `json:"kind"` // field | text | pages | order
 	Label  string `json:"label"`
 	Before string `json:"before"`
 	After  string `json:"after"`
@@ -86,7 +86,7 @@ func (s *Server) record(ctx context.Context, id string, before, after []byte, ki
 	switch {
 	case n == 0 && before != nil:
 		put(fmt.Sprintf("%d-upload", now.UnixMilli()-1), before)
-	case n > 0 && kind == "edit" && vers[n-1].Kind == "edit" && now.Sub(vers[n-1].Time) < mergeWindow:
+	case n > 0 && (kind == "edit" || kind == "move") && vers[n-1].Kind == kind && now.Sub(vers[n-1].Time) < mergeWindow:
 		put(vers[n-1].ID, after)
 		return
 	}
@@ -178,16 +178,43 @@ func (s *Server) changes(w http.ResponseWriter, r *http.Request, id, ver string)
 	if !ok {
 		return
 	}
-	if vers[idx].Kind == "merge" {
-		reply(w, http.StatusOK, pageChange(before, after))
+	switch vers[idx].Kind {
+	case "merge":
+		reply(w, http.StatusOK, pageChange(before, after, "Added pages"))
+		return
+	case "remove":
+		reply(w, http.StatusOK, pageChange(before, after, "Removed pages"))
+		return
+	case "move":
+		reply(w, http.StatusOK, orderChange(before, after))
 		return
 	}
 	reply(w, http.StatusOK, diff(before, after))
 }
 
-// pageChange describes a merge: the pages it added. The form fields and
-// text edits that came along are not changes the user made.
-func pageChange(before, after []byte) []Change {
+// orderChange describes a move: the PDFs of the document, before and after.
+func orderChange(before, after []byte) []Change {
+	names := func(data []byte) string {
+		doc, err := pdf.Open(data)
+		if err != nil {
+			return ""
+		}
+		var out []string
+		for i, p := range doc.Parts() {
+			if p.Name == "" {
+				p.Name = fmt.Sprintf("PDF %d", i+1)
+			}
+			out = append(out, p.Name)
+		}
+		return strings.Join(out, ", ")
+	}
+	return []Change{{Kind: "order", Label: "Order", Before: names(before), After: names(after)}}
+}
+
+// pageChange describes a merge or a removal: how many pages the document
+// had before and after. The form fields and text edits that came or went
+// with the pages are not changes the user made.
+func pageChange(before, after []byte, label string) []Change {
 	b, errB := pdf.Open(before)
 	a, errA := pdf.Open(after)
 	if errB != nil || errA != nil {
@@ -199,7 +226,7 @@ func pageChange(before, after []byte) []Change {
 		}
 		return fmt.Sprintf("%d pages", n)
 	}
-	return []Change{{Kind: "pages", Label: "Added pages", Before: pages(b.PageCount()), After: pages(a.PageCount())}}
+	return []Change{{Kind: "pages", Label: label, Before: pages(b.PageCount()), After: pages(a.PageCount())}}
 }
 
 type snapshot struct {

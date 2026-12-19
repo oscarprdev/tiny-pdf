@@ -66,11 +66,13 @@ func (c *copier) run() {
 // the PDF with an incremental update appended: the original bytes stay
 // untouched and other is not modified.
 //
-// The page trees of both documents become the two children of a new root,
-// so each keeps its own inherited resources and sizes. Form fields of other
-// join the form of d; a field whose name is already taken is renamed
+// The page trees of both documents become children of a new root marked
+// /TinyParts (see Parts), so each keeps its own inherited resources and
+// sizes and can be moved or removed later. Merging again adds one more
+// child to that root. name and otherName label the two PDFs. Form fields of
+// other join the form of d; a field whose name is already taken is renamed
 // "name (2)", since fields with the same name would share one value.
-func (d *Doc) Merge(other *Doc) ([]byte, error) {
+func (d *Doc) Merge(other *Doc, name, otherName string) ([]byte, error) {
 	rootRef, ok := d.trailer["Root"].(Ref)
 	catalog := d.dict(rootRef)
 	if !ok || catalog == nil || d.dict(catalog["Pages"]) == nil {
@@ -84,16 +86,23 @@ func (d *Doc) Merge(other *Doc) ([]byte, error) {
 
 	u := d.newUpdate()
 	c := &copier{u: u, src: other, refs: map[int]Ref{}}
-	root := u.add(nil) // the new top of the page tree
-
-	var first Ref // the page tree of d
-	if r, ok := catalog["Pages"].(Ref); ok {
-		first = r
-		u.edit(widget{r, d.dict(r), true})["Parent"] = root
-	} else {
-		pages := d.dict(catalog["Pages"]).clone()
-		pages["Parent"] = root
-		first = u.add(pages)
+	treeRef, tree, appending := d.partsRoot() // d is already a merged document
+	root, first := treeRef, Ref{}
+	if !appending {
+		root = u.add(nil) // the new top of the page tree
+		if r, ok := catalog["Pages"].(Ref); ok {
+			first = r
+			pd := u.edit(widget{r, d.dict(r), true})
+			pd["Parent"] = root
+			if _, named := pd["TinyName"]; !named {
+				pd["TinyName"] = encodeText(name)
+			}
+		} else {
+			pages := d.dict(catalog["Pages"]).clone()
+			pages["Parent"] = root
+			pages["TinyName"] = encodeText(name)
+			first = u.add(pages)
+		}
 	}
 
 	var second Ref // the page tree of other
@@ -127,13 +136,22 @@ func (d *Doc) Merge(other *Doc) ([]byte, error) {
 		return nil, errors.New("pdf: the PDF to add has a broken page tree")
 	}
 	parent["Parent"] = root
-	u.objs[root.Num] = Dict{
-		"Type":  Name("Pages"),
-		"Kids":  Array{first, second},
-		"Count": d.PageCount() + added,
-	}
+	parent["TinyName"] = encodeText(otherName)
+	delete(parent, "TinyParts") // a merged file added to another is one part
 	cat := u.edit(widget{rootRef, catalog, true})
-	cat["Pages"] = root
+	if appending {
+		kids := append(Array{}, d.array(tree["Kids"])...)
+		rd := u.edit(widget{treeRef, tree, true})
+		rd["Kids"], rd["Count"] = append(kids, second), d.PageCount()+added
+	} else {
+		u.objs[root.Num] = Dict{
+			"Type":      Name("Pages"),
+			"Kids":      Array{first, second},
+			"Count":     d.PageCount() + added,
+			"TinyParts": true,
+		}
+		cat["Pages"] = root
+	}
 
 	if len(fields) > 0 {
 		d.mergeForm(u, cat, other, fields, fonts)

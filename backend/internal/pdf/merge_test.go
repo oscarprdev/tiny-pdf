@@ -19,7 +19,7 @@ func mustOpen(t *testing.T, data []byte) *Doc {
 
 func merge(t *testing.T, a, b []byte) []byte {
 	t.Helper()
-	out, err := mustOpen(t, a).Merge(mustOpen(t, b))
+	out, err := mustOpen(t, a).Merge(mustOpen(t, b), "a.pdf", "b.pdf")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestMergeThenEditText(t *testing.T) {
 
 func TestMergeRejectsFilesWithoutPages(t *testing.T) {
 	empty := []byte("%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\ntrailer\n<< /Root 1 0 R /Size 3 >>\n")
-	if _, err := mustOpen(t, Sample(false)).Merge(mustOpen(t, empty)); err == nil {
+	if _, err := mustOpen(t, Sample(false)).Merge(mustOpen(t, empty), "a.pdf", "empty.pdf"); err == nil {
 		t.Fatal("adding a file without pages should fail")
 	}
 }

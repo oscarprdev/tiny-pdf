@@ -90,10 +90,12 @@ type page struct {
 	resources Dict
 	box       [4]float64 // crop box: x0 y0 x1 y1
 	rotate    int
+	part      int // which child of a merged document's root it belongs to
 }
 
 func (d *Doc) pages() []page {
 	var out []page
+	part := 0
 	var walk func(o Object, inherited Dict, depth int)
 	walk = func(o Object, inherited Dict, depth int) {
 		node := d.dict(o)
@@ -107,13 +109,17 @@ func (d *Doc) pages() []page {
 			}
 		}
 		if kids := d.array(node["Kids"]); kids != nil || node["Type"] == Name("Pages") {
-			for _, k := range kids {
+			tiny := depth == 0 && node["TinyParts"] == true
+			for i, k := range kids {
+				if tiny {
+					part = i
+				}
 				walk(k, in, depth+1)
 			}
 			return
 		}
 		ref, _ := o.(Ref)
-		pg := page{ref: ref, dict: node, resources: d.dict(in["Resources"])}
+		pg := page{ref: ref, dict: node, resources: d.dict(in["Resources"]), part: part}
 		pg.box = [4]float64{0, 0, 612, 792}
 		box := d.array(in["CropBox"])
 		if len(box) != 4 {
