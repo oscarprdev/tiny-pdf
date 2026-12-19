@@ -22,12 +22,12 @@ import (
 // same version, so typing does not create one version per keystroke.
 var mergeWindow = time.Minute
 
-var validVersion = regexp.MustCompile(`^([0-9]+)-(upload|edit|restore)$`)
+var validVersion = regexp.MustCompile(`^([0-9]+)-(upload|edit|restore|merge)$`)
 
 // HistoryVersion is one saved state of a PDF.
 type HistoryVersion struct {
 	ID      string    `json:"id"`
-	Kind    string    `json:"kind"` // upload | edit | restore
+	Kind    string    `json:"kind"` // upload | edit | restore | merge
 	Time    time.Time `json:"time"`
 	Size    int64     `json:"size"`
 	Current bool      `json:"current"`
@@ -35,7 +35,7 @@ type HistoryVersion struct {
 
 // Change is one difference between a version and the one before it.
 type Change struct {
-	Kind   string `json:"kind"` // field | text
+	Kind   string `json:"kind"` // field | text | pages
 	Label  string `json:"label"`
 	Before string `json:"before"`
 	After  string `json:"after"`
@@ -178,7 +178,28 @@ func (s *Server) changes(w http.ResponseWriter, r *http.Request, id, ver string)
 	if !ok {
 		return
 	}
+	if vers[idx].Kind == "merge" {
+		reply(w, http.StatusOK, pageChange(before, after))
+		return
+	}
 	reply(w, http.StatusOK, diff(before, after))
+}
+
+// pageChange describes a merge: the pages it added. The form fields and
+// text edits that came along are not changes the user made.
+func pageChange(before, after []byte) []Change {
+	b, errB := pdf.Open(before)
+	a, errA := pdf.Open(after)
+	if errB != nil || errA != nil {
+		return []Change{}
+	}
+	pages := func(n int) string {
+		if n == 1 {
+			return "1 page"
+		}
+		return fmt.Sprintf("%d pages", n)
+	}
+	return []Change{{Kind: "pages", Label: "Added pages", Before: pages(b.PageCount()), After: pages(a.PageCount())}}
 }
 
 type snapshot struct {

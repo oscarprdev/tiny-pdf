@@ -25,7 +25,7 @@ const maxUpload = 25 << 20 // 25 MB
 
 // Version is bumped whenever the frontend needs new endpoints, so the UI
 // can tell when it is talking to an older backend that is still running.
-const Version = 3
+const Version = 4
 
 var (
 	validID = regexp.MustCompile(`^[0-9]+-[A-Za-z0-9._-]+\.pdf$`)
@@ -97,6 +97,8 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		s.pages(w, r, id)
 	case sub == "text" && r.Method == http.MethodPost:
 		s.text(w, r, id)
+	case sub == "merge" && r.Method == http.MethodPost:
+		s.merge(w, r, id)
 	case strings.HasPrefix(sub, "images/") && r.Method == http.MethodGet:
 		s.image(w, r, id, strings.TrimPrefix(sub, "images/"))
 	case sub == "history" && r.Method == http.MethodGet:
@@ -276,6 +278,56 @@ func (s *Server) text(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	reply(w, http.StatusOK, edit)
+}
+
+// merge appends the pages of another PDF to the end of this one. The other
+// PDF is either a stored file (?source=<id>), which stays as it is, or the
+// PDF sent as the request body.
+func (s *Server) merge(w http.ResponseWriter, r *http.Request, id string) {
+	source := r.URL.Query().Get("source")
+	if source != "" && !validID.MatchString(source) {
+		fail(w, http.StatusBadRequest, "invalid source")
+		return
+	}
+	var other []byte
+	if source == "" {
+		var err error
+		if other, err = io.ReadAll(http.MaxBytesReader(w, r.Body, maxUpload)); err != nil {
+			fail(w, http.StatusRequestEntityTooLarge, "file too large (max 25 MB)")
+			return
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	data, ok := s.get(w, r, id)
+	if !ok {
+		return
+	}
+	if source != "" {
+		if other, ok = s.get(w, r, source); !ok {
+			return
+		}
+	}
+	doc, err := pdf.Open(data)
+	if err != nil {
+		fail(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	add, err := pdf.Open(other)
+	if err != nil {
+		fail(w, http.StatusUnprocessableEntity, "the PDF to add: "+err.Error())
+		return
+	}
+	out, err := doc.Merge(add)
+	if err != nil {
+		fail(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	if err := s.commit(r.Context(), id, data, out, "merge"); err != nil {
+		fail(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	reply(w, http.StatusOK, File{ID: id, Name: displayName(id), Size: int64(len(out)), Updated: time.Now()})
 }
 
 func (s *Server) image(w http.ResponseWriter, r *http.Request, id, num string) {
