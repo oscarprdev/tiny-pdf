@@ -1,0 +1,170 @@
+package pdf
+
+import (
+	"bytes"
+	"compress/zlib"
+	"strings"
+)
+
+// op is one content stream operation: operands followed by an operator.
+// Inline images (BI ... ID ... EI) keep their raw bytes.
+type op struct {
+	args []Object
+	name string
+	raw  []byte
+}
+
+// parseContent splits a content stream into operations. Unknown bytes are
+// skipped so a damaged stream still yields what can be read.
+func parseContent(data []byte) []op {
+	var ops []op
+	var args []Object
+	p := &parser{b: data}
+	for {
+		p.skipWS()
+		if p.pos >= len(p.b) {
+			return ops
+		}
+		start := p.pos
+		o, err := p.parse()
+		if err != nil {
+			p.pos = start + 1
+			continue
+		}
+		kw, isOp := o.(keyword)
+		if !isOp {
+			args = append(args, o)
+			continue
+		}
+		if kw == "BI" {
+			ops = append(ops, op{name: "BI", raw: inlineImage(p, start)})
+			args = nil
+			continue
+		}
+		ops = append(ops, op{args: args, name: string(kw)})
+		args = nil
+	}
+}
+
+// inlineImage advances past "ID <data> EI" and returns the raw bytes.
+func inlineImage(p *parser, start int) []byte {
+	i := bytes.Index(p.b[p.pos:], []byte("ID"))
+	if i < 0 {
+		p.pos = len(p.b)
+		return p.b[start:]
+	}
+	p.pos += i + 3
+	for p.pos+2 <= len(p.b) {
+		if p.b[p.pos] == 'E' && p.b[p.pos+1] == 'I' && isWhite(p.b[p.pos-1]) &&
+			(p.pos+2 == len(p.b) || isWhite(p.b[p.pos+2]) || isDelim(p.b[p.pos+2])) {
+			p.pos += 2
+			return p.b[start:p.pos]
+		}
+		p.pos++
+	}
+	return p.b[start:]
+}
+
+func writeContent(ops []op) []byte {
+	var b bytes.Buffer
+	for _, o := range ops {
+		if o.raw != nil {
+			b.Write(o.raw)
+			b.WriteByte('\n')
+			continue
+		}
+		for _, a := range o.args {
+			writeObject(&b, a)
+			b.WriteByte(' ')
+		}
+		b.WriteString(o.name)
+		b.WriteByte('\n')
+	}
+	return b.Bytes()
+}
+
+// page is a leaf of the page tree with its inherited attributes resolved.
+type page struct {
+	ref       Ref
+	dict      Dict
+	resources Dict
+	box       [4]float64 // crop box: x0 y0 x1 y1
+	rotate    int
+}
+
+func (d *Doc) pages() []page {
+	var out []page
+	var walk func(o Object, inherited Dict, depth int)
+	walk = func(o Object, inherited Dict, depth int) {
+		node := d.dict(o)
+		if node == nil || depth > 64 {
+			return
+		}
+		in := inherited.clone()
+		for _, k := range []Name{"Resources", "MediaBox", "CropBox", "Rotate"} {
+			if v, ok := node[k]; ok {
+				in[k] = v
+			}
+		}
+		if kids := d.array(node["Kids"]); kids != nil || node["Type"] == Name("Pages") {
+			for _, k := range kids {
+				walk(k, in, depth+1)
+			}
+			return
+		}
+		ref, _ := o.(Ref)
+		pg := page{ref: ref, dict: node, resources: d.dict(in["Resources"])}
+		pg.box = [4]float64{0, 0, 612, 792}
+		box := d.array(in["CropBox"])
+		if len(box) != 4 {
+			box = d.array(in["MediaBox"])
+		}
+		if len(box) == 4 {
+			x0, y0, x1, y1 := d.num(box[0]), d.num(box[1]), d.num(box[2]), d.num(box[3])
+			pg.box = [4]float64{min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)}
+		}
+		r, _ := d.int(in["Rotate"])
+		pg.rotate = ((r % 360) + 360) % 360
+		out = append(out, pg)
+	}
+	walk(d.dict(d.trailer["Root"])["Pages"], Dict{}, 0)
+	return out
+}
+
+// content returns the page's decoded content streams joined together.
+func (d *Doc) content(pg page) []byte {
+	var parts [][]byte
+	add := func(o Object) {
+		if s, ok := d.Resolve(o).(*Stream); ok {
+			if data, err := d.decode(s); err == nil {
+				parts = append(parts, data)
+			}
+		}
+	}
+	if arr := d.array(pg.dict["Contents"]); arr != nil {
+		for _, o := range arr {
+			add(o)
+		}
+	} else {
+		add(pg.dict["Contents"])
+	}
+	return bytes.Join(parts, []byte("\n"))
+}
+
+// flateStream builds a compressed stream object.
+func flateStream(data []byte) *Stream {
+	var b bytes.Buffer
+	w := zlib.NewWriter(&b)
+	w.Write(data)
+	w.Close()
+	return &Stream{Dict: Dict{"Filter": Name("FlateDecode")}, Data: b.Bytes()}
+}
+
+// baseFontName strips the subset prefix ("ABCDEF+Arial" -> "Arial").
+func baseFontName(n Name) string {
+	s := string(n)
+	if i := strings.IndexByte(s, '+'); i == 6 {
+		s = s[7:]
+	}
+	return s
+}

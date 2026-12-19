@@ -528,8 +528,6 @@ func wrap(s string, size, width float64) []string {
 	return out
 }
 
-var winAnsi = map[rune]byte{'€': 0x80, '‚': 0x82, '„': 0x84, '…': 0x85, '•': 0x95, '–': 0x96, '—': 0x97, '‘': 0x91, '’': 0x92, '“': 0x93, '”': 0x94, '™': 0x99}
-
 func toWinAnsi(s string) []byte {
 	out := make([]byte, 0, len(s))
 	for _, r := range s {
