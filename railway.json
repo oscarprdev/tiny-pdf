@@ -1,0 +1,15 @@
+{
+  "$schema": "https://railway.app/json-schema",
+  "build": {
+    "builder": "dockerfile"
+  },
+  "deploy": {
+    "startCommand": "/app/tiny-pdf",
+    "restartPolicyMaxRetries": 5,
+    "restartPolicyWindowMs": 60000
+  },
+  "variables": {
+    "PORT": "8080",
+    "STATIC_DIR": "/app/dist"
+  }
+}
