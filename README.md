@@ -1,6 +1,6 @@
 # tiny-pdf
 
-A tiny PDF editor. Upload PDFs, change any text on the page or fill in form fields from the right-hand panel, watch the PDF update as you type, and download the result.
+A tiny PDF editor. Upload PDFs, click any text on the page and type to change it, watch the PDF update as you type, and download the result.
 
 - `frontend/`: Qwik (client-rendered), no other runtime dependencies. Dark mode only.
 - `backend/`: Go standard library only. Stores PDFs in a Cloudflare R2 bucket, or in `backend/data/` when R2 is not configured.
@@ -75,11 +75,11 @@ The screen has one place for each kind of action:
 | **Files** (left, collapsible) | Your PDFs | Upload PDF, open, delete, drag one onto another to merge |
 | **Document** (top bar) | The open PDF as a whole | Add PDF (merge), Download |
 | **View** (centred bar) | How the page is shown | Editor or Preview |
-| **Content / History** (right, collapsible) | Changing the PDF | Content: edited text and form fields. History: earlier versions, restore |
+| **History** (right, collapsible) | Earlier versions | View, restore or download any version |
 
 ### Editing text
 
-The **Editor** view draws each page as SVG with real, selectable text (the **Preview** view shows the PDF in the browser's own PDF viewer). **Click a line of text and type**, as in a word processor: an editor opens right on the line (text turns blue under the mouse to show it can be clicked), with the caret where you clicked. Type, delete or paste; the PDF follows as you go, and the text after it on the line moves to make room. Press Enter or Escape, or click elsewhere, to finish. To change a whole phrase at once, drag over it (it may span lines) and press **Update**: an input for it appears under **Text** in the **Content** tab on the right. Every change rewrites that text in the PDF.
+The **Editor** view draws each page as SVG with real, selectable text (the **Preview** view shows the PDF in the browser's own PDF viewer). **Click a line of text and type**, as in a word processor: an editor opens right on the line (text turns grey under the mouse to show it can be clicked), with the caret where you clicked. Type, delete or paste; the PDF follows as you go, and the text after it on the line moves to make room. Press Enter or Escape, or click elsewhere, to finish. Dragging over text only selects it, to copy. Every change rewrites that text in the PDF. Form fields are not editable from the page yet (the API still has `/fields`).
 
 - The selection is wrapped in a `/TinyEdit` marked-content sequence inside the page, so the edit can be changed again later, even after a reload.
 - New text reuses the original font when it has every character, otherwise it falls back to Helvetica.

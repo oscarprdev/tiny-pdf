@@ -9,7 +9,6 @@ import {
   OUTDATED,
   SIGNED_OUT,
   type Change,
-  type Field,
   type HistoryVersion,
   type Page,
   type Part,
@@ -20,7 +19,6 @@ import {
 import { currentUser, signOut as endSession, token, type AuthConfig } from "./auth";
 import { flushSaves, queueSave, runSave } from "./autosave";
 import { ConfirmDialog } from "./components/confirm-dialog";
-import { FieldForm } from "./components/field-form";
 import { HistoryPanel } from "./components/history";
 import { Icon } from "./components/icons";
 import { closeEditor, hitRun, openEditor, settled, track } from "./inline";
@@ -31,21 +29,18 @@ import { Viewer, type ViewMode } from "./components/viewer";
 interface State {
   files: PdfFile[];
   selected: string;
-  fields: Field[];
   edits: TextEdit[];
   pages: Page[];
   mode: ViewMode;
   version: number; // bumped after each save to reload the preview
   status: "" | "saving" | "saved" | "error";
   error: string;
-  loading: boolean;
   rendering: boolean;
   uploading: boolean;
   pending: string[]; // names of the files still to upload, the first one is uploading
   listing: boolean; // the file list is loading for the first time
   dragging: string; // id of the PDF being dragged from the list, "" when none
   outdated: boolean; // the running backend lacks endpoints this UI uses
-  panel: "edit" | "history";
   versions: HistoryVersion[];
   historyLoading: boolean;
   viewing: string; // id of the old version shown in the viewer, "" for current
@@ -96,21 +91,18 @@ export const App = component$(() => {
   const state = useStore<State>({
     files: [],
     selected: "",
-    fields: [],
     edits: [],
     pages: [],
     mode: "edit",
     version: 0,
     status: "",
     error: "",
-    loading: false,
     rendering: false,
     uploading: false,
     pending: [],
     listing: true,
     dragging: "",
     outdated: false,
-    panel: "edit",
     versions: [],
     historyLoading: false,
     viewing: "",
@@ -187,18 +179,11 @@ export const App = component$(() => {
     state.changes = changes.status === "fulfilled" ? changes.value : [];
   });
 
-  const showPanel = $((panel: State["panel"]) => {
-    state.panel = panel;
-    if (panel === "history") loadHistory(state.selected);
-    else exitVersion();
-  });
-
   const select = $(async (id: string) => {
     closeEditor();
     await flushSaves();
     Object.assign(state, {
       selected: id,
-      fields: [],
       edits: [],
       pages: [],
       parts: [],
@@ -212,17 +197,8 @@ export const App = component$(() => {
       error: state.outdated ? OUTDATED : "",
     });
     if (!id) return;
-    if (state.panel === "history") loadHistory(id);
-    state.loading = true;
+    loadHistory(id);
     render(id, true);
-    try {
-      const fields = await api.fields(id);
-      if (state.selected === id) state.fields = fields;
-    } catch (e) {
-      state.error = errorText(e);
-    } finally {
-      state.loading = false;
-    }
   });
 
   // save runs one request and refreshes the preview when it lands.
@@ -235,20 +211,13 @@ export const App = component$(() => {
         state.status = "saved";
         state.error = "";
         render(id, false);
-        if (state.panel === "history") loadHistory(id);
+        loadHistory(id);
       }
       refresh();
     } catch (e) {
       state.status = "error";
       state.error = state.outdated ? OUTDATED : errorText(e);
     }
-  });
-
-  const change = $((name: string, value: string) => {
-    const id = state.selected;
-    const field = state.fields.find((f) => f.name === name);
-    if (field) field.value = value;
-    queueSave(`field:${id}:${name}`, () => save(id, () => api.fill(id, { [name]: value })));
   });
 
   const editText = $((edit: TextEdit, text: string) => {
@@ -276,7 +245,7 @@ export const App = component$(() => {
 
   // editRun is the Word-like path: a click on a line of text opens an editor
   // right on it. The line becomes a text edit first, unless it already is
-  // one, and what is typed is saved as it goes, like in the side panel.
+  // one, and what is typed is saved as it goes.
   // The editor opens at once; keys typed before the edit exists are kept
   // and saved as soon as it does.
   const editRun = $(async (x: number, y: number) => {
@@ -314,19 +283,6 @@ export const App = component$(() => {
       if (!edit) return closeEditor();
       if (latest !== edit.text) editText(edit, latest);
     }
-  });
-
-  // update turns a selection into a text edit and focuses its input.
-  const update = $(async (sel: TextSelection) => {
-    const created = await markEdit(sel);
-    if (!created) return;
-    const key = editKey(created);
-    state.panel = "edit";
-    setTimeout(() => {
-      const input = document.querySelector<HTMLTextAreaElement>(`[data-edit="${key}"]`);
-      input?.focus();
-      input?.select();
-    }, 50);
   });
 
   // restore makes an old version current. The state it replaces stays in
@@ -404,10 +360,9 @@ export const App = component$(() => {
     if (state.selected !== id) await select(id);
     exitVersion();
     state.version++;
-    const [fields] = await Promise.all([api.fields(id).catch(() => null), render(id, true)]);
+    await render(id, true);
     if (state.selected !== id) return;
-    if (fields) state.fields = fields;
-    if (state.panel === "history") loadHistory(id);
+    loadHistory(id);
     state.activePart = focus === LAST ? (state.parts[state.parts.length - 1]?.index ?? -1) : focus;
     state.status = "saved";
     refresh();
@@ -482,7 +437,6 @@ export const App = component$(() => {
       user: "",
       files: [],
       selected: "",
-      fields: [],
       edits: [],
       pages: [],
       parts: [],
@@ -634,7 +588,6 @@ export const App = component$(() => {
           closeEditor();
           state.mode = m;
         })}
-        onUpdate$={update}
         onExitVersion$={exitVersion}
         onAdd$={$((source: string) => add(state.selected, source))}
         onAddFile$={$((file: File) => add(state.selected, file))}
@@ -653,33 +606,17 @@ export const App = component$(() => {
       <aside class="form">
         <div class="inner">
         <header class="panel-head">
-          <div class="toggle">
-            {(["edit", "history"] as const).map((p) => (
-              <button key={p} class={{ on: state.panel === p }} disabled={!state.selected} onClick$={() => showPanel(p)}>
-                {p === "edit" ? "Content" : "History"}
-              </button>
-            ))}
-          </div>
+          <span>History</span>
         </header>
-        {state.panel === "edit" ? (
-          <FieldForm
-            fields={state.fields}
-            edits={state.edits}
-            loading={state.loading}
-            onChange$={change}
-            onEditText$={editText}
-          />
-        ) : (
-          <HistoryPanel
-            fileId={state.selected}
-            versions={state.versions}
-            loading={state.historyLoading}
-            viewing={state.viewing}
-            changes={state.changes}
-            onView$={viewVersion}
-            onRestore$={askRestore}
-          />
-        )}
+        <HistoryPanel
+          fileId={state.selected}
+          versions={state.versions}
+          loading={state.historyLoading}
+          viewing={state.viewing}
+          changes={state.changes}
+          onView$={viewVersion}
+          onRestore$={askRestore}
+        />
         </div>
       </aside>
       {state.error && (

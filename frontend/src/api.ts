@@ -7,17 +7,6 @@ export interface PdfFile {
   updated: string;
 }
 
-export interface Field {
-  name: string;
-  label?: string;
-  type: "text" | "checkbox" | "radio" | "choice";
-  value: string;
-  options?: string[];
-  multiline?: boolean;
-  readOnly?: boolean;
-  maxLen?: number;
-}
-
 export interface Page {
   width: number;
   height: number;
@@ -125,9 +114,6 @@ export const api = {
       body: file,
       headers: { "Content-Type": "application/pdf" },
     }),
-  fields: (id: string) => request<Field[]>(`/pdfs/${id}/fields`),
-  fill: (id: string, values: Record<string, string>) =>
-    request<Field[]>(`/pdfs/${id}/fields`, { method: "PUT", body: JSON.stringify(values), headers: json }),
   remove: (id: string) => request<void>(`/pdfs/${id}`, { method: "DELETE" }),
   /** Appends the pages of another stored PDF to the end of `id`. */
   merge: (id: string, source: string) =>
@@ -170,8 +156,6 @@ export const api = {
 export const editKey = (e: { page: number; id: number }) => `${e.page}:${e.id}`;
 
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
-export const fieldLabel = (f: Field) => f.label || f.name.split(".").pop()!.replace(/\[\d+\]$/, "");
 
 export const kindLabel: Record<HistoryVersion["kind"], string> = {
   upload: "Uploaded",

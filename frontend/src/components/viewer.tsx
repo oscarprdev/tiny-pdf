@@ -1,5 +1,5 @@
 import { component$, useSignal, type QRL } from "@builder.io/qwik";
-import { type Page, type Part, type PdfFile, type TextSelection } from "../api";
+import { type Page, type Part, type PdfFile } from "../api";
 import { AddMenu } from "./add-menu";
 import { Icon } from "./icons";
 
@@ -30,7 +30,6 @@ interface Props {
   onToggleLeft$: QRL<() => void>;
   onToggleRight$: QRL<() => void>;
   onMode$: QRL<(mode: ViewMode) => void>;
-  onUpdate$: QRL<(sel: TextSelection) => void>;
   onExitVersion$: QRL<() => void>;
   onAdd$: QRL<(id: string) => void>;
   onAddFile$: QRL<(file: File) => void>;
@@ -38,65 +37,9 @@ interface Props {
   onDrop$: QRL<() => void>; // the dragged PDF was dropped on the viewer
 }
 
-interface Tip {
-  x: number;
-  y: number;
-  sel: TextSelection;
-}
-
 const statusText: Record<string, string> = { saving: "Saving", saved: "Saved", error: "Couldn't save" };
 
-// readSelection maps the browser selection onto the PDF: which text runs
-// (data-r) it starts and ends in, and the UTF-16 offsets inside them.
-function readSelection(): Tip | null {
-  const s = window.getSelection();
-  if (!s || s.isCollapsed || !s.rangeCount) return null;
-  const range = s.getRangeAt(0);
-  const pageOf = (n: Node) => (n instanceof Element ? n : n.parentElement)?.closest<HTMLElement>("[data-page]");
-  const page = pageOf(range.startContainer);
-  if (!page || page !== pageOf(range.endContainer)) return null;
-
-  const offsetIn = (el: Element, node: Node, offset: number, fallback: number) =>
-    node.nodeType === Node.TEXT_NODE && el.contains(node) ? offset : fallback;
-  const parts = [...page.querySelectorAll("text[data-r]")]
-    .filter((t) => range.intersectsNode(t))
-    .map((t) => {
-      const text = t.textContent ?? "";
-      return {
-        run: Number(t.getAttribute("data-r")),
-        text,
-        from: offsetIn(t, range.startContainer, range.startOffset, 0),
-        to: offsetIn(t, range.endContainer, range.endOffset, text.length),
-      };
-    });
-  // Drop runs the range only touches at their edges.
-  while (parts.length && parts[0].from >= parts[0].text.length) parts.shift();
-  while (parts.length && parts[parts.length - 1].to <= 0) parts.pop();
-  if (!parts.length) return null;
-  parts.forEach((p, i) => {
-    if (i > 0) p.from = 0;
-    if (i < parts.length - 1) p.to = p.text.length;
-  });
-  const selected = parts.map((p) => p.text.slice(p.from, p.to)).join("");
-  if (!selected.trim()) return null;
-
-  const first = parts[0];
-  const last = parts[parts.length - 1];
-  const rect = range.getBoundingClientRect();
-  return {
-    x: rect.left + rect.width / 2,
-    y: rect.top,
-    sel: {
-      page: Number(page.dataset.page),
-      start: { run: first.run, offset: first.from },
-      end: { run: last.run, offset: last.to },
-      selected,
-    },
-  };
-}
-
 export const Viewer = component$<Props>((props) => {
-  const tip = useSignal<Tip | null>(null);
   const dropping = useSignal(false);
   const { file, mode, pages } = props;
   // Every PDF of the document has a bar with its actions.
@@ -200,21 +143,11 @@ export const Viewer = component$<Props>((props) => {
           class={["pages", props.viewing && "readonly"]}
           onMouseUp$={(e) => {
             const [x, y] = [e.clientX, e.clientY];
+            // A click edits the line under it. Dragging over text just selects it, to copy.
             setTimeout(() => {
-              if (props.viewing) {
-                tip.value = null;
-              } else if (window.getSelection()?.isCollapsed !== false) {
-                // A click, not a selection: edit the line under it.
-                tip.value = null;
-                props.onEditRun$(x, y);
-              } else {
-                // A selection: offer to change it as one piece (it may span lines).
-                tip.value = readSelection();
-              }
+              if (!props.viewing && window.getSelection()?.isCollapsed !== false) props.onEditRun$(x, y);
             });
           }}
-          onScroll$={() => (tip.value = null)}
-          onKeyDown$={(e) => e.key === "Escape" && (tip.value = null)}
           onClick$={(e, el) => e.target === el && props.onPart$(-1)}
         >
           {pages.length === 0 && props.rendering && (
@@ -329,21 +262,6 @@ export const Viewer = component$<Props>((props) => {
             Drop to add “{props.dragName}” to the end of “{file.name}”
           </p>
         </div>
-      )}
-      {tip.value && mode === "edit" && (
-        <button
-          class="tip"
-          style={{ left: `${tip.value.x}px`, top: `${tip.value.y}px` }}
-          preventdefault:mousedown
-          onClick$={() => {
-            const sel = tip.value!.sel;
-            tip.value = null;
-            window.getSelection()?.removeAllRanges();
-            props.onUpdate$(sel);
-          }}
-        >
-          Update
-        </button>
       )}
     </main>
   );
