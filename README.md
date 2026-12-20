@@ -53,6 +53,7 @@ tiny-pdf signs users in through [Auth Manager](https://tiny-auth-manager.vercel.
 | --- | --- |
 | `AUTH_URL` | Auth Manager URL, e.g. `https://tiny-auth-manager.vercel.app`. Empty means no sign-in |
 | `AUTH_APP_ID` | This app's slug in Auth Manager, default `tiny-pdf` |
+| `DEMO_EMAIL`, `DEMO_PASSWORD` | Optional shared demo account. The sign-in page then offers a “Try demo” toast. The backend signs in with it (`POST /api/demo-login`), so the password never reaches the browser |
 
 Register the app in the Auth Manager dashboard first (slug `tiny-pdf`, origins `https://tiny-pdf-production.up.railway.app` and `http://localhost:5173`).
 

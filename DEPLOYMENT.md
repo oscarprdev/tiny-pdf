@@ -40,7 +40,7 @@ Tiny-pdf can be deployed to Railway with both backend and frontend running toget
 
 ### Sign-in
 
-Set `AUTH_URL=https://tiny-auth-manager.vercel.app` (and `AUTH_APP_ID=tiny-pdf` if the slug differs) in Railway. Register the app in Auth Manager with `https://tiny-pdf-production.up.railway.app` as an origin. Without `AUTH_URL` the API is open to everyone.
+Set `AUTH_URL=https://tiny-auth-manager.vercel.app` (and `AUTH_APP_ID=tiny-pdf` if the slug differs) in Railway. Register the app in Auth Manager with `https://tiny-pdf-production.up.railway.app` as an origin. Add `DEMO_EMAIL` and `DEMO_PASSWORD` (the account from `pnpm db:seed-demo` in Auth Manager) to show a “Try demo” toast on the sign-in page. Without `AUTH_URL` the API is open to everyone.
 
 ### Environment Setup
 
