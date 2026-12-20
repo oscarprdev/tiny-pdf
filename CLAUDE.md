@@ -12,6 +12,7 @@ Tiny app to upload, list, fill, edit and download PDFs. Go stdlib backend and a 
 - **Dark mode only** and a minimal UI. Styles live in `frontend/src/global.css`.
 - **Swappable implementations use the Strategy pattern:** an interface, one type per provider, and constructor injection. See `backend/internal/storage`.
 - **Commits:** one commit per work unit, then push to `origin main`. Every message ends with a blank line and `Co-Authored-By: Raycast Agent <agent@raycast.com>`.
+- **Sign-in** goes through Auth Manager: the `auth.Verifier` strategy (`backend/internal/auth`: `Manager` or `Open`) is injected into `api.New`, and the UI keeps the token in `localStorage` (`frontend/src/auth.ts`). Keep `/api/health` public.
 - **Bump `api.Version`** (`backend/internal/api/api.go`) together with `BACKEND_VERSION` (`frontend/src/api.ts`) whenever the API changes, so the UI can spot a stale backend.
 
 ## Skills to read before implementing

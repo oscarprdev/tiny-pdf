@@ -45,6 +45,19 @@ Copy `.env.example` to `.env` and fill in an R2 API token (Object Read & Write) 
 | `R2_ENDPOINT` | Optional endpoint override, any S3-compatible URL |
 | `PORT` | Backend port, default `8080` |
 
+## Sign-in
+
+tiny-pdf signs users in through [Auth Manager](https://tiny-auth-manager.vercel.app), the Better Auth server shared by all the apps. Set `AUTH_URL` on the backend and the UI asks for an account (sign in or create one) before it shows any PDF. Leave it empty and the API is open, which is fine on a laptop.
+
+| Variable | Meaning |
+| --- | --- |
+| `AUTH_URL` | Auth Manager URL, e.g. `https://tiny-auth-manager.vercel.app`. Empty means no sign-in |
+| `AUTH_APP_ID` | This app's slug in Auth Manager, default `tiny-pdf` |
+
+Register the app in the Auth Manager dashboard first (slug `tiny-pdf`, origins `https://tiny-pdf-production.up.railway.app` and `http://localhost:5173`).
+
+How it works: the page signs in against Auth Manager directly and keeps the bearer token in `localStorage`. It sends the token to the backend on every request. The backend checks it with Auth Manager's `get-session` (answers are cached for a minute) and answers 401 when it is missing or expired. PDFs, downloads and page images are loaded by the browser itself, so on `GET` requests the token may also travel as `?token=`. `/api/health` is public and tells the UI where to sign in.
+
 ## How it works
 
 1. An upload is stored as `<timestamp>-<name>.pdf`.
