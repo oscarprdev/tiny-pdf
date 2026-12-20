@@ -21,7 +21,7 @@ import { flushSaves, queueSave, runSave } from "./autosave";
 import { ConfirmDialog } from "./components/confirm-dialog";
 import { HistoryPanel } from "./components/history";
 import { Icon } from "./components/icons";
-import { closeEditor, hitRun, openEditor, settled, track } from "./inline";
+import { closeEditor, hitField, hitRun, openEditor, openFieldEditor, settled, track, type FieldHit } from "./inline";
 import { Login } from "./components/login";
 import { Sidebar } from "./components/sidebar";
 import { Viewer, type ViewMode } from "./components/viewer";
@@ -243,6 +243,33 @@ export const App = component$(() => {
     return created;
   });
 
+  // fillField fills in a form field where it sits on the page. Checkboxes
+  // and radio buttons switch at once; text and lists open an editor over the
+  // field, and the value is saved when the editor closes.
+  const fillField = $((field: FieldHit) => {
+    const id = state.selected;
+    if (!id) return;
+    let sent: Promise<unknown> = Promise.resolve();
+    const send = (value: string) => {
+      sent = save(id, () => runSave(() => api.fill(id, { [field.name]: value })));
+    };
+    const redrawn = async () => {
+      await sent;
+      if (state.selected === id) await render(id, false);
+    };
+    if (field.type === "checkbox" || field.type === "radio") {
+      if (field.type === "radio" && field.value === field.state) return;
+      const checked = field.value !== "" && field.value !== "Off";
+      send(field.type === "radio" ? field.state : checked ? "Off" : field.state || "Yes");
+      track(redrawn());
+      return;
+    }
+    openFieldEditor(field, {
+      commit: send,
+      close: () => track(redrawn()),
+    });
+  });
+
   // editRun is the Word-like path: a click on a line of text opens an editor
   // right on it. The line becomes a text edit first, unless it already is
   // one, and what is typed is saved as it goes.
@@ -251,6 +278,8 @@ export const App = component$(() => {
   const editRun = $(async (x: number, y: number) => {
     if (state.viewing || state.mode !== "edit") return;
     await settled(); // the last editor's changes are saved and the page redrawn
+    const field = hitField(x, y);
+    if (field) return fillField(field);
     const hit = hitRun(x, y);
     const id = state.selected;
     if (!hit || !id) return;

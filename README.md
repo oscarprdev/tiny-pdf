@@ -62,8 +62,8 @@ How it works: the page signs in against Auth Manager directly and keeps the bear
 ## How it works
 
 1. An upload is stored as `<timestamp>-<name>.pdf`.
-2. The backend parses the PDF (classic or compressed cross-reference tables, object streams) and returns its AcroForm fields: text, checkbox, radio and choice.
-3. Each edit in the form is debounced (300 ms) and sent as `{"field": "value"}`. The backend writes the new values as an **incremental update** (the original bytes stay untouched), with fresh appearance streams so every viewer shows the values. It saves the file to storage and the preview reloads.
+2. The backend parses the PDF (classic or compressed cross-reference tables, object streams) and draws every page with its AcroForm fields (text, checkbox, radio and choice) marked, so they can be filled on the page.
+3. A filled field is sent as `{"field": "value"}`. The backend writes the new values as an **incremental update** (the original bytes stay untouched), with fresh appearance streams so every viewer shows the values. It saves the file to storage and the preview reloads.
 4. Download serves the stored, already updated file.
 
 ### Where things are
@@ -79,7 +79,17 @@ The screen has one place for each kind of action:
 
 ### Editing text
 
-The **Editor** view draws each page as SVG with real, selectable text (the **Preview** view shows the PDF in the browser's own PDF viewer). **Click a line of text and type**, as in a word processor: an editor opens right on the line (text turns grey under the mouse to show it can be clicked), with the caret where you clicked. Type, delete or paste; the PDF follows as you go, and the text after it on the line moves to make room. Press Enter or Escape, or click elsewhere, to finish. Dragging over text only selects it, to copy. Every change rewrites that text in the PDF. Form fields are not editable from the page yet (the API still has `/fields`).
+The **Editor** view draws each page as SVG with real, selectable text (the **Preview** view shows the PDF in the browser's own PDF viewer). **Click a line of text and type**, as in a word processor: an editor opens right on the line (text turns grey under the mouse to show it can be clicked), with the caret where you clicked. Type, delete or paste; the PDF follows as you go, and the text after it on the line moves to make room. Press Enter or Escape, or click elsewhere, to finish. Dragging over text only selects it, to copy. Every change rewrites that text in the PDF.
+
+### Filling in forms
+
+Fillable fields are tinted on the page (a little darker under the mouse). **Click one** and fill it in right there:
+
+- **Checkboxes** switch on and off, and a **radio button** selects its option, at once.
+- **Text fields** open an editor over the field (a taller box for multi-line fields). Enter or clicking elsewhere keeps the value, Escape drops it. In a multi-line field Enter adds a line, and Cmd/Ctrl+Enter keeps the value.
+- **Lists** open their choices.
+
+Each change is saved as an incremental update (see above) and shows up in **History**. Read-only and hidden fields are left alone, and nothing is tinted while you look at an old version.
 
 - The selection is wrapped in a `/TinyEdit` marked-content sequence inside the page, so the edit can be changed again later, even after a reload.
 - New text reuses the original font when it has every character, otherwise it falls back to Helvetica.
@@ -140,7 +150,7 @@ The **History** tab on the right lists every saved state of the file, newest fir
 
 - Merging appends; the PDFs of a document can be moved or removed as a whole, and splitting makes single pages movable too, but pages cannot be rotated or copied. Bookmarks and named destinations of the added PDF are left behind (its links to its own pages keep working).
 - Encrypted PDFs are rejected. Only FlateDecode streams are decoded, which covers the structural streams of nearly every form.
-- Pure XFA forms (no AcroForm fields) show no fields. Hybrid forms get their XFA dropped on the first edit so viewers show the AcroForm values.
+- Pure XFA forms (no AcroForm fields) have nothing to fill. Hybrid forms get their XFA dropped on the first edit so viewers show the AcroForm values.
 - The browser PDF viewer goes back to page 1 when the preview reloads.
 - The Editor view uses the fonts installed on your computer, so a PDF set in a font you don't have (Calibri on a Mac, for example) shows a similar font. Every character stays in its exact position, and the downloaded PDF uses the real font.
 - Text inside scanned pages is an image and cannot be selected.

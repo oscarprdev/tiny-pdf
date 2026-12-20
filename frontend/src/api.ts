@@ -140,6 +140,9 @@ export const api = {
     request<TextEdit>(`/pdfs/${id}/text`, { method: "POST", body: JSON.stringify({ ...sel, text: "" }), headers: json }),
   updateEdit: (id: string, page: number, edit: number, text: string) =>
     request<TextEdit>(`/pdfs/${id}/text`, { method: "POST", body: JSON.stringify({ page, edit, text }), headers: json }),
+  /** Sets form fields, given as field name to value. Checkboxes take their on state or "Off". */
+  fill: (id: string, values: Record<string, string>) =>
+    request<unknown>(`/pdfs/${id}/fields`, { method: "PUT", body: JSON.stringify(values), headers: json }),
   viewUrl: (id: string, version: number) => withToken(`/api/pdfs/${id}?v=${version}#navpanes=0&view=FitH`),
   downloadUrl: (id: string) => withToken(`/api/pdfs/${id}?download=1`),
   history: (id: string) => request<HistoryVersion[]>(`/pdfs/${id}/history`),

@@ -248,6 +248,28 @@ h1, h2 { text-wrap: balance; }
   white-space: pre;
   cursor: text;
 }
+/* Fillable form fields: a tint on the field, stronger under the pointer. The
+   rectangles come from the backend; the editor opens in <body> (inline.ts). */
+.page rect.ff { fill: color-mix(in oklab, var(--ring) 16%, transparent); cursor: text; }
+.pages:not(.readonly) .page rect.ff:hover { fill: color-mix(in oklab, var(--ring) 32%, transparent); }
+.page rect.ff:is([data-t="checkbox"], [data-t="radio"]) { cursor: pointer; }
+.pages.readonly .page rect.ff { fill: none; pointer-events: none; }
+.field-editor {
+  position: fixed;
+  z-index: 25;
+  margin: 0;
+  padding: 0 3px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--paper);
+  color: var(--primary-foreground);
+  color-scheme: light;
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
+  outline: none;
+  resize: none;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+textarea.field-editor { padding: 2px 3px; line-height: 1.2; }
 .page-error { max-width: 520px; color: var(--destructive); text-align: center; line-height: 1.6; }
 
 .version-banner {
