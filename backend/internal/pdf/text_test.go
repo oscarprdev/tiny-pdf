@@ -401,3 +401,23 @@ func TestEncodings(t *testing.T) {
 		t.Fatalf("cmap = %v %d", m, n)
 	}
 }
+
+// Runs inside an edit say which one (data-e), so a click on them can change it.
+func TestEditedRunsCarryTheEditID(t *testing.T) {
+	src := Sample(false)
+	runs, _ := pageRuns(t, src)
+	title := findRun(t, runs, "Tiny PDF sample form")
+	d, _ := Open(src)
+	if pages, _ := d.Pages(nil); strings.Contains(pages[0].SVG, "data-e=") {
+		t.Fatal("a page without edits has no data-e")
+	}
+
+	out, e := edit(t, src, TextRequest{Start: &TextPos{title, 9}, End: &TextPos{title, 15}, Selected: "sample"})
+	out, _ = edit(t, out, TextRequest{Edit: e.ID, Text: "demo"})
+	d, _ = Open(out)
+	pages, _ := d.Pages(nil)
+	m := regexp.MustCompile(`<text data-r="\d+" data-e="(\d+)"[^>]*>([^<]*)</text>`).FindAllStringSubmatch(pages[0].SVG, -1)
+	if len(m) != 1 || m[0][1] != strconv.Itoa(e.ID) || m[0][2] != "demo" {
+		t.Fatalf("edited runs = %q", m)
+	}
+}

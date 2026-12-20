@@ -514,6 +514,9 @@ func (r *renderer) text(rn *run, gs *gstate, top bool) {
 	b.WriteString("<text")
 	if top {
 		fmt.Fprintf(b, ` data-r="%d"`, rn.op)
+		if rn.edit != 0 {
+			fmt.Fprintf(b, ` data-e="%d"`, rn.edit) // lets the page tell which edit a click landed on
+		}
 	}
 	fmt.Fprintf(b, ` transform="matrix(%s)" font-size="%s" font-family="%s"`, m, fnum(textScale), rn.font.family)
 	if rn.font.bold {
