@@ -9,6 +9,7 @@ Tiny app to upload, list, fill, edit and download PDFs. Go stdlib backend and a 
   - `npx tsc --noEmit` and `npx vite build` in `frontend/`
 - **No external libraries.** The backend uses only the Go standard library. The frontend depends only on Qwik, Vite and TypeScript. Don't add dependencies.
 - **No browser dialogs** (`confirm`, `alert`, `prompt`): use `ConfirmDialog` (`frontend/src/components/confirm-dialog.tsx`, state in `app.tsx`).
+- **Keep `keepQwikloader` in `frontend/vite.config.ts`.** Without it the production build drops the Qwik event loader and no handler (click, submit, change) runs. Only `vite build` shows it: check that `dist/assets/index-*.js` imports `qwikloader-*.js`.
 - **Dark mode only** and a minimal UI. Styles live in `frontend/src/global.css`.
 - **Swappable implementations use the Strategy pattern:** an interface, one type per provider, and constructor injection. See `backend/internal/storage`.
 - **Commits:** one commit per work unit, then push to `origin main`. Every message ends with a blank line and `Co-Authored-By: Raycast Agent <agent@raycast.com>`.
