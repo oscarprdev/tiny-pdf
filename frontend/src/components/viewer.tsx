@@ -46,6 +46,19 @@ interface Tip {
 
 const statusText: Record<string, string> = { saving: "Saving…", saved: "Saved", error: "Error" };
 
+// selectRun selects the whole text run under a point of the PDF being edited,
+// so a plain click on text is enough to start changing it (dragging or a
+// double click still selects just a part).
+function selectRun(x: number, y: number) {
+  const run = document.elementFromPoint(x, y)?.closest("text[data-r]");
+  if (!run || !run.closest(".part.editing")) return;
+  const range = document.createRange();
+  range.selectNodeContents(run);
+  const s = window.getSelection();
+  s?.removeAllRanges();
+  s?.addRange(range);
+}
+
 // readSelection maps the browser selection onto the PDF: which text runs
 // (data-r) it starts and ends in, and the UTF-16 offsets inside them.
 function readSelection(): Tip | null {
@@ -173,8 +186,9 @@ export const Viewer = component$<Props>((props) => {
       {file && mode === "edit" && (
         <div
           class="pages"
-          onMouseUp$={() =>
+          onMouseUp$={(e) =>
             setTimeout(() => {
+              if (!props.viewing && window.getSelection()?.isCollapsed) selectRun(e.clientX, e.clientY);
               // Only text of the PDF being edited can be changed.
               const read = props.viewing ? null : readSelection();
               const part = props.parts.find((p) => p.index === props.editPart);
@@ -226,7 +240,11 @@ export const Viewer = component$<Props>((props) => {
                     <span class="file-name" title={part.name || file.name}>
                       {part.name || file.name}
                     </span>
-                    <span class="muted small">{part.pages === 1 ? "1 page" : `${part.pages} pages`}</span>
+                    {editing ? (
+                      <span class="hint small">Click or select text, then press Update</span>
+                    ) : (
+                      <span class="muted small">{part.pages === 1 ? "1 page" : `${part.pages} pages`}</span>
+                    )}
                     {active && (
                       <div class="part-actions" stoppropagation:click>
                         <button

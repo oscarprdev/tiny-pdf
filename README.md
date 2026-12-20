@@ -79,7 +79,7 @@ The screen has one place for each kind of action:
 
 ### Editing text
 
-The **Editor** view draws each page as SVG with real, selectable text (the **Preview** view shows the PDF in the browser's own PDF viewer). Click a PDF to select it, press the pencil (**Edit text**) in its bar, then select a word or sentence and click **Update** (press the pencil again to stop): an input for it appears under **Text** in the **Content** tab on the right, and every change rewrites that text in the PDF.
+The **Editor** view draws each page as SVG with real, selectable text (the **Preview** view shows the PDF in the browser's own PDF viewer). Click a PDF to select it, press the pencil (**Edit text**) in its bar, then click a line of text (it turns blue under the mouse), or drag over a word or sentence, and press **Update** (press the pencil again to stop): an input for it appears under **Text** in the **Content** tab on the right, and every change rewrites that text in the PDF.
 
 - The selection is wrapped in a `/TinyEdit` marked-content sequence inside the page, so the edit can be changed again later, even after a reload.
 - New text reuses the original font when it has every character, otherwise it falls back to Helvetica.

@@ -189,6 +189,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .page text { cursor: default; -webkit-user-select: none; user-select: none; }
 .part.editing .page text { cursor: text; -webkit-user-select: text; user-select: text; }
 .part.editing .page { outline-color: var(--accent); }
+.part.editing .page text:hover { fill: #3b6cff !important; }
+.hint { color: var(--accent); white-space: nowrap; }
 .page-error { max-width: 520px; color: var(--bad); text-align: center; line-height: 1.6; }
 .page text::selection { fill: #fff; background: #3b6cff; }
 .tip {
