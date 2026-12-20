@@ -6,6 +6,7 @@ import {
   errorText,
   kindLabel,
   OUTDATED,
+  SIGNED_OUT,
   type Change,
   type Field,
   type HistoryVersion,
@@ -15,11 +16,13 @@ import {
   type TextEdit,
   type TextSelection,
 } from "./api";
+import { currentUser, signOut as endSession, type AuthConfig } from "./auth";
 import { flushSaves, queueSave, runSave } from "./autosave";
 import { ConfirmDialog } from "./components/confirm-dialog";
 import { FieldForm } from "./components/field-form";
 import { HistoryPanel } from "./components/history";
 import { Icon } from "./components/icons";
+import { Login } from "./components/login";
 import { Sidebar } from "./components/sidebar";
 import { Viewer, type ViewMode } from "./components/viewer";
 
@@ -53,6 +56,9 @@ interface State {
   rightOpen: boolean; // the side panel is shown
   changes: Change[] | null; // what the viewed version changed, null while loading
   dialog: Ask | null; // the confirmation shown, if any
+  auth: AuthConfig | null; // where to sign in, null when the backend needs no sign-in
+  user: string; // email of the signed-in user
+  checking: boolean; // still finding out whether sign-in is needed and whether the user has a session
 }
 
 // A question put to the user before something that cannot be taken back
@@ -115,6 +121,9 @@ export const App = component$(() => {
     rightOpen: wasOpen("right"),
     changes: null,
     dialog: null,
+    auth: null,
+    user: "",
+    checking: true,
   });
 
   const refresh = $(async () => {
@@ -413,17 +422,43 @@ export const App = component$(() => {
     else await restore(ask.arg);
   });
 
-  useTask$(async () => {
-    try {
-      if ((await api.health()).version < BACKEND_VERSION) {
-        state.error = OUTDATED;
-        state.outdated = true;
+  // Back to the sign-in form, with nothing of the last user left on screen.
+  const leave = $((message: string) => {
+    Object.assign(state, {
+      user: "",
+      files: [],
+      selected: "",
+      fields: [],
+      edits: [],
+      pages: [],
+      parts: [],
+      versions: [],
+      viewing: "",
+      changes: null,
+      dialog: null,
+      status: "",
+      listing: false,
+      error: message,
+    });
+  });
+
+  // enter loads what the user has, once we know who they are.
+  const enter = $(async () => {
+    state.error = "";
+    if (state.auth) {
+      try {
+        state.user = (await currentUser(state.auth))?.email ?? "";
+      } catch (e) {
+        state.error = errorText(e);
       }
-    } catch (e) {
-      state.listing = false;
-      state.error = `Can't reach the server: ${errorText(e)}`;
-      return;
+      state.checking = false;
+      if (!state.user) {
+        state.listing = false;
+        return;
+      }
     }
+    state.checking = false;
+    state.listing = true;
     try {
       await refresh();
       if (state.files.length) await select(state.files[0].id);
@@ -432,7 +467,50 @@ export const App = component$(() => {
     }
   });
 
+  const signOut = $(async () => {
+    await flushSaves();
+    if (state.auth) await endSession(state.auth);
+    leave("");
+  });
+
+  useTask$(async () => {
+    window.addEventListener(SIGNED_OUT, () => leave("Your session ended. Sign in again."));
+    try {
+      const health = await api.health();
+      state.auth = health.auth;
+      if (health.version < BACKEND_VERSION) {
+        state.error = OUTDATED;
+        state.outdated = true;
+      }
+    } catch (e) {
+      state.checking = false;
+      state.listing = false;
+      state.error = `Can't reach the server: ${errorText(e)}`;
+      return;
+    }
+    const outdated = state.error;
+    await enter();
+    if (outdated && !state.error) state.error = outdated;
+  });
+
   const dragged = state.files.find((f) => f.id === state.dragging);
+
+  if (state.checking) return <main class="login" aria-busy="true" />;
+  if (state.auth && !state.user) {
+    return (
+      <>
+        <Login config={state.auth} onDone$={enter} />
+        {state.error && (
+          <div class="toast" role="alert">
+            <span class="toast-icon">
+              <Icon name="alert" />
+            </span>
+            <span class="toast-text">{state.error}</span>
+          </div>
+        )}
+      </>
+    );
+  }
 
   return (
     <div
@@ -451,6 +529,8 @@ export const App = component$(() => {
         pending={state.pending}
         listing={state.listing}
         dragging={state.dragging}
+        user={state.auth ? state.user : ""}
+        onSignOut$={signOut}
         onSelect$={select}
         onUpload$={upload}
         onDelete$={askRemove}

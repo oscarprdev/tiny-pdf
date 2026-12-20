@@ -13,6 +13,8 @@ interface Props {
   onDelete$: QRL<(id: string) => void>;
   onDrag$: QRL<(id: string) => void>; // a file started (id) or stopped ("") being dragged
   onDropOn$: QRL<(target: string) => void>; // the dragged file was dropped on target
+  user?: string; // who is signed in, "" or missing when the backend needs no sign-in
+  onSignOut$?: QRL<() => void>;
 }
 
 // The browser only lets a drag be set up while its event is being handled,
@@ -23,7 +25,21 @@ const startDrag = sync$((e: DragEvent, el: HTMLElement) => {
 });
 
 export const Sidebar = component$<Props>(
-  ({ files, selected, uploading, pending, listing, dragging, onSelect$, onUpload$, onDelete$, onDrag$, onDropOn$ }) => {
+  ({
+    files,
+    selected,
+    uploading,
+    pending,
+    listing,
+    dragging,
+    user,
+    onSelect$,
+    onUpload$,
+    onDelete$,
+    onDrag$,
+    onDropOn$,
+    onSignOut$,
+  }) => {
     const over = useSignal(""); // the file under the dragged one
 
     return (
@@ -117,6 +133,16 @@ export const Sidebar = component$<Props>(
           })}
         </nav>
         {files.length > 1 && <p class="foot muted small">Drag a PDF onto another to merge them.</p>}
+        {user && (
+          <div class="account">
+            <span class="small muted" title={user}>
+              {user}
+            </span>
+            <button class="link small" onClick$={() => onSignOut$?.()}>
+              Sign out
+            </button>
+          </div>
+        )}
         </div>
       </aside>
     );

@@ -1,3 +1,5 @@
+import { forget, token, type AuthConfig } from "./auth";
+
 export interface PdfFile {
   id: string;
   name: string;
@@ -64,12 +66,22 @@ export interface Change {
   after: string;
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+/** Fired when the backend turns a request down because the session is gone. */
+export const SIGNED_OUT = "tinypdf:signed-out";
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   let res: Response;
+  const headers = new Headers(init.headers);
+  const t = token();
+  if (t) headers.set("Authorization", `Bearer ${t}`);
   try {
-    res = await fetch(`/api${path}`, init);
+    res = await fetch(`/api${path}`, { ...init, headers });
   } catch {
     throw new Error("Can't reach the server. Check your connection and try again.");
+  }
+  if (res.status === 401 && t) {
+    forget();
+    window.dispatchEvent(new Event(SIGNED_OUT));
   }
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
@@ -81,7 +93,20 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 const json = { "Content-Type": "application/json" };
 
 /** API version this UI needs; must match Version in backend/internal/api. */
-export const BACKEND_VERSION = 6;
+export const BACKEND_VERSION = 7;
+
+/** Adds the session token to a URL the browser loads itself (PDF, download, image), where no header can be set. */
+export function withToken(url: string): string {
+  const t = token();
+  if (!t) return url;
+  const [path, hash = ""] = url.split("#");
+  return `${path}${path.includes("?") ? "&" : "?"}token=${encodeURIComponent(t)}${hash && `#${hash}`}`;
+}
+
+/** The page images are loaded by the browser too, so their URLs carry the token. */
+function signImages(pages: Page[]): Page[] {
+  return pages.map((p) => ({ ...p, svg: p.svg.replace(/(href="[^"]*\/images\/\d+)"/g, (_, url) => `${withToken(url)}"`) }));
+}
 
 export const OUTDATED =
   "The backend running on :8080 is an older version. Stop it (Ctrl+C or make stop) and run make run again.";
@@ -90,7 +115,8 @@ export const api = {
   health: async () => {
     const res = await fetch("/api/health");
     const body = res.ok ? await res.json() : {};
-    return { version: Number(body.version) || 1 };
+    // auth is null when the backend needs no sign-in.
+    return { version: Number(body.version) || 1, auth: (body.auth ?? null) as AuthConfig | null };
   },
   list: () => request<PdfFile[]>("/pdfs"),
   upload: (file: File) =>
@@ -120,19 +146,25 @@ export const api = {
   splitPart: (id: string, index: number) => request<PdfFile>(`/pdfs/${id}/parts/${index}/split`, { method: "POST" }),
   /** Takes a PDF out of a merged document. */
   removePart: (id: string, index: number) => request<PdfFile>(`/pdfs/${id}/parts/${index}`, { method: "DELETE" }),
-  pages: (id: string) => request<{ pages: Page[]; edits: TextEdit[]; parts: Part[] }>(`/pdfs/${id}/pages`),
+  pages: async (id: string) => {
+    const res = await request<{ pages: Page[]; edits: TextEdit[]; parts: Part[] }>(`/pdfs/${id}/pages`);
+    return { ...res, pages: signImages(res.pages) };
+  },
   createEdit: (id: string, sel: TextSelection) =>
     request<TextEdit>(`/pdfs/${id}/text`, { method: "POST", body: JSON.stringify({ ...sel, text: "" }), headers: json }),
   updateEdit: (id: string, page: number, edit: number, text: string) =>
     request<TextEdit>(`/pdfs/${id}/text`, { method: "POST", body: JSON.stringify({ page, edit, text }), headers: json }),
-  viewUrl: (id: string, version: number) => `/api/pdfs/${id}?v=${version}#navpanes=0&view=FitH`,
-  downloadUrl: (id: string) => `/api/pdfs/${id}?download=1`,
+  viewUrl: (id: string, version: number) => withToken(`/api/pdfs/${id}?v=${version}#navpanes=0&view=FitH`),
+  downloadUrl: (id: string) => withToken(`/api/pdfs/${id}?download=1`),
   history: (id: string) => request<HistoryVersion[]>(`/pdfs/${id}/history`),
-  versionPages: (id: string, ver: string) => request<{ pages: Page[]; parts: Part[] }>(`/pdfs/${id}/history/${ver}/pages`),
+  versionPages: async (id: string, ver: string) => {
+    const res = await request<{ pages: Page[]; parts: Part[] }>(`/pdfs/${id}/history/${ver}/pages`);
+    return { ...res, pages: signImages(res.pages) };
+  },
   changes: (id: string, ver: string) => request<Change[]>(`/pdfs/${id}/history/${ver}/changes`),
   restore: (id: string, ver: string) => request<PdfFile>(`/pdfs/${id}/history/${ver}/restore`, { method: "POST" }),
   versionUrl: (id: string, ver: string, download = false) =>
-    `/api/pdfs/${id}/history/${ver}${download ? "?download=1" : "#navpanes=0&view=FitH"}`,
+    withToken(`/api/pdfs/${id}/history/${ver}${download ? "?download=1" : "#navpanes=0&view=FitH"}`),
 };
 
 export const editKey = (e: { page: number; id: number }) => `${e.page}:${e.id}`;
