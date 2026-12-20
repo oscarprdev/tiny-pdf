@@ -10,6 +10,7 @@ interface Props {
   mode: ViewMode;
   pages: Page[];
   rendering: boolean;
+  listing: boolean; // the file list is still loading
   pdfUrl: string;
   downloadUrl: string;
   viewing: string; // label of the old version shown, "" for the current file
@@ -114,7 +115,7 @@ export const Viewer = component$<Props>((props) => {
         </button>
         <span class="file-name">{file?.name ?? "No PDF selected"}</span>
         <span class={["status", props.status]} title={props.error}>
-          {props.error || statusText[props.status] || ""}
+          {props.status === "saving" && <span class="spinner" aria-hidden="true" />} {statusText[props.status] || ""}
         </span>
         {file && (
           <div class="actions">
@@ -145,7 +146,17 @@ export const Viewer = component$<Props>((props) => {
         </div>
       )}
 
-      {!file && <div class="empty muted">Upload a PDF to start editing.</div>}
+      {!file && (
+        <div class="empty muted">
+          {props.listing ? (
+            <span aria-busy="true">
+              <span class="spinner" aria-hidden="true" /> Loading…
+            </span>
+          ) : (
+            "Upload a PDF to start editing."
+          )}
+        </div>
+      )}
       {file && props.viewing && (
         <div class="version-banner">
           <span>
@@ -177,7 +188,13 @@ export const Viewer = component$<Props>((props) => {
         >
           {pages.length === 0 && (
             <p class={["pad", props.error && !props.rendering ? "page-error" : "muted"]}>
-              {props.rendering ? "Rendering…" : props.error || "No pages."}
+              {props.rendering ? (
+                <>
+                  <span class="spinner" aria-hidden="true" /> Rendering…
+                </>
+              ) : (
+                props.error || "No pages."
+              )}
             </p>
           )}
           {!grouped &&

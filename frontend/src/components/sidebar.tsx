@@ -5,6 +5,8 @@ interface Props {
   files: PdfFile[];
   selected: string;
   uploading: boolean;
+  pending: string[]; // files still to upload, the first one is uploading
+  listing: boolean; // the list is loading for the first time
   dragging: string; // id of the file being dragged, "" when none
   onSelect$: QRL<(id: string) => void>;
   onUpload$: QRL<(files: File[]) => void>;
@@ -21,7 +23,7 @@ const startDrag = sync$((e: DragEvent, el: HTMLElement) => {
 });
 
 export const Sidebar = component$<Props>(
-  ({ files, selected, uploading, dragging, onSelect$, onUpload$, onDelete$, onDrag$, onDropOn$ }) => {
+  ({ files, selected, uploading, pending, listing, dragging, onSelect$, onUpload$, onDelete$, onDrag$, onDropOn$ }) => {
     const over = useSignal(""); // the file under the dragged one
 
     return (
@@ -40,11 +42,40 @@ export const Sidebar = component$<Props>(
               if (picked.length) onUpload$(picked);
             }}
           />
-          {uploading ? "Uploading…" : "+ Upload PDF"}
+          {uploading ? (
+            <>
+              <span class="spinner" aria-hidden="true" /> Uploading…
+            </>
+          ) : (
+            "+ Upload PDF"
+          )}
         </label>
         <h3 class="group-label list-label">Files{files.length > 0 && ` · ${files.length}`}</h3>
         <nav class="files">
-          {files.length === 0 && <p class="muted pad">No PDFs yet. Upload or drop one anywhere.</p>}
+          {listing && (
+            <p class="muted pad" aria-busy="true">
+              <span class="spinner" aria-hidden="true" /> Loading files…
+            </p>
+          )}
+          {!listing && files.length === 0 && pending.length === 0 && (
+            <p class="muted pad">No PDFs yet. Upload or drop one anywhere.</p>
+          )}
+          {pending.map((name, i) => (
+            <div key={`pending-${i}-${name}`} class="file pending" aria-busy="true">
+              <span class="file-name" title={name}>
+                {name}
+              </span>
+              <span class="small muted">
+                {i === 0 ? (
+                  <>
+                    <span class="spinner" aria-hidden="true" /> Uploading…
+                  </>
+                ) : (
+                  "Waiting…"
+                )}
+              </span>
+            </div>
+          ))}
           {files
             .filter((f, i) => files.findIndex((g) => g.id === f.id) === i)
             .map((f) => {

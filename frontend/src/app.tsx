@@ -19,6 +19,7 @@ import { flushSaves, queueSave, runSave } from "./autosave";
 import { ConfirmDialog } from "./components/confirm-dialog";
 import { FieldForm } from "./components/field-form";
 import { HistoryPanel } from "./components/history";
+import { Icon } from "./components/icons";
 import { Sidebar } from "./components/sidebar";
 import { Viewer, type ViewMode } from "./components/viewer";
 
@@ -35,6 +36,8 @@ interface State {
   loading: boolean;
   rendering: boolean;
   uploading: boolean;
+  pending: string[]; // names of the files still to upload, the first one is uploading
+  listing: boolean; // the file list is loading for the first time
   dragging: string; // id of the PDF being dragged from the list, "" when none
   outdated: boolean; // the running backend lacks endpoints this UI uses
   panel: "edit" | "history";
@@ -95,6 +98,8 @@ export const App = component$(() => {
     loading: false,
     rendering: false,
     uploading: false,
+    pending: [],
+    listing: true,
     dragging: "",
     outdated: false,
     panel: "edit",
@@ -113,8 +118,12 @@ export const App = component$(() => {
   });
 
   const refresh = $(async () => {
-    const seen = new Set<string>();
-    state.files = (await api.list()).filter((f) => !seen.has(f.id) && !!seen.add(f.id));
+    try {
+      const seen = new Set<string>();
+      state.files = (await api.list()).filter((f) => !seen.has(f.id) && !!seen.add(f.id));
+    } finally {
+      state.listing = false;
+    }
   });
 
   // render reloads the page images; withEdits also replaces the edit list
@@ -290,17 +299,26 @@ export const App = component$(() => {
     if (state.uploading) return; // one upload at a time, so an event that fires twice does not upload twice
     state.uploading = true;
     state.error = "";
+    state.pending = files.map((f) => f.name);
+    const failed: string[] = [];
     let last = "";
     for (const file of files) {
       try {
         last = (await api.upload(file)).id;
       } catch (e) {
-        state.error = `${file.name}: ${errorText(e)}`;
+        failed.push(`${file.name}: ${errorText(e)}`);
       }
+      state.pending = state.pending.slice(1);
     }
     state.uploading = false;
-    await refresh();
-    if (last) await select(last);
+    try {
+      await refresh();
+      if (last) await select(last);
+    } catch (e) {
+      failed.push(`the file list did not load: ${errorText(e)}`);
+    }
+    // After select, which clears the error.
+    if (failed.length) state.error = `Upload failed. ${failed.join(" · ")}`;
   });
 
   // restructure runs a change to the PDFs a document is made of (add, move
@@ -401,10 +419,16 @@ export const App = component$(() => {
         state.error = OUTDATED;
         state.outdated = true;
       }
+    } catch (e) {
+      state.listing = false;
+      state.error = `Can't reach the server: ${errorText(e)}`;
+      return;
+    }
+    try {
       await refresh();
       if (state.files.length) await select(state.files[0].id);
     } catch (e) {
-      state.error = `Backend unreachable: ${errorText(e)}`;
+      state.error = `Couldn't load your PDFs: ${errorText(e)}`;
     }
   });
 
@@ -424,6 +448,8 @@ export const App = component$(() => {
         files={state.files}
         selected={state.selected}
         uploading={state.uploading}
+        pending={state.pending}
+        listing={state.listing}
         dragging={state.dragging}
         onSelect$={select}
         onUpload$={upload}
@@ -443,6 +469,7 @@ export const App = component$(() => {
         leftOpen={state.leftOpen}
         rightOpen={state.rightOpen}
         rendering={state.rendering}
+        listing={state.listing}
         pdfUrl={state.viewing ? api.versionUrl(state.selected, state.viewing) : api.viewUrl(state.selected, state.version)}
         downloadUrl={state.viewing ? api.versionUrl(state.selected, state.viewing, true) : api.downloadUrl(state.selected)}
         viewing={viewingLabel(state.versions.find((v) => v.id === state.viewing))}
@@ -503,6 +530,23 @@ export const App = component$(() => {
         )}
         </div>
       </aside>
+      {state.error && (
+        <div class="toast" role="alert">
+          <span class="toast-icon">
+            <Icon name="alert" />
+          </span>
+          <span class="toast-text">{state.error}</span>
+          <button
+            class="ibtn"
+            aria-label="Dismiss"
+            onClick$={() => {
+              state.error = "";
+            }}
+          >
+            <Icon name="close" />
+          </button>
+        </div>
+      )}
       <ConfirmDialog
         open={!!state.dialog}
         title={state.dialog?.title ?? ""}
