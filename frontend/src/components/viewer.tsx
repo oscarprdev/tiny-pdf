@@ -20,11 +20,10 @@ interface Props {
   dragName: string; // name of the PDF being dragged over, "" when none
   parts: Part[]; // the PDFs the document is made of
   activePart: number; // index of the selected part, -1 for none
-  editPart: number; // index of the part whose text can be changed, -1 for none
   leftOpen: boolean;
   rightOpen: boolean;
   onPart$: QRL<(index: number) => void>;
-  onEditPart$: QRL<(index: number) => void>;
+  onEditRun$: QRL<(x: number, y: number) => void>; // a line of text was clicked
   onMovePart$: QRL<(from: number, to: number) => void>;
   onRemovePart$: QRL<(index: number) => void>;
   onSplitPart$: QRL<(index: number) => void>;
@@ -45,19 +44,6 @@ interface Tip {
 }
 
 const statusText: Record<string, string> = { saving: "Saving…", saved: "Saved", error: "Error" };
-
-// selectRun selects the whole text run under a point of the PDF being edited,
-// so a plain click on text is enough to start changing it (dragging or a
-// double click still selects just a part).
-function selectRun(x: number, y: number) {
-  const run = document.elementFromPoint(x, y)?.closest("text[data-r]");
-  if (!run || !run.closest(".part.editing")) return;
-  const range = document.createRange();
-  range.selectNodeContents(run);
-  const s = window.getSelection();
-  s?.removeAllRanges();
-  s?.addRange(range);
-}
 
 // readSelection maps the browser selection onto the PDF: which text runs
 // (data-r) it starts and ends in, and the UTF-16 offsets inside them.
@@ -185,17 +171,22 @@ export const Viewer = component$<Props>((props) => {
       )}
       {file && mode === "edit" && (
         <div
-          class="pages"
-          onMouseUp$={(e) =>
+          class={["pages", props.viewing && "readonly"]}
+          onMouseUp$={(e) => {
+            const [x, y] = [e.clientX, e.clientY];
             setTimeout(() => {
-              if (!props.viewing && window.getSelection()?.isCollapsed) selectRun(e.clientX, e.clientY);
-              // Only text of the PDF being edited can be changed.
-              const read = props.viewing ? null : readSelection();
-              const part = props.parts.find((p) => p.index === props.editPart);
-              const inside = !!read && !!part && read.sel.page >= part.start && read.sel.page < part.start + part.pages;
-              tip.value = inside ? read : null;
-            })
-          }
+              if (props.viewing) {
+                tip.value = null;
+              } else if (window.getSelection()?.isCollapsed !== false) {
+                // A click, not a selection: edit the line under it.
+                tip.value = null;
+                props.onEditRun$(x, y);
+              } else {
+                // A selection: offer to change it as one piece (it may span lines).
+                tip.value = readSelection();
+              }
+            });
+          }}
           onScroll$={() => (tip.value = null)}
           onKeyDown$={(e) => e.key === "Escape" && (tip.value = null)}
           onClick$={(e, el) => e.target === el && props.onPart$(-1)}
@@ -224,13 +215,12 @@ export const Viewer = component$<Props>((props) => {
           {grouped &&
             props.parts.map((part, k) => {
               const active = props.activePart === part.index && !props.viewing;
-              const editing = props.editPart === part.index && active;
               const prev = props.parts[k - 1]?.index ?? -1;
               const next = props.parts[k + 1]?.index ?? -1;
               return (
                 <section
                   key={`${file.id}-part-${part.index}`}
-                  class={["part", active && "active", editing && "editing"]}
+                  class={["part", active && "active"]}
                   data-part={part.index}
                   onClick$={() => {
                     if (!props.viewing && window.getSelection()?.isCollapsed !== false) props.onPart$(part.index);
@@ -240,22 +230,9 @@ export const Viewer = component$<Props>((props) => {
                     <span class="file-name" title={part.name || file.name}>
                       {part.name || file.name}
                     </span>
-                    {editing ? (
-                      <span class="hint small">Click or select text, then press Update</span>
-                    ) : (
-                      <span class="muted small">{part.pages === 1 ? "1 page" : `${part.pages} pages`}</span>
-                    )}
+                    <span class="muted small">{part.pages === 1 ? "1 page" : `${part.pages} pages`}</span>
                     {active && (
                       <div class="part-actions" stoppropagation:click>
-                        <button
-                          class={["ibtn tip-end", editing && "on"]}
-                          data-tip={editing ? "Stop editing text" : "Edit text"}
-                          aria-label={editing ? "Stop editing text" : "Edit text"}
-                          aria-pressed={editing}
-                          onClick$={() => props.onEditPart$(part.index)}
-                        >
-                          <Icon name="edit" />
-                        </button>
                         {part.pages > 1 && (
                           <button
                             class="ibtn tip-end"

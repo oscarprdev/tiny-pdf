@@ -186,11 +186,24 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .pages { flex: 1; overflow: auto; padding: 24px; display: flex; flex-direction: column; align-items: center; gap: 16px; }
 .page { width: 100%; max-width: 860px; flex: none; background: #fff; box-shadow: 0 2px 16px #0008; }
 .page svg { display: block; width: 100%; height: 100%; }
-.page text { cursor: default; -webkit-user-select: none; user-select: none; }
-.part.editing .page text { cursor: text; -webkit-user-select: text; user-select: text; }
-.part.editing .page { outline-color: var(--accent); }
-.part.editing .page text:hover { fill: #3b6cff !important; }
-.hint { color: var(--accent); white-space: nowrap; }
+.page text { cursor: text; -webkit-user-select: text; user-select: text; }
+.pages:not(.readonly) .page text:hover { fill: #3b6cff !important; }
+.pages.readonly .page text { cursor: default; -webkit-user-select: none; user-select: none; }
+/* The editor that opens on a line of text (inline.ts); it lives in <body>. */
+.inline-editor {
+  position: fixed;
+  z-index: 25;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  background: #fff;
+  border-radius: 2px;
+  box-shadow: 0 0 0 2px #3b6cff;
+  caret-color: #3b6cff;
+  outline: none;
+  white-space: pre;
+  cursor: text;
+}
 .page-error { max-width: 520px; color: var(--bad); text-align: center; line-height: 1.6; }
 .page text::selection { fill: #fff; background: #3b6cff; }
 .tip {

@@ -22,6 +22,7 @@ import { ConfirmDialog } from "./components/confirm-dialog";
 import { FieldForm } from "./components/field-form";
 import { HistoryPanel } from "./components/history";
 import { Icon } from "./components/icons";
+import { closeEditor, hitRun, openEditor, settled, track } from "./inline";
 import { Login } from "./components/login";
 import { Sidebar } from "./components/sidebar";
 import { Viewer, type ViewMode } from "./components/viewer";
@@ -51,7 +52,6 @@ interface State {
   parts: Part[]; // the PDFs the open document is made of
   viewParts: Part[]; // the same for the old version shown
   activePart: number; // index of the selected part, -1 for none
-  editPart: number; // index of the part whose text can be selected and changed, -1 for none
   leftOpen: boolean; // the file list is shown
   rightOpen: boolean; // the side panel is shown
   changes: Change[] | null; // what the viewed version changed, null while loading
@@ -117,7 +117,6 @@ export const App = component$(() => {
     parts: [],
     viewParts: [],
     activePart: -1,
-    editPart: -1,
     leftOpen: wasOpen("left"),
     rightOpen: wasOpen("right"),
     changes: null,
@@ -194,6 +193,7 @@ export const App = component$(() => {
   });
 
   const select = $(async (id: string) => {
+    closeEditor();
     await flushSaves();
     Object.assign(state, {
       selected: id,
@@ -202,7 +202,6 @@ export const App = component$(() => {
       pages: [],
       parts: [],
       activePart: -1,
-      editPart: -1,
       versions: [],
       viewing: "",
       viewPages: [],
@@ -259,17 +258,69 @@ export const App = component$(() => {
   });
 
   // update turns a selection into a text edit and focuses its input.
-  const update = $(async (sel: TextSelection) => {
+  // markEdit turns a selection into a text edit (nothing visible changes yet)
+  // and reloads the edit list, which no longer holds the edits it replaced.
+  const markEdit = $(async (sel: TextSelection): Promise<TextEdit | undefined> => {
     const id = state.selected;
     let created: TextEdit | undefined;
     await save(id, async () => {
       created = await runSave(() => api.createEdit(id, sel));
     });
-    if (!created || state.selected !== id) return;
+    if (!created || state.selected !== id) return undefined;
+    const key = editKey(created);
+    await render(id, true);
+    if (!state.edits.some((e) => editKey(e) === key)) state.edits = [...state.edits, created];
+    return created;
+  });
+
+  // editRun is the Word-like path: a click on a line of text opens an editor
+  // right on it. The line becomes a text edit first, unless it already is
+  // one, and what is typed is saved as it goes, like in the side panel.
+  // The editor opens at once; keys typed before the edit exists are kept
+  // and saved as soon as it does.
+  const editRun = $(async (x: number, y: number) => {
+    if (state.viewing || state.mode !== "edit") return;
+    await settled(); // the last editor's changes are saved and the page redrawn
+    const hit = hitRun(x, y);
+    const id = state.selected;
+    if (!hit || !id) return;
+    let edit = hit.edit ? state.edits.find((e) => e.page === hit.page && e.id === hit.edit) : undefined;
+    let latest = edit?.text ?? hit.text;
+    const made = edit
+      ? undefined
+      : markEdit({
+          page: hit.page,
+          start: { run: hit.run, offset: 0 },
+          end: { run: hit.run, offset: hit.text.length },
+          selected: hit.text,
+        });
+    openEditor(hit, latest, {
+      input: (text) => {
+        latest = text;
+        if (edit) editText(edit, text);
+      },
+      close: () =>
+        track(
+          (async () => {
+            await made;
+            await flushSaves();
+            if (state.selected === id) await render(id, false);
+          })(),
+        ),
+    });
+    if (made) {
+      edit = await made;
+      if (!edit) return closeEditor();
+      if (latest !== edit.text) editText(edit, latest);
+    }
+  });
+
+  // update turns a selection into a text edit and focuses its input.
+  const update = $(async (sel: TextSelection) => {
+    const created = await markEdit(sel);
+    if (!created) return;
     const key = editKey(created);
     state.panel = "edit";
-    await render(id, true); // reload the list: edits the selection replaced are gone
-    if (!state.edits.some((e) => editKey(e) === key)) state.edits = [...state.edits, created];
     setTimeout(() => {
       const input = document.querySelector<HTMLTextAreaElement>(`[data-edit="${key}"]`);
       input?.focus();
@@ -338,6 +389,7 @@ export const App = component$(() => {
   // LAST for the one just added, -1 for none. Every change is a new version
   // of the document, so it can be undone from the history.
   const restructure = $(async (id: string, request: () => Promise<unknown>, focus: number) => {
+    closeEditor();
     await flushSaves();
     state.status = "saving";
     state.error = state.outdated ? OUTDATED : "";
@@ -356,7 +408,6 @@ export const App = component$(() => {
     if (fields) state.fields = fields;
     if (state.panel === "history") loadHistory(id);
     state.activePart = focus === LAST ? (state.parts[state.parts.length - 1]?.index ?? -1) : focus;
-    state.editPart = -1; // part indices changed
     state.status = "saved";
     refresh();
     if (state.activePart >= 0) setTimeout(() => centerPart(state.activePart), 80);
@@ -567,7 +618,6 @@ export const App = component$(() => {
         pages={state.viewing ? state.viewPages : state.pages}
         parts={state.viewing ? state.viewParts : state.parts}
         activePart={state.activePart}
-        editPart={state.editPart}
         leftOpen={state.leftOpen}
         rightOpen={state.rightOpen}
         rendering={state.rendering}
@@ -580,8 +630,8 @@ export const App = component$(() => {
         others={state.files.filter((f) => f.id !== state.selected)}
         dragName={dragged && dragged.id !== state.selected ? dragged.name : ""}
         onMode$={$((m: ViewMode) => {
+          closeEditor();
           state.mode = m;
-          state.editPart = -1;
         })}
         onUpdate$={update}
         onExitVersion$={exitVersion}
@@ -590,12 +640,8 @@ export const App = component$(() => {
         onDrop$={$(() => dropOn(state.selected))}
         onPart$={$((index: number) => {
           state.activePart = index;
-          if (state.editPart !== index) state.editPart = -1;
         })}
-        onEditPart$={$((index: number) => {
-          state.activePart = index;
-          state.editPart = state.editPart === index ? -1 : index;
-        })}
+        onEditRun$={editRun}
         onMovePart$={movePart}
         onRemovePart$={removePart}
         onSplitPart$={splitPart}

@@ -49,6 +49,7 @@ frontend/                Qwik CSR + Vite, proxies /api to :8080
   src/api.ts             API client and types
   src/app.tsx            app state, panels (Form / Edit / History)
   src/autosave.ts        debounced saves
+  src/inline.ts          click-to-edit: the editor opened on a line of text (lives in <body>, outside Qwik)
   src/components/        sidebar (drag to merge), viewer (part bars), add-menu, confirm-dialog, icons, field-form, history
 ```
 
