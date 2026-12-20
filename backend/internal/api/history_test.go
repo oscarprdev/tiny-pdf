@@ -73,7 +73,7 @@ func TestHistory(t *testing.T) {
 	mergeWindow = 0 // every save is its own version
 
 	store, _ := storage.NewLocal(t.TempDir())
-	srv := httptest.NewServer(New(store, ""))
+	srv := httptest.NewServer(New(store, "", nil))
 	defer srv.Close()
 	c := client{t, srv.URL}
 
@@ -154,7 +154,7 @@ func TestHistory(t *testing.T) {
 
 func TestHistoryMergesQuickEdits(t *testing.T) {
 	store, _ := storage.NewLocal(t.TempDir())
-	srv := httptest.NewServer(New(store, ""))
+	srv := httptest.NewServer(New(store, "", nil))
 	defer srv.Close()
 	c := client{t, srv.URL}
 

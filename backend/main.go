@@ -4,6 +4,10 @@
 // BUCKET_API_KEY are set; Cloudflare R2 when R2_ACCESS_KEY_ID,
 // R2_SECRET_ACCESS_KEY, R2_BUCKET and R2_ACCOUNT_ID (or R2_ENDPOINT) are
 // set; else a local folder.
+//
+// Sign-in goes through Auth Manager when AUTH_URL is set (AUTH_APP_ID is
+// this app's slug there, tiny-pdf by default); without it anyone can use
+// the API, which is fine on a laptop.
 package main
 
 import (
@@ -14,6 +18,7 @@ import (
 	"strings"
 
 	"tinypdf/internal/api"
+	"tinypdf/internal/auth"
 	"tinypdf/internal/storage"
 )
 
@@ -24,9 +29,22 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	verifier := newAuth()
 	addr := ":" + env("PORT", "8080")
 	log.Printf("tiny-pdf backend listening on %s (storage %s)", addr, store.Name())
-	log.Fatal(http.ListenAndServe(addr, api.New(store, os.Getenv("STATIC_DIR"))))
+	log.Fatal(http.ListenAndServe(addr, api.New(store, os.Getenv("STATIC_DIR"), verifier)))
+}
+
+// newAuth picks the sign-in strategy: Auth Manager when AUTH_URL is set, else open.
+func newAuth() auth.Verifier {
+	url := os.Getenv("AUTH_URL")
+	if url == "" {
+		log.Print("AUTH_URL is not set, anyone can use the API (see .env.example)")
+		return auth.Open{}
+	}
+	appID := env("AUTH_APP_ID", "tiny-pdf")
+	log.Printf("sign-in through %s as %s", url, appID)
+	return auth.NewManager(url, appID, nil)
 }
 
 // newStorage picks the storage strategy from the environment.

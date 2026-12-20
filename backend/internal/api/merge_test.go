@@ -20,7 +20,7 @@ func TestMerge(t *testing.T) {
 	mergeWindow = 0
 
 	store, _ := storage.NewLocal(t.TempDir())
-	srv := httptest.NewServer(New(store, ""))
+	srv := httptest.NewServer(New(store, "", nil))
 	defer srv.Close()
 	c := client{t, srv.URL}
 
@@ -94,7 +94,7 @@ func TestMovingAndRemovingParts(t *testing.T) {
 	mergeWindow = 0
 
 	store, _ := storage.NewLocal(t.TempDir())
-	srv := httptest.NewServer(New(store, ""))
+	srv := httptest.NewServer(New(store, "", nil))
 	defer srv.Close()
 	c := client{t, srv.URL}
 
@@ -183,7 +183,7 @@ func TestSplittingAPDF(t *testing.T) {
 	mergeWindow = 0
 
 	store, _ := storage.NewLocal(t.TempDir())
-	srv := httptest.NewServer(New(store, ""))
+	srv := httptest.NewServer(New(store, "", nil))
 	defer srv.Close()
 	c := client{t, srv.URL}
 
@@ -260,7 +260,7 @@ func pagesFixture(n int) []byte {
 // The same file sent twice in a row is stored once.
 func TestUploadingTheSameFileTwiceStoresItOnce(t *testing.T) {
 	store, _ := storage.NewLocal(t.TempDir())
-	srv := httptest.NewServer(New(store, ""))
+	srv := httptest.NewServer(New(store, "", nil))
 	defer srv.Close()
 	c := client{t, srv.URL}
 

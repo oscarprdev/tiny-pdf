@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"tinypdf/internal/auth"
 	"tinypdf/internal/pdf"
 	"tinypdf/internal/storage"
 )
@@ -27,7 +28,7 @@ const maxUpload = 25 << 20 // 25 MB
 
 // Version is bumped whenever the frontend needs new endpoints, so the UI
 // can tell when it is talking to an older backend that is still running.
-const Version = 6
+const Version = 7
 
 var (
 	validID = regexp.MustCompile(`^[0-9]+-[A-Za-z0-9._-]+\.pdf$`)
@@ -46,7 +47,8 @@ type File struct {
 type Server struct {
 	store     storage.Storage
 	staticDir string
-	mu        sync.Mutex // serializes read-modify-write of PDFs
+	auth      auth.Verifier // who may call /api/pdfs
+	mu        sync.Mutex    // serializes read-modify-write of PDFs
 
 	upMu   sync.Mutex // serializes uploads
 	recent map[string]recentUpload
@@ -61,9 +63,13 @@ type recentUpload struct {
 	at time.Time
 }
 
-// New wires the server to a storage provider.
-func New(store storage.Storage, staticDir string) *Server {
-	return &Server{store: store, staticDir: staticDir, recent: map[string]recentUpload{}}
+// New wires the server to a storage provider and a sign-in check. A nil
+// verifier lets everyone in.
+func New(store storage.Storage, staticDir string, verifier auth.Verifier) *Server {
+	if verifier == nil {
+		verifier = auth.Open{}
+	}
+	return &Server{store: store, staticDir: staticDir, auth: verifier, recent: map[string]recentUpload{}}
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -82,11 +88,16 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/api/health" {
-		reply(w, http.StatusOK, map[string]any{"version": Version, "storage": s.store.Name()})
+		// auth is null when no sign-in is needed; otherwise where the UI signs in.
+		reply(w, http.StatusOK, map[string]any{"version": Version, "storage": s.store.Name(), "auth": s.auth.Config()})
 		return
 	}
 	if !strings.HasPrefix(r.URL.Path, "/api/pdfs") {
 		fail(w, http.StatusNotFound, "not found")
+		return
+	}
+	if _, status, msg := auth.Authenticate(s.auth, r); status != 0 {
+		fail(w, status, msg)
 		return
 	}
 	id, sub, _ := strings.Cut(path, "/")

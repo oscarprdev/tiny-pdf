@@ -20,7 +20,7 @@ func TestAPIFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(New(store, ""))
+	srv := httptest.NewServer(New(store, "", nil))
 	defer srv.Close()
 
 	call := func(method, path string, body []byte, want int) []byte {
