@@ -1,4 +1,5 @@
 import { forget, token, type AuthConfig } from "./auth";
+import type { Piece } from "./cut";
 
 export interface PdfFile {
   id: string;
@@ -140,6 +141,9 @@ export const api = {
     request<TextEdit>(`/pdfs/${id}/text`, { method: "POST", body: JSON.stringify({ ...sel, text: "" }), headers: json }),
   updateEdit: (id: string, page: number, edit: number, text: string) =>
     request<TextEdit>(`/pdfs/${id}/text`, { method: "POST", body: JSON.stringify({ page, edit, text }), headers: json }),
+  /** Moves a piece of a page to another place on it; numbers are fractions of the page. */
+  cut: (id: string, piece: Piece) =>
+    request<PdfFile>(`/pdfs/${id}/cut`, { method: "POST", body: JSON.stringify(piece), headers: json }),
   /** Sets form fields, given as field name to value. Checkboxes take their on state or "Off". */
   fill: (id: string, values: Record<string, string>) =>
     request<unknown>(`/pdfs/${id}/fields`, { method: "PUT", body: JSON.stringify(values), headers: json }),

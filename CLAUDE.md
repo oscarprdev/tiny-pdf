@@ -44,13 +44,15 @@ backend/                 Go module "tinypdf", go 1.21, stdlib only
     edit.go                     text edits wrapped in /TinyEdit BDC…EMC markers
     rewrite.go                  full rewrite to compact incremental updates
     merge.go parts.go           append another PDF; list, split, move, remove the PDFs of a document
-  internal/api/          REST under /api/pdfs (fields, pages, text, merge, parts, images, history)
+    cut.go                      move a piece of a page: white patch + clipped copy of the page content
+  internal/api/          REST under /api/pdfs (fields, pages, text, cut, merge, parts, images, history)
     history.go           versions stored as history/<id>/<unixms>-<kind>.pdf
 frontend/                Qwik CSR + Vite, proxies /api to :8080
   src/api.ts             API client and types
   src/app.tsx            app state, side panel (History)
   src/autosave.ts        debounced saves
   src/inline.ts          click-to-edit: the editor opened on a line of text or a form field (lives in <body>, outside Qwik)
+  src/cut.ts             cut a piece out of a page and drag it (overlays live in <body>)
   src/components/        sidebar (drag to merge), viewer (part bars), add-menu, confirm-dialog, icons, history
 ```
 

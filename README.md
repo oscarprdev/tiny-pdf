@@ -104,6 +104,15 @@ Add the pages of one PDF to the end of another, two ways:
 
 The PDF you add is not changed or removed. The result is a new version of the open PDF, so **History** can take it back. Form fields of the added PDF stay fillable; if a name is already taken it becomes `name (2)`, so the two forms do not share values. Text edits work on the added pages too.
 
+### Moving a piece of a page
+
+Select a PDF (click its bar) and click the scissors icon, then **drag over the area** to cut: an icon, an image, a block of text. Drag the piece **where it should go** and let go. While you drag you see the piece over a white patch where it was; the page keeps that white.
+
+- The piece stays on its page, and Escape or **Cancel** leaves without changing anything.
+- Where the piece was becomes white, as the paper is. A page with a coloured background will show a white patch.
+- Text, images and drawings move alike. The page content is kept: a copy of it is stored in the PDF and drawn again, clipped to the piece and shifted. Text inside a moved piece is a picture of the text from then on, so it cannot be edited. Form fields stay where they are.
+- Each move is a version in **History** ("Moved a piece").
+
 ### Splitting, reordering and removing
 
 Once a document holds two or more PDFs, or one PDF with several pages, each PDF gets a header bar above its pages with its name and page count. **Click** it (or any of its pages) to select it. Icon buttons appear in its bar, each with a tooltip:
@@ -135,6 +144,7 @@ The **History** tab on the right lists every saved state of the file, newest fir
 | `PUT` | `/api/pdfs/{id}/fields` | Apply `{"name": "value"}` and save |
 | `GET` | `/api/pdfs/{id}/pages` | Pages as SVG, plus the text edits made so far |
 | `POST` | `/api/pdfs/{id}/text` | Start a text edit from a selection, or change one (`{"page", "edit", "text"}`) |
+| `POST` | `/api/pdfs/{id}/cut` | Move a piece of a page: `{"page", "x", "y", "w", "h", "dx", "dy"}`, all fractions of the page as shown |
 | `POST` | `/api/pdfs/{id}/merge` | Append another PDF to the end: `?source={id}` for a stored one, or a raw PDF body |
 | `POST` | `/api/pdfs/{id}/parts/{n}/move?to={k}` | Move the n-th PDF of a merged document to position k |
 | `POST` | `/api/pdfs/{id}/parts/{n}/split` | Make each page of the n-th PDF a PDF of its own |

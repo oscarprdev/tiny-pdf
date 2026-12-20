@@ -20,10 +20,12 @@ interface Props {
   dragName: string; // name of the PDF being dragged over, "" when none
   parts: Part[]; // the PDFs the document is made of
   activePart: number; // index of the selected part, -1 for none
+  cutting: boolean; // a piece of a page is being cut out to move it
   leftOpen: boolean;
   rightOpen: boolean;
   onPart$: QRL<(index: number) => void>;
   onEditRun$: QRL<(x: number, y: number) => void>; // a line of text was clicked
+  onCut$: QRL<() => void>; // start or stop cutting a piece out of a page
   onMovePart$: QRL<(from: number, to: number) => void>;
   onRemovePart$: QRL<(index: number) => void>;
   onSplitPart$: QRL<(index: number) => void>;
@@ -135,17 +137,25 @@ export const Viewer = component$<Props>((props) => {
           </button>
         </div>
       )}
+      {file && mode === "edit" && props.cutting && !props.viewing && (
+        <div class="version-banner" role="status">
+          <span>Drag over the area to cut, then drag it where it should go.</span>
+          <button class="button ghost" onClick$={() => props.onCut$()}>
+            Cancel
+          </button>
+        </div>
+      )}
       {file && mode === "original" && (
         <iframe key={file.id} class="pdf" title={file.name} src={props.pdfUrl} />
       )}
       {file && mode === "edit" && (
         <div
-          class={["pages", props.viewing && "readonly"]}
+          class={["pages", props.viewing && "readonly", props.cutting && "cutting"]}
           onMouseUp$={(e) => {
             const [x, y] = [e.clientX, e.clientY];
             // A click edits the line under it. Dragging over text just selects it, to copy.
             setTimeout(() => {
-              if (!props.viewing && window.getSelection()?.isCollapsed !== false) props.onEditRun$(x, y);
+              if (!props.viewing && !props.cutting && window.getSelection()?.isCollapsed !== false) props.onEditRun$(x, y);
             });
           }}
           onClick$={(e, el) => e.target === el && props.onPart$(-1)}
@@ -189,6 +199,15 @@ export const Viewer = component$<Props>((props) => {
                     <span class="muted small">{part.pages === 1 ? "1 page" : `${part.pages} pages`}</span>
                     {active && (
                       <div class="part-actions" stoppropagation:click>
+                        <button
+                          class={["ibtn tip-end", props.cutting && "on"]}
+                          data-tip={props.cutting ? "Stop cutting" : "Cut a piece and move it"}
+                          aria-label={props.cutting ? "Stop cutting" : "Cut a piece and move it"}
+                          aria-pressed={props.cutting}
+                          onClick$={() => props.onCut$()}
+                        >
+                          <Icon name="scissors" />
+                        </button>
                         {part.pages > 1 && (
                           <button
                             class="ibtn tip-end"

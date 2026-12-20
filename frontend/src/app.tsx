@@ -21,6 +21,7 @@ import { flushSaves, queueSave, runSave } from "./autosave";
 import { ConfirmDialog } from "./components/confirm-dialog";
 import { HistoryPanel } from "./components/history";
 import { Icon } from "./components/icons";
+import { beginCut, endCut } from "./cut";
 import { closeEditor, hitField, hitRun, openEditor, openFieldEditor, settled, track, type FieldHit } from "./inline";
 import { Login } from "./components/login";
 import { Sidebar } from "./components/sidebar";
@@ -48,6 +49,7 @@ interface State {
   parts: Part[]; // the PDFs the open document is made of
   viewParts: Part[]; // the same for the old version shown
   activePart: number; // index of the selected part, -1 for none
+  cutting: boolean; // a piece of a page is being cut out to move it
   leftOpen: boolean; // the file list is shown
   rightOpen: boolean; // the side panel is shown
   changes: Change[] | null; // what the viewed version changed, null while loading
@@ -110,6 +112,7 @@ export const App = component$(() => {
     parts: [],
     viewParts: [],
     activePart: -1,
+    cutting: false,
     leftOpen: wasOpen("left"),
     rightOpen: wasOpen("right"),
     changes: null,
@@ -167,6 +170,7 @@ export const App = component$(() => {
   // clicking the open version again closes it.
   const viewVersion = $(async (ver: string) => {
     if (state.viewing === ver) return exitVersion();
+    endCut();
     const id = state.selected;
     Object.assign(state, { viewing: ver, viewPages: [], changes: null, rendering: true });
     const [pages, changes] = await Promise.allSettled([api.versionPages(id, ver), api.changes(id, ver)]);
@@ -181,6 +185,7 @@ export const App = component$(() => {
 
   const select = $(async (id: string) => {
     closeEditor();
+    endCut();
     await flushSaves();
     Object.assign(state, {
       selected: id,
@@ -243,6 +248,24 @@ export const App = component$(() => {
     return created;
   });
 
+  // toggleCut starts or stops cutting: drag over an area of a page, then drag
+  // it where it should go. The piece is moved when it is let go.
+  const toggleCut = $(() => {
+    if (state.cutting) return endCut();
+    closeEditor();
+    state.cutting = true;
+    beginCut({
+      commit: async (piece) => {
+        const id = state.selected;
+        await save(id, () => runSave(() => api.cut(id, piece)));
+        if (state.selected === id) await render(id, false);
+      },
+      end: () => {
+        state.cutting = false;
+      },
+    });
+  });
+
   // fillField fills in a form field where it sits on the page. Checkboxes
   // and radio buttons switch at once; text and lists open an editor over the
   // field, and the value is saved when the editor closes.
@@ -276,7 +299,7 @@ export const App = component$(() => {
   // The editor opens at once; keys typed before the edit exists are kept
   // and saved as soon as it does.
   const editRun = $(async (x: number, y: number) => {
-    if (state.viewing || state.mode !== "edit") return;
+    if (state.viewing || state.mode !== "edit" || state.cutting) return;
     await settled(); // the last editor's changes are saved and the page redrawn
     const field = hitField(x, y);
     if (field) return fillField(field);
@@ -602,6 +625,7 @@ export const App = component$(() => {
         pages={state.viewing ? state.viewPages : state.pages}
         parts={state.viewing ? state.viewParts : state.parts}
         activePart={state.activePart}
+        cutting={state.cutting}
         leftOpen={state.leftOpen}
         rightOpen={state.rightOpen}
         rendering={state.rendering}
@@ -615,6 +639,7 @@ export const App = component$(() => {
         dragName={dragged && dragged.id !== state.selected ? dragged.name : ""}
         onMode$={$((m: ViewMode) => {
           closeEditor();
+          endCut();
           state.mode = m;
         })}
         onExitVersion$={exitVersion}
@@ -626,6 +651,7 @@ export const App = component$(() => {
           state.activePart = index;
         })}
         onEditRun$={editRun}
+        onCut$={toggleCut}
         onMovePart$={movePart}
         onRemovePart$={removePart}
         onSplitPart$={splitPart}

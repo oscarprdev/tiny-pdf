@@ -133,6 +133,7 @@ h1, h2 { text-wrap: balance; }
 .ibtn.secondary { background: var(--secondary); color: var(--foreground); }
 .ibtn.secondary:hover:not(:disabled) { background: var(--accent); }
 .ibtn.danger:hover:not(:disabled) { color: var(--destructive); }
+.ibtn.on, .ibtn.on:hover:not(:disabled) { color: var(--primary-foreground); background: var(--primary); }
 .ibtn:disabled { opacity: 0.35; cursor: default; }
 .side-toggle { margin: 0 -4px; }
 
@@ -270,6 +271,14 @@ h1, h2 { text-wrap: balance; }
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 textarea.field-editor { padding: 2px 3px; line-height: 1.2; }
+/* Cutting a piece out of a page to move it. The pieces live in <body> (cut.ts). */
+.pages.cutting, .pages.cutting .page text { cursor: crosshair; -webkit-user-select: none; user-select: none; }
+.pages.cutting .page rect.ff { pointer-events: none; }
+.cut-box, .cut-hole, .cut-piece { position: fixed; z-index: 24; pointer-events: none; }
+.cut-box { background: color-mix(in oklab, var(--ring) 20%, transparent); box-shadow: 0 0 0 2px color-mix(in oklab, var(--ring) 80%, transparent); }
+.cut-hole { background: var(--paper); }
+.cut-piece { overflow: hidden; background: var(--paper); cursor: grab; pointer-events: auto; box-shadow: 0 0 0 2px var(--ring), 0 8px 24px oklch(0 0 0 / 40%); }
+.cut-piece:active { cursor: grabbing; }
 .page-error { max-width: 520px; color: var(--destructive); text-align: center; line-height: 1.6; }
 
 .version-banner {

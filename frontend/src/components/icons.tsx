@@ -43,6 +43,15 @@ const paths = {
       <rect x="5" y="14" width="14" height="7" rx="1.5" />
     </>
   ),
+  scissors: (
+    <>
+      <circle cx="6" cy="6" r="3" />
+      <circle cx="6" cy="18" r="3" />
+      <path d="M8.1 8.1 12 12" />
+      <path d="M20 4 8.1 15.9" />
+      <path d="M14.8 14.8 20 20" />
+    </>
+  ),
   close: (
     <>
       <path d="M18 6 6 18" />
