@@ -19,7 +19,21 @@ make sample   # optional: writes sample-form.pdf to try it with
 
 `make help` lists the other targets (`test`, `build`, `start`, ...).
 
-## Cloudflare R2
+## Storage
+
+PDFs go to the first storage that is configured: a [my-r2-bucket](https://github.com/oscarprdev/my-r2-bucket) service, Cloudflare R2 directly, or local disk.
+
+### my-r2-bucket service
+
+Set the service URL and one of its API keys. tiny-pdf keeps its files under one folder of the bucket, so the bucket can be shared with other apps.
+
+| Variable | Meaning |
+| --- | --- |
+| `BUCKET_URL` | Service URL, e.g. `https://my-r2-bucket-production.up.railway.app` |
+| `BUCKET_API_KEY` | One of the service's `API_KEYS`, sent as `Authorization: Bearer` |
+| `BUCKET_FOLDER` | Optional folder in the bucket, default `tiny-pdf` |
+
+### Cloudflare R2
 
 Copy `.env.example` to `.env` and fill in an R2 API token (Object Read & Write) and the bucket name. The backend loads `.env` on start and logs which storage it uses. Without it, PDFs are kept on disk.
 

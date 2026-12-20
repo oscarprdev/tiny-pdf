@@ -1,7 +1,9 @@
 // Command tiny-pdf runs the backend API.
 //
-// Storage is Cloudflare R2 when R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY,
-// R2_BUCKET and R2_ACCOUNT_ID (or R2_ENDPOINT) are set, else a local folder.
+// Storage is, in this order: a my-r2-bucket service when BUCKET_URL and
+// BUCKET_API_KEY are set; Cloudflare R2 when R2_ACCESS_KEY_ID,
+// R2_SECRET_ACCESS_KEY, R2_BUCKET and R2_ACCOUNT_ID (or R2_ENDPOINT) are
+// set; else a local folder.
 package main
 
 import (
@@ -29,6 +31,9 @@ func main() {
 
 // newStorage picks the storage strategy from the environment.
 func newStorage() (storage.Storage, error) {
+	if u, key := os.Getenv("BUCKET_URL"), os.Getenv("BUCKET_API_KEY"); u != "" && key != "" {
+		return storage.NewBucket(storage.BucketConfig{URL: u, APIKey: key, Folder: env("BUCKET_FOLDER", "tiny-pdf")}, nil), nil
+	}
 	cfg := storage.R2Config{
 		AccountID:       os.Getenv("R2_ACCOUNT_ID"),
 		AccessKeyID:     os.Getenv("R2_ACCESS_KEY_ID"),

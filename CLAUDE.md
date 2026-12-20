@@ -1,6 +1,6 @@
 # tiny-pdf
 
-Tiny app to upload, list, fill, edit and download PDFs. Go stdlib backend and a Qwik CSR frontend. PDFs are stored in Cloudflare R2, or on local disk when R2 is not configured.
+Tiny app to upload, list, fill, edit and download PDFs. Go stdlib backend and a Qwik CSR frontend. PDFs are stored through a my-r2-bucket service, in Cloudflare R2 directly, or on local disk when neither is configured.
 
 ## Rules
 
@@ -28,11 +28,11 @@ Load these before writing any code:
 
 ```
 Makefile                 run | stop | test | build | start | sample | clean
-.env.example             R2_* vars (empty means local storage in backend/data)
+.env.example             BUCKET_* or R2_* vars (empty means local storage in backend/data)
 backend/                 Go module "tinypdf", go 1.21, stdlib only
   main.go                env loader, storage selection, HTTP server on :8080
   cmd/sample/            generates sample PDFs
-  internal/storage/      Storage interface; R2 (S3 API + hand-written SigV4) and Local
+  internal/storage/      Storage interface; Bucket (my-r2-bucket service), R2 (S3 API + hand-written SigV4) and Local
   internal/pdf/          PDF engine
     object.go parse.go doc.go   objects, parser (xref streams, object streams), document
     form.go                     AcroForm read/fill with appearance streams

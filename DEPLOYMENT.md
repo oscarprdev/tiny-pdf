@@ -22,7 +22,12 @@ Tiny-pdf can be deployed to Railway with both backend and frontend running toget
    **For local storage** (default, ephemeral):
    - No extra vars needed. PDFs will be stored in `/tmp/tiny-pdf-data` (lost on redeploy)
 
-   **For Cloudflare R2** (persistent):
+   **For the my-r2-bucket service** (persistent, recommended):
+   - `BUCKET_URL`: `https://my-r2-bucket-production.up.railway.app`
+   - `BUCKET_API_KEY`: one of the service's `API_KEYS`
+   - `BUCKET_FOLDER` (optional): folder for tiny-pdf's files, default `tiny-pdf`
+
+   **For Cloudflare R2 directly** (persistent):
    - `R2_ACCOUNT_ID`: Your Cloudflare account ID
    - `R2_ACCESS_KEY_ID`: R2 API access key
    - `R2_SECRET_ACCESS_KEY`: R2 API secret
@@ -81,5 +86,5 @@ docker run -d \
 - The frontend is built into the Docker image at `/app/dist`
 - The backend serves both `/api/*` endpoints and static files from `/app/dist`
 - Storage defaults to local disk (`/tmp/tiny-pdf-data`), which is ephemeral on Railway
-- For production, configure R2 or mount a persistent volume
+- For production, configure the my-r2-bucket service, R2, or mount a persistent volume
 - The app listens on port 8080 (configurable via `PORT` env var)
