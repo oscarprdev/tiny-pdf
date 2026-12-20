@@ -27,6 +27,7 @@ COPY --from=frontend-build /app/dist /app/dist
 # PDFs stored on disk at runtime (in Railway's ephemeral filesystem)
 # or configure R2 via env vars
 ENV DATA_DIR=/tmp/tiny-pdf-data
+ENV STATIC_DIR=/app/dist
 RUN mkdir -p $DATA_DIR
 
 EXPOSE 8080
