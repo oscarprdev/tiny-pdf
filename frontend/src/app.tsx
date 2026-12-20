@@ -16,7 +16,7 @@ import {
   type TextEdit,
   type TextSelection,
 } from "./api";
-import { currentUser, signOut as endSession, type AuthConfig } from "./auth";
+import { currentUser, signOut as endSession, token, type AuthConfig } from "./auth";
 import { flushSaves, queueSave, runSave } from "./autosave";
 import { ConfirmDialog } from "./components/confirm-dialog";
 import { FieldForm } from "./components/field-form";
@@ -446,8 +446,10 @@ export const App = component$(() => {
   const enter = $(async () => {
     state.error = "";
     if (state.auth) {
+      const had = !!token(); // a saved session, which may have ended
       try {
         state.user = (await currentUser(state.auth))?.email ?? "";
+        if (had && !state.user) state.error = "Your session ended. Sign in again.";
       } catch (e) {
         state.error = errorText(e);
       }
@@ -475,6 +477,14 @@ export const App = component$(() => {
 
   useTask$(async () => {
     window.addEventListener(SIGNED_OUT, () => leave("Your session ended. Sign in again."));
+    // Errors nothing else catches (a script that failed to load, a bug)
+    // would only reach the console; show them instead.
+    window.addEventListener("unhandledrejection", (e) => {
+      state.error = `Something went wrong: ${errorText(e.reason)}`;
+    });
+    window.addEventListener("error", (e) => {
+      state.error = `Something went wrong: ${e.message}`;
+    });
     try {
       const health = await api.health();
       state.auth = health.auth;
@@ -506,6 +516,15 @@ export const App = component$(() => {
               <Icon name="alert" />
             </span>
             <span class="toast-text">{state.error}</span>
+            <button
+              class="ibtn"
+              aria-label="Dismiss"
+              onClick$={() => {
+                state.error = "";
+              }}
+            >
+              <Icon name="close" />
+            </button>
           </div>
         )}
       </>

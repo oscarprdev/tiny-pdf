@@ -40,8 +40,16 @@ async function call(cfg: AuthConfig, method: string, path: string, body?: unknow
   const headers: Record<string, string> = { "x-app-id": cfg.appId, "Content-Type": "application/json" };
   if (bearer) headers.Authorization = `Bearer ${bearer}`;
   try {
-    return await fetch(`${cfg.url}/api/auth${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined });
-  } catch {
+    return await fetch(`${cfg.url}/api/auth${path}`, {
+      method,
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "TimeoutError") {
+      throw new Error("Auth Manager took too long to answer. Try again.");
+    }
     throw new Error("Can't reach Auth Manager. Check your connection and try again.");
   }
 }
@@ -69,12 +77,29 @@ export async function currentUser(cfg: AuthConfig): Promise<User | null> {
   return { email: body.user.email, name: body.user.name };
 }
 
+// confirm checks that Auth Manager accepts the token it just handed out, so
+// a sign-in that cannot be used fails on the form, with a reason, instead of
+// quietly landing back on it.
+async function confirm(cfg: AuthConfig, t: string): Promise<void> {
+  const res = await call(cfg, "GET", "/get-session", undefined, t);
+  const body = res.ok ? await res.json().catch(() => null) : null;
+  if (body?.user) {
+    keep(t);
+    return;
+  }
+  throw new Error(
+    res.ok
+      ? "Your email and password are right, but Auth Manager didn't recognise the session it created. Try again."
+      : `Your email and password are right, but Auth Manager turned the session down (${res.status}). Try again.`,
+  );
+}
+
 export async function signIn(cfg: AuthConfig, email: string, password: string): Promise<void> {
   const res = await call(cfg, "POST", "/sign-in/email", { email, password });
   if (!res.ok) throw await failure(res);
   const t = res.headers.get("set-auth-token");
   if (!t) throw new Error("Auth Manager didn't send a session. Try again.");
-  keep(t);
+  await confirm(cfg, t);
 }
 
 /** Creates the account. Returns true when the user is signed in already, false when they must verify their email first. */
@@ -88,7 +113,7 @@ export async function signUp(cfg: AuthConfig, name: string, email: string, passw
   if (!res.ok) throw await failure(res);
   const t = res.headers.get("set-auth-token");
   if (!t) return false;
-  keep(t);
+  await confirm(cfg, t);
   return true;
 }
 
