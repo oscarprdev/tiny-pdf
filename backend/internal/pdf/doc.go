@@ -35,6 +35,7 @@ type Doc struct {
 	xrefIsStream bool
 	cache        map[int]Object
 	stms         map[int]*objStm
+	widgetIdx    map[Ref]*field // widget annotation to its field, built on first use
 }
 
 // Open parses a PDF. Broken cross-reference tables are rebuilt by scanning.

@@ -131,7 +131,11 @@ func (d *Doc) renderOps(pg page, index int, imageURL func(int) string, ops []op)
 	}
 	r.exec(ops, pg.resources, fresh(), true)
 	for _, o := range d.array(pg.dict["Annots"]) {
-		r.annotation(d.dict(o), fresh())
+		a := d.dict(o)
+		r.annotation(a, fresh())
+		if ref, ok := o.(Ref); ok {
+			r.hotspot(ref, a)
+		}
 	}
 	for _, m := range r.markers {
 		for _, rn := range r.runs {

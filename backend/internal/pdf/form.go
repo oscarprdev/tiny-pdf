@@ -2,6 +2,8 @@ package pdf
 
 import (
 	"bytes"
+	"encoding/json"
+	"encoding/xml"
 	"fmt"
 	"sort"
 	"strconv"
@@ -222,6 +224,86 @@ func contains(list []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// widgetFields maps every widget annotation to the field it belongs to.
+func (d *Doc) widgetFields() map[Ref]*field {
+	if d.widgetIdx == nil {
+		d.widgetIdx = map[Ref]*field{}
+		for _, f := range d.fields() {
+			for _, w := range f.widgets {
+				if w.ok {
+					d.widgetIdx[w.ref] = f
+				}
+			}
+		}
+	}
+	return d.widgetIdx
+}
+
+// hotspot draws an invisible rectangle over a fillable widget. It carries
+// what the page needs to let the user fill the field right there: the
+// field's name, type and value, and for buttons the state this widget turns
+// on. Read-only and hidden widgets get none.
+func (r *renderer) hotspot(ref Ref, a Dict) {
+	d := r.d
+	f := d.widgetFields()[ref]
+	if f == nil || f.ReadOnly {
+		return
+	}
+	if flags, _ := d.int(a["F"]); flags&(2|32) != 0 { // hidden, or not for the screen
+		return
+	}
+	rect := nums(d.array(a["Rect"]))
+	if len(rect) != 4 {
+		return
+	}
+	w, h := abs64(rect[2]-rect[0]), abs64(rect[3]-rect[1])
+	if w <= 0 || h <= 0 {
+		return
+	}
+	da := f.da
+	if s, ok := d.Resolve(a["DA"]).(String); ok {
+		da = string(s)
+	}
+	_, size, _ := parseDA(da)
+
+	b := &r.out
+	attr := func(name, value string) {
+		fmt.Fprintf(b, ` %s="`, name)
+		xml.EscapeText(b, []byte(value))
+		b.WriteByte('"')
+	}
+	fmt.Fprintf(b, `<rect class="ff" x="%s" y="%s" width="%s" height="%s"`, fnum(min(rect[0], rect[2])), fnum(min(rect[1], rect[3])), fnum(w), fnum(h))
+	attr("data-f", f.Name)
+	attr("data-t", f.Type)
+	attr("data-v", f.Value)
+	switch f.Type {
+	case "checkbox", "radio":
+		if on := d.states(a); len(on) > 0 {
+			attr("data-s", on[0])
+		}
+	case "choice":
+		if opts, err := json.Marshal(f.Options); err == nil {
+			attr("data-o", string(opts))
+		}
+	}
+	if f.Multiline {
+		attr("data-ml", "1")
+	}
+	if f.flags&flagPassword != 0 {
+		attr("data-pw", "1")
+	}
+	if f.MaxLen > 0 {
+		attr("data-max", strconv.Itoa(f.MaxLen))
+	}
+	if size > 0 {
+		attr("data-fs", fnum(size))
+	}
+	if f.quadding > 0 {
+		attr("data-q", strconv.Itoa(f.quadding))
+	}
+	b.WriteString("/>")
 }
 
 // Fill sets field values and returns the PDF with an incremental update

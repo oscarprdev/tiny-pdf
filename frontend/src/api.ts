@@ -82,7 +82,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 const json = { "Content-Type": "application/json" };
 
 /** API version this UI needs; must match Version in backend/internal/api. */
-export const BACKEND_VERSION = 8;
+export const BACKEND_VERSION = 10;
 
 /** Adds the session token to a URL the browser loads itself (PDF, download, image), where no header can be set. */
 export function withToken(url: string): string {
