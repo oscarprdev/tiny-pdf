@@ -1,17 +1,21 @@
 import { component$, useSignal, type QRL } from "@builder.io/qwik";
-import { forgotPasswordUrl, MIN_PASSWORD_LENGTH, signIn, signUp, type AuthConfig } from "../auth";
+import { demoSignIn, forgotPasswordUrl, MIN_PASSWORD_LENGTH, signIn, signUp, type AuthConfig } from "../auth";
 import { errorText } from "../api";
 
 interface Props {
   config: AuthConfig;
+  demo: boolean; // the backend offers a shared demo account
   onDone$: QRL<() => void>; // the user is signed in
 }
 
-export const Login = component$<Props>(({ config, onDone$ }) => {
+export const Login = component$<Props>(({ config, demo, onDone$ }) => {
   const creating = useSignal(false);
   const busy = useSignal(false);
   const error = useSignal("");
   const sent = useSignal(false); // the account exists, the user must verify their email
+  const demoOpen = useSignal(true); // the demo toast is showing
+  const demoBusy = useSignal(false);
+  const demoError = useSignal("");
 
   return (
     <main class="login">
@@ -114,6 +118,38 @@ export const Login = component$<Props>(({ config, onDone$ }) => {
           </>
         )}
       </form>
+      {demo && demoOpen.value && (
+        <div class="demo-toast" role="status">
+          <div class="demo-head">
+            <div>
+              <p class="demo-title">A demo account is ready</p>
+              <p class="muted">Try the app without creating an account.</p>
+            </div>
+            <button class="ibtn" aria-label="Dismiss" onClick$={() => (demoOpen.value = false)}>
+              ×
+            </button>
+          </div>
+          {demoError.value && <p class="login-error">{demoError.value}</p>}
+          <button
+            class="button primary"
+            disabled={demoBusy.value}
+            onClick$={async () => {
+              demoBusy.value = true;
+              demoError.value = "";
+              try {
+                await demoSignIn();
+                await onDone$();
+              } catch (e) {
+                demoError.value = errorText(e);
+              } finally {
+                demoBusy.value = false;
+              }
+            }}
+          >
+            {demoBusy.value ? "Please wait…" : "Try demo"}
+          </button>
+        </div>
+      )}
     </main>
   );
 });

@@ -117,6 +117,19 @@ export async function signUp(cfg: AuthConfig, name: string, email: string, passw
   return true;
 }
 
+/** Signs in as the shared demo user. The backend holds its password and hands back a token. */
+export async function demoSignIn(): Promise<void> {
+  let res: Response;
+  try {
+    res = await fetch("/api/demo-login", { method: "POST" });
+  } catch {
+    throw new Error("Can't reach the server. Check your connection and try again.");
+  }
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || !body.token) throw new Error(body.error ?? "Couldn't open the demo. Try again in a moment.");
+  keep(body.token);
+}
+
 export async function signOut(cfg: AuthConfig): Promise<void> {
   const t = token();
   forget();

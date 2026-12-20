@@ -57,6 +57,7 @@ interface State {
   changes: Change[] | null; // what the viewed version changed, null while loading
   dialog: Ask | null; // the confirmation shown, if any
   auth: AuthConfig | null; // where to sign in, null when the backend needs no sign-in
+  demo: boolean; // the backend offers a shared demo account
   user: string; // email of the signed-in user
   checking: boolean; // still finding out whether sign-in is needed and whether the user has a session
 }
@@ -122,6 +123,7 @@ export const App = component$(() => {
     changes: null,
     dialog: null,
     auth: null,
+    demo: false,
     user: "",
     checking: true,
   });
@@ -488,6 +490,7 @@ export const App = component$(() => {
     try {
       const health = await api.health();
       state.auth = health.auth;
+      state.demo = health.demo;
       if (health.version < BACKEND_VERSION) {
         state.error = OUTDATED;
         state.outdated = true;
@@ -509,7 +512,7 @@ export const App = component$(() => {
   if (state.auth && !state.user) {
     return (
       <>
-        <Login config={state.auth} onDone$={enter} />
+        <Login config={state.auth} demo={state.demo} onDone$={enter} />
         {state.error && (
           <div class="toast" role="alert">
             <span class="toast-icon">

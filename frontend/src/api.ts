@@ -93,7 +93,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 const json = { "Content-Type": "application/json" };
 
 /** API version this UI needs; must match Version in backend/internal/api. */
-export const BACKEND_VERSION = 7;
+export const BACKEND_VERSION = 8;
 
 /** Adds the session token to a URL the browser loads itself (PDF, download, image), where no header can be set. */
 export function withToken(url: string): string {
@@ -116,7 +116,7 @@ export const api = {
     const res = await fetch("/api/health");
     const body = res.ok ? await res.json() : {};
     // auth is null when the backend needs no sign-in.
-    return { version: Number(body.version) || 1, auth: (body.auth ?? null) as AuthConfig | null };
+    return { version: Number(body.version) || 1, auth: (body.auth ?? null) as AuthConfig | null, demo: body.demo === true };
   },
   list: () => request<PdfFile[]>("/pdfs"),
   upload: (file: File) =>
