@@ -90,3 +90,47 @@ func TestAPIOpenWithoutAuthManager(t *testing.T) {
 		t.Fatalf("open API without a token: %v %v", res.StatusCode, err)
 	}
 }
+
+func TestDemoLogin(t *testing.T) {
+	store, err := storage.NewLocal(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("set-auth-token", "demo-token")
+	}))
+	defer manager.Close()
+	m := auth.NewManager(manager.URL, "tiny-pdf", manager.Client())
+
+	with := httptest.NewServer(New(store, "", m).WithDemo(auth.NewDemoAccount(m, "demo@example.com", "pw")))
+	defer with.Close()
+	res, err := http.Post(with.URL+"/api/demo-login", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	body, _ := io.ReadAll(res.Body)
+	if res.StatusCode != http.StatusOK || !strings.Contains(string(body), `"token":"demo-token"`) {
+		t.Fatalf("demo login = %d %s", res.StatusCode, body)
+	}
+	health, err := http.Get(with.URL + "/api/health")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer health.Body.Close()
+	hb, _ := io.ReadAll(health.Body)
+	if !strings.Contains(string(hb), `"demo":true`) {
+		t.Fatalf("health = %s, want demo true", hb)
+	}
+
+	without := httptest.NewServer(New(store, "", m))
+	defer without.Close()
+	res2, err := http.Post(without.URL+"/api/demo-login", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res2.Body.Close()
+	if res2.StatusCode != http.StatusNotFound {
+		t.Fatalf("no demo configured: %d, want 404", res2.StatusCode)
+	}
+}

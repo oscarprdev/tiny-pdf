@@ -28,7 +28,7 @@ const maxUpload = 25 << 20 // 25 MB
 
 // Version is bumped whenever the frontend needs new endpoints, so the UI
 // can tell when it is talking to an older backend that is still running.
-const Version = 7
+const Version = 8
 
 var (
 	validID = regexp.MustCompile(`^[0-9]+-[A-Za-z0-9._-]+\.pdf$`)
@@ -48,6 +48,7 @@ type Server struct {
 	store     storage.Storage
 	staticDir string
 	auth      auth.Verifier // who may call /api/pdfs
+	demo      auth.Demo     // the shared demo account, if any
 	mu        sync.Mutex    // serializes read-modify-write of PDFs
 
 	upMu   sync.Mutex // serializes uploads
@@ -69,7 +70,7 @@ func New(store storage.Storage, staticDir string, verifier auth.Verifier) *Serve
 	if verifier == nil {
 		verifier = auth.Open{}
 	}
-	return &Server{store: store, staticDir: staticDir, auth: verifier, recent: map[string]recentUpload{}}
+	return &Server{store: store, staticDir: staticDir, auth: verifier, demo: auth.NoDemo{}, recent: map[string]recentUpload{}}
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -89,7 +90,11 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/api/health" {
 		// auth is null when no sign-in is needed; otherwise where the UI signs in.
-		reply(w, http.StatusOK, map[string]any{"version": Version, "storage": s.store.Name(), "auth": s.auth.Config()})
+		reply(w, http.StatusOK, map[string]any{"version": Version, "storage": s.store.Name(), "auth": s.auth.Config(), "demo": s.demo.Available()})
+		return
+	}
+	if r.URL.Path == "/api/demo-login" {
+		s.demoLogin(w, r)
 		return
 	}
 	if !strings.HasPrefix(r.URL.Path, "/api/pdfs") {
@@ -544,4 +549,29 @@ type statusRecorder struct {
 func (r *statusRecorder) WriteHeader(code int) {
 	r.status = code
 	r.ResponseWriter.WriteHeader(code)
+}
+
+// WithDemo offers a shared demo account: POST /api/demo-login signs in with it.
+func (s *Server) WithDemo(d auth.Demo) *Server {
+	s.demo = d
+	return s
+}
+
+// demoLogin hands the page a token for the demo user, so its password stays here.
+func (s *Server) demoLogin(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		fail(w, http.StatusMethodNotAllowed, "use POST")
+		return
+	}
+	if !s.demo.Available() {
+		fail(w, http.StatusNotFound, "no demo account")
+		return
+	}
+	token, err := s.demo.SignIn(r.Context(), r.Header.Get("Origin"))
+	if err != nil {
+		log.Printf("demo sign-in: %v", err)
+		fail(w, http.StatusBadGateway, "could not open the demo, try again in a moment")
+		return
+	}
+	reply(w, http.StatusOK, map[string]string{"token": token})
 }

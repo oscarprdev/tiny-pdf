@@ -7,7 +7,8 @@
 //
 // Sign-in goes through Auth Manager when AUTH_URL is set (AUTH_APP_ID is
 // this app's slug there, tiny-pdf by default); without it anyone can use
-// the API, which is fine on a laptop.
+// the API, which is fine on a laptop. DEMO_EMAIL and DEMO_PASSWORD add a
+// shared demo account the sign-in page offers in a toast.
 package main
 
 import (
@@ -32,7 +33,19 @@ func main() {
 	verifier := newAuth()
 	addr := ":" + env("PORT", "8080")
 	log.Printf("tiny-pdf backend listening on %s (storage %s)", addr, store.Name())
-	log.Fatal(http.ListenAndServe(addr, api.New(store, os.Getenv("STATIC_DIR"), verifier)))
+	log.Fatal(http.ListenAndServe(addr, api.New(store, os.Getenv("STATIC_DIR"), verifier).WithDemo(newDemo(verifier))))
+}
+
+// newDemo enables the shared demo account when DEMO_EMAIL and DEMO_PASSWORD
+// are set and sign-in goes through Auth Manager.
+func newDemo(v auth.Verifier) auth.Demo {
+	manager, ok := v.(*auth.Manager)
+	email, password := os.Getenv("DEMO_EMAIL"), os.Getenv("DEMO_PASSWORD")
+	if !ok || email == "" || password == "" {
+		return auth.NoDemo{}
+	}
+	log.Printf("demo account enabled (%s)", email)
+	return auth.NewDemoAccount(manager, email, password)
 }
 
 // newAuth picks the sign-in strategy: Auth Manager when AUTH_URL is set, else open.
