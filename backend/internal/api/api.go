@@ -519,6 +519,9 @@ func reply(w http.ResponseWriter, status int, v any) {
 }
 
 func fail(w http.ResponseWriter, status int, msg string) {
+	if status >= 500 {
+		log.Printf("error %d: %s", status, msg) // the cause shows in the server logs too
+	}
 	reply(w, status, map[string]string{"error": msg})
 }
 
