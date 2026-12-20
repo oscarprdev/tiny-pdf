@@ -34,6 +34,7 @@ interface Props {
   onExitVersion$: QRL<() => void>;
   onAdd$: QRL<(id: string) => void>;
   onAddFile$: QRL<(file: File) => void>;
+  onUpload$: QRL<(files: File[]) => void>; // PDFs chosen from the empty state
   onDrop$: QRL<() => void>; // the dragged PDF was dropped on the viewer
 }
 
@@ -43,7 +44,7 @@ interface Tip {
   sel: TextSelection;
 }
 
-const statusText: Record<string, string> = { saving: "Saving…", saved: "Saved", error: "Error" };
+const statusText: Record<string, string> = { saving: "Saving", saved: "Saved", error: "Couldn't save" };
 
 // readSelection maps the browser selection onto the PDF: which text runs
 // (data-r) it starts and ends in, and the UTF-16 offsets inside them.
@@ -145,22 +146,47 @@ export const Viewer = component$<Props>((props) => {
         </div>
       )}
 
-      {!file && (
-        <div class="empty muted">
-          {props.listing ? (
-            <span aria-busy="true">
-              <span class="spinner" aria-hidden="true" /> Loading…
-            </span>
-          ) : (
-            "Upload a PDF to start editing."
+      {!file && props.listing && (
+        <div class="empty muted" aria-busy="true">
+          <span>
+            <span class="spinner" aria-hidden="true" /> Loading files
+          </span>
+        </div>
+      )}
+      {!file && !props.listing && (
+        <div class="empty">
+          <span class="empty-icon">
+            <Icon name="file" size={20} stroke={1.5} />
+          </span>
+          <div>
+            <h2>{props.others.length ? "Choose a PDF" : "No PDFs yet"}</h2>
+            <p>
+              {props.others.length
+                ? "Pick one from the list to open it."
+                : "Drop a PDF anywhere on this page, or choose one from your computer."}
+            </p>
+          </div>
+          {!props.others.length && (
+            <label class="button">
+              Choose a PDF
+              <input
+                type="file"
+                accept="application/pdf,.pdf"
+                multiple
+                hidden
+                onChange$={(_, el) => {
+                  const picked = Array.from(el.files ?? []);
+                  el.value = "";
+                  if (picked.length) props.onUpload$(picked);
+                }}
+              />
+            </label>
           )}
         </div>
       )}
       {file && props.viewing && (
         <div class="version-banner">
-          <span>
-            Viewing <strong>{props.viewing}</strong>, read only
-          </span>
+          <span>Viewing the {props.viewing}. Read only.</span>
           <button class="button" onClick$={() => props.onExitVersion$()}>
             Back to current
           </button>
@@ -191,15 +217,12 @@ export const Viewer = component$<Props>((props) => {
           onKeyDown$={(e) => e.key === "Escape" && (tip.value = null)}
           onClick$={(e, el) => e.target === el && props.onPart$(-1)}
         >
-          {pages.length === 0 && (
-            <p class={["pad", props.error && !props.rendering ? "page-error" : "muted"]}>
-              {props.rendering ? (
-                <>
-                  <span class="spinner" aria-hidden="true" /> Rendering…
-                </>
-              ) : (
-                props.error || "No pages."
-              )}
+          {pages.length === 0 && props.rendering && (
+            <div class="skeleton" aria-busy="true" aria-label="Loading pages" />
+          )}
+          {pages.length === 0 && !props.rendering && (
+            <p class={["pad", props.error ? "page-error" : "muted"]} role={props.error ? "alert" : undefined}>
+              {props.error || "This PDF has no pages."}
             </p>
           )}
           {!grouped &&
@@ -303,9 +326,7 @@ export const Viewer = component$<Props>((props) => {
           }}
         >
           <p>
-            Drop to add <strong>{props.dragName}</strong>
-            <br />
-            to the end of {file.name}
+            Drop to add “{props.dragName}” to the end of “{file.name}”
           </p>
         </div>
       )}

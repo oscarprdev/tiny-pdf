@@ -4,6 +4,7 @@ import {
   BACKEND_VERSION,
   editKey,
   errorText,
+  formatDateTime,
   kindLabel,
   OUTDATED,
   SIGNED_OUT,
@@ -89,7 +90,7 @@ function centerPart(index: number) {
 }
 
 const viewingLabel = (v?: HistoryVersion) =>
-  v ? `${kindLabel[v.kind].toLowerCase()} version from ${new Date(v.time).toLocaleString()}` : "";
+  v ? `${kindLabel[v.kind].toLowerCase()} version from ${formatDateTime(v.time)}` : "";
 
 export const App = component$(() => {
   const state = useStore<State>({
@@ -347,7 +348,7 @@ export const App = component$(() => {
   // askRestore puts the question before restore runs.
   const askRestore = $((ver: string) => {
     const v = state.versions.find((x) => x.id === ver);
-    const when = v ? new Date(v.time).toLocaleString() : "this version";
+    const when = v ? formatDateTime(v.time) : "this version";
     state.dialog = {
       kind: "restore",
       arg: ver,
@@ -461,8 +462,8 @@ export const App = component$(() => {
     state.dialog = {
       kind: "delete",
       arg: id,
-      title: "Delete this PDF?",
-      message: `${file?.name ?? "This PDF"} and its history will be deleted. This cannot be undone.`,
+      title: `Delete “${file?.name ?? "this PDF"}”?`,
+      message: "The PDF and its history will be permanently deleted.",
       confirm: "Delete",
     };
   });
@@ -637,6 +638,7 @@ export const App = component$(() => {
         onExitVersion$={exitVersion}
         onAdd$={$((source: string) => add(state.selected, source))}
         onAddFile$={$((file: File) => add(state.selected, file))}
+        onUpload$={upload}
         onDrop$={$(() => dropOn(state.selected))}
         onPart$={$((index: number) => {
           state.activePart = index;
@@ -650,12 +652,14 @@ export const App = component$(() => {
       />
       <aside class="form">
         <div class="inner">
-        <header class="panel-head tabs">
-          {(["edit", "history"] as const).map((p) => (
-            <button key={p} class={{ on: state.panel === p }} disabled={!state.selected} onClick$={() => showPanel(p)}>
-              {p === "edit" ? "Content" : "History"}
-            </button>
-          ))}
+        <header class="panel-head">
+          <div class="toggle">
+            {(["edit", "history"] as const).map((p) => (
+              <button key={p} class={{ on: state.panel === p }} disabled={!state.selected} onClick$={() => showPanel(p)}>
+                {p === "edit" ? "Content" : "History"}
+              </button>
+            ))}
+          </div>
         </header>
         {state.panel === "edit" ? (
           <FieldForm

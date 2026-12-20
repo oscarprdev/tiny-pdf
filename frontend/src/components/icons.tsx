@@ -25,6 +25,18 @@ const paths = {
       <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
     </>
   ),
+  plus: (
+    <>
+      <path d="M12 5v14" />
+      <path d="M5 12h14" />
+    </>
+  ),
+  file: (
+    <>
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" />
+      <path d="M14 3v5h5" />
+    </>
+  ),
   split: (
     <>
       <rect x="5" y="3" width="14" height="7" rx="1.5" />
@@ -60,15 +72,15 @@ const paths = {
 
 export type IconName = keyof typeof paths;
 
-/** A 16px line icon that takes the color of the text around it. */
-export const Icon = ({ name }: { name: IconName }) => (
+/** A line icon that takes the color of the text around it: 16px with a 2px stroke, or a large 1.5px one for empty states. */
+export const Icon = ({ name, size = 16, stroke = 2 }: { name: IconName; size?: number; stroke?: number }) => (
   <svg
     viewBox="0 0 24 24"
-    width="16"
-    height="16"
+    width={size}
+    height={size}
     fill="none"
     stroke="currentColor"
-    stroke-width="2"
+    stroke-width={stroke}
     stroke-linecap="round"
     stroke-linejoin="round"
     aria-hidden="true"

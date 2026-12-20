@@ -183,13 +183,21 @@ export const kindLabel: Record<HistoryVersion["kind"], string> = {
   split: "Split",
 };
 
+/** 19 Dec 2026 */
+export const formatDate = (iso: string) =>
+  new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+
+/** 19 Dec 2026, 12:20 */
+export const formatDateTime = (iso: string) =>
+  `${formatDate(iso)}, ${new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
+
 /** "just now", "5 min ago", "3 h ago", then the date and time. */
 export function timeAgo(iso: string): string {
   const s = (Date.now() - new Date(iso).getTime()) / 1000;
   if (s < 45) return "just now";
   if (s < 3600) return `${Math.round(s / 60)} min ago`;
   if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-  return new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  return formatDateTime(iso);
 }
 
 export const formatSize = (n: number) =>

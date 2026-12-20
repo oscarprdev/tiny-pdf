@@ -1,5 +1,5 @@
 import { component$, type QRL } from "@builder.io/qwik";
-import { api, formatSize, kindLabel, timeAgo, type Change, type HistoryVersion } from "../api";
+import { api, formatDateTime, formatSize, kindLabel, timeAgo, type Change, type HistoryVersion } from "../api";
 
 interface Props {
   fileId: string;
@@ -13,7 +13,7 @@ interface Props {
 
 export const HistoryPanel = component$<Props>(({ fileId, versions, loading, viewing, changes, onView$, onRestore$ }) => (
   <div class="form-body">
-    {loading && versions.length === 0 && <p class="muted hint">Loading history…</p>}
+    {loading && versions.length === 0 && <p class="muted hint">Loading history</p>}
     {!loading && versions.length === 0 && (
       <p class="muted hint">No changes yet. Every change you save is kept here.</p>
     )}
@@ -23,13 +23,13 @@ export const HistoryPanel = component$<Props>(({ fileId, versions, loading, view
           <button class="version-row" onClick$={() => onView$(v.id)}>
             <span class="version-kind">{kindLabel[v.kind]}</span>
             {v.current && <span class="badge">Current</span>}
-            <span class="muted small" title={new Date(v.time).toLocaleString()}>
+            <span class="muted small" title={formatDateTime(v.time)}>
               {timeAgo(v.time)}
             </span>
           </button>
           {viewing === v.id && (
             <div class="version-body">
-              {changes === null && <p class="muted hint">Loading changes…</p>}
+              {changes === null && <p class="muted hint">Loading changes</p>}
               {changes?.length === 0 && (
                 <p class="muted hint">{v.kind === "upload" ? "The file as it was uploaded." : "No visible changes."}</p>
               )}
@@ -49,11 +49,11 @@ export const HistoryPanel = component$<Props>(({ fileId, versions, loading, view
               )}
               <div class="version-actions">
                 {!v.current && (
-                  <button class="button primary" onClick$={() => onRestore$(v.id)}>
-                    Restore this version
+                  <button class="button" onClick$={() => onRestore$(v.id)}>
+                    Restore
                   </button>
                 )}
-                <a class="button" href={api.versionUrl(fileId, v.id, true)}>
+                <a class="button ghost" href={api.versionUrl(fileId, v.id, true)}>
                   Download
                 </a>
                 <span class="muted small">{formatSize(v.size)}</span>

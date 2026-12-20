@@ -1,4 +1,5 @@
 import { component$, useSignal, type QRL } from "@builder.io/qwik";
+import { Icon } from "./icons";
 import { demoSignIn, forgotPasswordUrl, MIN_PASSWORD_LENGTH, signIn, signUp, type AuthConfig } from "../auth";
 import { errorText } from "../api";
 
@@ -59,7 +60,7 @@ export const Login = component$<Props>(({ config, demo, onDone$ }) => {
             <p class="muted">We sent you a link to verify your address. Open it, then sign in.</p>
             <button
               type="button"
-              class="button"
+              class="button block"
               onClick$={() => {
                 sent.value = false;
                 creating.value = false;
@@ -71,6 +72,9 @@ export const Login = component$<Props>(({ config, demo, onDone$ }) => {
         ) : (
           <>
             <h2>{creating.value ? "Create an account" : "Sign in"}</h2>
+            <p class="muted login-intro">
+              {creating.value ? "Create an account to start editing PDFs." : "Sign in to open your PDFs."}
+            </p>
             {creating.value && (
               <label class="field">
                 <span class="label">Name</span>
@@ -95,10 +99,11 @@ export const Login = component$<Props>(({ config, demo, onDone$ }) => {
                 {error.value}
               </p>
             )}
-            <button class="button primary" type="submit" disabled={busy.value}>
-              {busy.value ? "Please wait…" : creating.value ? "Create account" : "Sign in"}
+            <button class="button primary block" type="submit" disabled={busy.value}>
+              {busy.value && <span class="spinner" aria-hidden="true" />}
+              {creating.value ? "Create account" : "Sign in"}
             </button>
-            <p class="small muted login-links">
+            <p class="login-links">
               {!creating.value && (
                 <a href={forgotPasswordUrl(config)} target="_blank" rel="noreferrer">
                   Forgot password?
@@ -106,13 +111,13 @@ export const Login = component$<Props>(({ config, demo, onDone$ }) => {
               )}
               <button
                 type="button"
-                class="link"
+                class="button ghost sm muted"
                 onClick$={() => {
                   creating.value = !creating.value;
                   error.value = "";
                 }}
               >
-                {creating.value ? "I already have an account" : "Create an account"}
+                {creating.value ? "I have an account" : "Create account"}
               </button>
             </p>
           </>
@@ -126,7 +131,7 @@ export const Login = component$<Props>(({ config, demo, onDone$ }) => {
               <p class="muted">Try the app without creating an account.</p>
             </div>
             <button class="ibtn" aria-label="Dismiss" onClick$={() => (demoOpen.value = false)}>
-              ×
+              <Icon name="close" />
             </button>
           </div>
           {demoError.value && <p class="login-error">{demoError.value}</p>}
@@ -146,7 +151,8 @@ export const Login = component$<Props>(({ config, demo, onDone$ }) => {
               }
             }}
           >
-            {demoBusy.value ? "Please wait…" : "Try demo"}
+            {demoBusy.value && <span class="spinner" aria-hidden="true" />}
+            Try demo
           </button>
         </div>
       )}

@@ -17,7 +17,7 @@ export const FieldForm = component$<Props>(({ fields, edits, loading, onChange$,
   return (
     <div class="form-body">
       <h3 class="section">Text</h3>
-      {edits.length === 0 && <p class="muted hint">Select text on a page and click Update to change it here.</p>}
+      {edits.length === 0 && <p class="muted hint">Click any text on a page to change it. Your edits show up here too.</p>}
       {edits.map((e) => (
         <div key={editKey(e)} class="field">
           <span class="label" title={e.original}>
@@ -33,9 +33,9 @@ export const FieldForm = component$<Props>(({ fields, edits, loading, onChange$,
       ))}
 
       <h3 class="section">Form fields</h3>
-      {loading && <p class="muted hint">Reading form…</p>}
+      {loading && <p class="muted hint">Reading form</p>}
       {!loading && fields.length === 0 && <p class="muted hint">This PDF has no form fields.</p>}
-      {fields.length > 8 && <input class="search" placeholder="Filter fields…" bind:value={filter} />}
+      {fields.length > 8 && <input class="search" placeholder="Search fields" bind:value={filter} />}
       {shown.map((f) => (
         <div key={f.name} class="field" title={f.name}>
           {f.type === "checkbox" ? (
@@ -71,7 +71,7 @@ export const FieldForm = component$<Props>(({ fields, edits, loading, onChange$,
                 <select disabled={f.readOnly} onChange$={(_, el) => onChange$(f.name, el.value)}>
                   {[...new Set(["", ...(f.options ?? []), f.value])].map((o) => (
                     <option key={o} value={o} selected={o === f.value}>
-                      {o || "—"}
+                      {o || "None"}
                     </option>
                   ))}
                 </select>

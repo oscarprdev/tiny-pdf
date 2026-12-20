@@ -41,7 +41,7 @@ export const ConfirmDialog = component$<Props>((props) => {
         <p id="dialog-message">{props.message}</p>
       </div>
       <div class="dialog-actions">
-        <button class="button" onClick$={() => props.onCancel$()}>
+        <button class="button ghost" onClick$={() => props.onCancel$()}>
           Cancel
         </button>
         <button class={["button", props.danger ? "danger" : "primary"]} onClick$={() => props.onConfirm$()}>

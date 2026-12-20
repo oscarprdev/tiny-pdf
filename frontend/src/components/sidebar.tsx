@@ -1,5 +1,6 @@
 import { $, component$, sync$, useSignal, type QRL } from "@builder.io/qwik";
-import { formatSize, type PdfFile } from "../api";
+import { formatDate, formatSize, type PdfFile } from "../api";
+import { Icon } from "./icons";
 
 interface Props {
   files: PdfFile[];
@@ -46,7 +47,7 @@ export const Sidebar = component$<Props>(
       <aside class="sidebar">
         <div class="inner">
         <header class="brand">tiny-pdf</header>
-        <label class={["upload", uploading && "busy"]}>
+        <label class={["button upload", uploading && "busy"]}>
           <input
             type="file"
             accept="application/pdf,.pdf"
@@ -60,21 +61,25 @@ export const Sidebar = component$<Props>(
           />
           {uploading ? (
             <>
-              <span class="spinner" aria-hidden="true" /> Uploading…
+              <span class="spinner" aria-hidden="true" /> Uploading
             </>
           ) : (
-            "+ Upload PDF"
+            <>
+              <Icon name="plus" /> Upload
+            </>
           )}
         </label>
-        <h3 class="group-label list-label">Files{files.length > 0 && ` · ${files.length}`}</h3>
+        <h3 class="group-label list-label">
+          Files {files.length > 0 && <span class="muted small">{files.length}</span>}
+        </h3>
         <nav class="files">
           {listing && (
             <p class="muted pad" aria-busy="true">
-              <span class="spinner" aria-hidden="true" /> Loading files…
+              <span class="spinner" aria-hidden="true" /> Loading files
             </p>
           )}
           {!listing && files.length === 0 && pending.length === 0 && (
-            <p class="muted pad">No PDFs yet. Upload or drop one anywhere.</p>
+            <p class="muted pad">No PDFs yet. Upload one or drop it anywhere on this page.</p>
           )}
           {pending.map((name, i) => (
             <div key={`pending-${i}-${name}`} class="file pending" aria-busy="true">
@@ -84,10 +89,10 @@ export const Sidebar = component$<Props>(
               <span class="small muted">
                 {i === 0 ? (
                   <>
-                    <span class="spinner" aria-hidden="true" /> Uploading…
+                    <span class="spinner" aria-hidden="true" /> Uploading
                   </>
                 ) : (
-                  "Waiting…"
+                  "Waiting"
                 )}
               </span>
             </div>
@@ -117,16 +122,21 @@ export const Sidebar = component$<Props>(
                   over.value = "";
                   onDropOn$(f.id);
                 }}
-                onClick$={(e) => !(e.target as HTMLElement).closest(".icon") && onSelect$(f.id)}
+                onClick$={(e) => !(e.target as HTMLElement).closest(".row-action") && onSelect$(f.id)}
               >
                 <span class="file-name" title={f.name}>
                   {f.name}
                 </span>
                 <span class={["small", target ? "drop-label" : "muted"]}>
-                  {target ? "Drop to add here" : `${formatSize(f.size)} · ${new Date(f.updated).toLocaleDateString()}`}
+                  {target ? "Drop to add here" : `${formatSize(f.size)} · ${formatDate(f.updated)}`}
                 </span>
-                <button class="icon" title="Delete" onClick$={() => onDelete$(f.id)}>
-                  ×
+                <button
+                  class="ibtn secondary row-action"
+                  aria-label={`Delete “${f.name}”`}
+                  title="Delete"
+                  onClick$={() => onDelete$(f.id)}
+                >
+                  <Icon name="trash" />
                 </button>
               </div>
             );
@@ -138,7 +148,7 @@ export const Sidebar = component$<Props>(
             <span class="small muted" title={user}>
               {user}
             </span>
-            <button class="link small" onClick$={() => onSignOut$?.()}>
+            <button class="button ghost sm muted" onClick$={() => onSignOut$?.()}>
               Sign out
             </button>
           </div>
