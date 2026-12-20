@@ -126,7 +126,10 @@ export async function demoSignIn(): Promise<void> {
     throw new Error("Can't reach the server. Check your connection and try again.");
   }
   const body = await res.json().catch(() => ({}));
-  if (!res.ok || !body.token) throw new Error(body.error ?? "Couldn't open the demo. Try again in a moment.");
+  if (!res.ok || !body.token) {
+    const why = body.error ?? "Couldn't open the demo. Try again in a moment.";
+    throw new Error(body.detail ? `${why} ${body.detail}` : why);
+  }
   keep(body.token);
 }
 

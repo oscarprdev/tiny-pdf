@@ -40,7 +40,7 @@ func main() {
 // are set and sign-in goes through Auth Manager.
 func newDemo(v auth.Verifier) auth.Demo {
 	manager, ok := v.(*auth.Manager)
-	email, password := os.Getenv("DEMO_EMAIL"), os.Getenv("DEMO_PASSWORD")
+	email, password := strings.TrimSpace(os.Getenv("DEMO_EMAIL")), os.Getenv("DEMO_PASSWORD")
 	if !ok || email == "" || password == "" {
 		return auth.NoDemo{}
 	}

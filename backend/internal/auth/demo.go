@@ -8,10 +8,31 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 )
 
 // ErrNoDemo means this deployment has no demo account.
 var ErrNoDemo = errors.New("no demo account")
+
+// SignInError is Auth Manager turning the demo sign-in down. Its status and
+// code say why (a wrong password, an account that doesn't exist, an origin
+// that isn't registered...), so they are safe to show to whoever runs the app.
+type SignInError struct {
+	Status  int
+	Code    string
+	Message string
+}
+
+func (e *SignInError) Error() string { return "auth manager: demo sign-in answered " + e.Detail() }
+
+// Detail is "401 INVALID_EMAIL_OR_PASSWORD", or the message when there is no code.
+func (e *SignInError) Detail() string {
+	why := e.Code
+	if why == "" {
+		why = e.Message
+	}
+	return strings.TrimSpace(fmt.Sprintf("%d %s", e.Status, why))
+}
 
 // Demo is the shared demo account: a normal Auth Manager user with a limited
 // role. Its password never leaves the server. The page asks the backend to
@@ -67,13 +88,23 @@ func (d *DemoAccount) SignIn(ctx context.Context, origin string) (string, error)
 		return "", fmt.Errorf("auth manager: %w", err)
 	}
 	defer res.Body.Close()
-	io.Copy(io.Discard, io.LimitReader(res.Body, 1<<20))
+	answer, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	if res.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("auth manager: demo sign-in answered %s", res.Status)
+		var e struct{ Code, Message string }
+		json.Unmarshal(answer, &e)
+		return "", &SignInError{Status: res.StatusCode, Code: e.Code, Message: shorten(e.Message)}
 	}
 	token := res.Header.Get("set-auth-token")
 	if token == "" {
 		return "", errors.New("auth manager: demo sign-in sent no token")
 	}
 	return token, nil
+}
+
+// shorten keeps an error message short enough to show in the page.
+func shorten(s string) string {
+	if len(s) > 120 {
+		return s[:120] + "…"
+	}
+	return s
 }

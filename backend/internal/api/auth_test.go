@@ -134,3 +134,34 @@ func TestDemoLogin(t *testing.T) {
 		t.Fatalf("no demo configured: %d, want 404", res2.StatusCode)
 	}
 }
+
+// When Auth Manager turns the demo sign-in down, the page is told why.
+func TestDemoLoginSaysWhyItFailed(t *testing.T) {
+	store, err := storage.NewLocal(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		io.WriteString(w, `{"code":"INVALID_EMAIL_OR_PASSWORD","message":"Invalid email or password"}`)
+	}))
+	defer manager.Close()
+	m := auth.NewManager(manager.URL, "tiny-pdf", manager.Client())
+	srv := httptest.NewServer(New(store, "", m).WithDemo(auth.NewDemoAccount(m, "demo@example.com", "pw")))
+	defer srv.Close()
+
+	res, err := http.Post(srv.URL+"/api/demo-login", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	body, _ := io.ReadAll(res.Body)
+	if res.StatusCode != http.StatusBadGateway ||
+		!strings.Contains(string(body), "isn't available") ||
+		!strings.Contains(string(body), "Auth Manager answered 401 INVALID_EMAIL_OR_PASSWORD.") {
+		t.Fatalf("demo login = %d %s", res.StatusCode, body)
+	}
+	if strings.Contains(string(body), "pw") && strings.Contains(string(body), "demo@example.com") {
+		t.Fatalf("the answer leaks the credentials: %s", body)
+	}
+}

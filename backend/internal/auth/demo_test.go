@@ -36,8 +36,10 @@ func TestDemoAccountSignIn(t *testing.T) {
 		t.Fatalf("sent email %q origin %q app %q", got.Email, origin, appID)
 	}
 
-	if _, err := NewDemoAccount(m, "demo@example.com", "wrong").SignIn(context.Background(), ""); err == nil {
-		t.Fatal("wrong password: want an error")
+	_, err = NewDemoAccount(m, "demo@example.com", "wrong").SignIn(context.Background(), "")
+	var refused *SignInError
+	if !errors.As(err, &refused) || refused.Status != http.StatusUnauthorized {
+		t.Fatalf("wrong password: err = %v, want a SignInError with status 401", err)
 	}
 }
 

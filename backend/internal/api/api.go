@@ -569,8 +569,15 @@ func (s *Server) demoLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	token, err := s.demo.SignIn(r.Context(), r.Header.Get("Origin"))
 	if err != nil {
-		log.Printf("demo sign-in: %v", err)
-		fail(w, http.StatusBadGateway, "could not open the demo, try again in a moment")
+		log.Printf("demo sign-in: %v (check DEMO_EMAIL and DEMO_PASSWORD, that the user exists in Auth Manager, and that %q is one of the app's origins there)", err, r.Header.Get("Origin"))
+		// detail says what Auth Manager answered, so the person who runs the
+		// app can tell a wrong password from an unregistered origin.
+		detail := err.Error()
+		var refused *auth.SignInError
+		if errors.As(err, &refused) {
+			detail = "Auth Manager answered " + refused.Detail() + "."
+		}
+		reply(w, http.StatusBadGateway, map[string]string{"error": "The demo isn't available right now.", "detail": detail})
 		return
 	}
 	reply(w, http.StatusOK, map[string]string{"token": token})
