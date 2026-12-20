@@ -28,7 +28,7 @@ const maxUpload = 25 << 20 // 25 MB
 
 // Version is bumped whenever the frontend needs new endpoints, so the UI
 // can tell when it is talking to an older backend that is still running.
-const Version = 10
+const Version = 11
 
 var (
 	validID = regexp.MustCompile(`^[0-9]+-[A-Za-z0-9._-]+\.pdf$`)
@@ -129,6 +129,8 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		s.text(w, r, id)
 	case sub == "merge" && r.Method == http.MethodPost:
 		s.merge(w, r, id)
+	case sub == "cut" && r.Method == http.MethodPost:
+		s.cut(w, r, id)
 	case strings.HasPrefix(sub, "parts/"):
 		s.part(w, r, id, strings.TrimPrefix(sub, "parts/"))
 	case strings.HasPrefix(sub, "images/") && r.Method == http.MethodGet:
@@ -330,6 +332,17 @@ func (s *Server) text(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	reply(w, http.StatusOK, edit)
+}
+
+// cut moves a piece of a page to another place on the same page: the body
+// is a pdf.PieceMove, in fractions of the page.
+func (s *Server) cut(w http.ResponseWriter, r *http.Request, id string) {
+	var req pdf.PieceMove
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
+		fail(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	s.change(w, r, id, "cut", func(d *pdf.Doc) ([]byte, error) { return d.MovePiece(req) })
 }
 
 // merge appends the pages of another PDF to the end of this one. The other

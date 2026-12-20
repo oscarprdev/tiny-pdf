@@ -31,7 +31,11 @@ export const HistoryPanel = component$<Props>(({ fileId, versions, loading, view
             <div class="version-body">
               {changes === null && <p class="muted hint">Loading changes</p>}
               {changes?.length === 0 && (
-                <p class="muted hint">{v.kind === "upload" ? "The file as it was uploaded." : "No visible changes."}</p>
+                <p class="muted hint">{v.kind === "upload"
+                    ? "The file as it was uploaded."
+                    : v.kind === "cut"
+                      ? "A piece of a page was moved."
+                      : "No visible changes."}</p>
               )}
               {!!changes?.length && (
                 <ul class="changes">

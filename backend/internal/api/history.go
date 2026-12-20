@@ -22,12 +22,12 @@ import (
 // same version, so typing does not create one version per keystroke.
 var mergeWindow = time.Minute
 
-var validVersion = regexp.MustCompile(`^([0-9]+)-(upload|edit|restore|merge|move|remove|split)$`)
+var validVersion = regexp.MustCompile(`^([0-9]+)-(upload|edit|restore|merge|move|remove|split|cut)$`)
 
 // HistoryVersion is one saved state of a PDF.
 type HistoryVersion struct {
 	ID      string    `json:"id"`
-	Kind    string    `json:"kind"` // upload | edit | restore | merge | move | remove | split
+	Kind    string    `json:"kind"` // upload | edit | restore | merge | move | remove | split | cut
 	Time    time.Time `json:"time"`
 	Size    int64     `json:"size"`
 	Current bool      `json:"current"`

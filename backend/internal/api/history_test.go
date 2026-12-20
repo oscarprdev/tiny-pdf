@@ -171,3 +171,39 @@ func TestHistoryMergesQuickEdits(t *testing.T) {
 		t.Fatalf("merged change = %+v", ch)
 	}
 }
+
+// Moving a piece of a page is its own version, the page still renders, and
+// a move of nothing, or to nowhere, saves nothing.
+func TestCutMovesAPieceAndIsInTheHistory(t *testing.T) {
+	store, _ := storage.NewLocal(t.TempDir())
+	srv := httptest.NewServer(New(store, "", nil))
+	defer srv.Close()
+	c := client{t, srv.URL}
+
+	var f File
+	json.Unmarshal(c.call(http.MethodPost, "/api/pdfs?name=form.pdf", pdf.Sample(false), http.StatusCreated), &f)
+	piece := pdf.PieceMove{Page: 0, X: 0.08, Y: 0.05, W: 0.6, H: 0.06}
+
+	c.call(http.MethodPost, "/api/pdfs/"+f.ID+"/cut", piece, http.StatusOK) // not moved: no new version
+	if got := kinds(c.history(f.ID)); got != "upload" {
+		t.Fatalf("a move to nowhere changed the history: %s", got)
+	}
+
+	piece.DX, piece.DY = 0.1, 0.2
+	time.Sleep(2 * time.Millisecond)
+	c.call(http.MethodPost, "/api/pdfs/"+f.ID+"/cut", piece, http.StatusOK)
+	vers := c.history(f.ID)
+	if kinds(vers) != "cut,upload" || !vers[0].Current {
+		t.Fatalf("history = %+v", vers)
+	}
+	if ch := c.changes(f.ID, vers[0].ID); len(ch) != 0 {
+		t.Fatalf("changes = %+v", ch)
+	}
+	pages := string(c.call(http.MethodGet, "/api/pdfs/"+f.ID+"/pages", nil, http.StatusOK))
+	if strings.Count(pages, "Tiny PDF sample form") != 2 {
+		t.Fatal("the page should draw the piece again where it went")
+	}
+
+	c.call(http.MethodPost, "/api/pdfs/"+f.ID+"/cut", pdf.PieceMove{Page: 7, W: 0.5, H: 0.5, DX: 0.1}, http.StatusUnprocessableEntity)
+	c.call(http.MethodPost, "/api/pdfs/"+f.ID+"/cut", []byte("nope"), http.StatusBadRequest)
+}

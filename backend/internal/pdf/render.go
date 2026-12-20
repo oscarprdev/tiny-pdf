@@ -153,17 +153,7 @@ func (d *Doc) Pages(imageURL func(int) string) ([]Page, []TextEdit) {
 	edits := []TextEdit{}
 	for i, pg := range d.pages() {
 		r, _ := d.renderPage(pg, i, imageURL)
-		x0, y0, x1, y1 := pg.box[0], pg.box[1], pg.box[2], pg.box[3]
-		w, h := x1-x0, y1-y0
-		base := matrix{1, 0, 0, -1, -x0, y1}
-		switch pg.rotate {
-		case 90:
-			base, w, h = matrix{0, 1, 1, 0, -y0, -x0}, h, w
-		case 180:
-			base = matrix{-1, 0, 0, 1, x1, -y0}
-		case 270:
-			base, w, h = matrix{0, -1, -1, 0, y1, x1}, h, w
-		}
+		base, w, h := pg.view()
 		svg := fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %s %s"><rect width="100%%" height="100%%" fill="#fff"/><g transform="matrix(%s)">%s</g></svg>`,
 			fnum(w), fnum(h), base, r.out.String())
 		pages = append(pages, Page{Width: w, Height: h, SVG: svg})

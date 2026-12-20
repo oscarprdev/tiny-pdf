@@ -42,7 +42,7 @@ export interface TextSelection {
 
 export interface HistoryVersion {
   id: string;
-  kind: "upload" | "edit" | "restore" | "merge" | "move" | "remove" | "split";
+  kind: "upload" | "edit" | "restore" | "merge" | "move" | "remove" | "split" | "cut";
   time: string;
   size: number;
   current: boolean;
@@ -82,7 +82,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 const json = { "Content-Type": "application/json" };
 
 /** API version this UI needs; must match Version in backend/internal/api. */
-export const BACKEND_VERSION = 10;
+export const BACKEND_VERSION = 11;
 
 /** Adds the session token to a URL the browser loads itself (PDF, download, image), where no header can be set. */
 export function withToken(url: string): string {
@@ -168,6 +168,7 @@ export const kindLabel: Record<HistoryVersion["kind"], string> = {
   move: "Moved",
   remove: "Removed",
   split: "Split",
+  cut: "Moved a piece",
 };
 
 /** 19 Dec 2026 */
