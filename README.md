@@ -123,11 +123,17 @@ These features have no screen in the new UI yet. They are tested and available t
 | `POST` | `/api/pdfs/{id}/parts/{n}/split` | Make each page of the n-th PDF a PDF of its own |
 | `DELETE` | `/api/pdfs/{id}/parts/{n}` | Remove the n-th PDF of a merged document |
 | `GET` | `/api/pdfs/{id}/images/{n}` | An image embedded in the PDF |
+| `POST` | `/api/pdfs/{id}/convert?to=docx` | Create a document from the PDF (a new file, the PDF is not touched) |
 | `GET` | `/api/pdfs/{id}/history` | Versions, newest first |
 | `GET` | `/api/pdfs/{id}/history/{version}` | That version's PDF (`?download=1` for an attachment) |
 | `GET` | `/api/pdfs/{id}/history/{version}/pages` | That version's pages as SVG |
 | `GET` | `/api/pdfs/{id}/history/{version}/changes` | What changed compared with the version before |
 | `POST` | `/api/pdfs/{id}/history/{version}/restore` | Make that version current |
+| `GET` | `/api/docs` | List converted documents, newest first |
+| `GET` | `/api/docs/{id}` | The document: `{"source", "blocks": [{"kind", "runs", ...}]}` |
+| `PUT` | `/api/docs/{id}` | Save an edited document (same shape) |
+| `GET` | `/api/docs/{id}/download` | The document as a file in the format of its id (`.docx`) |
+| `GET` | `/api/docs/{id}/images/{name}` | An image of the document |
 
 ## Limits
 

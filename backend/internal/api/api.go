@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"tinypdf/internal/auth"
+	"tinypdf/internal/document"
 	"tinypdf/internal/pdf"
 	"tinypdf/internal/storage"
 )
@@ -28,7 +29,7 @@ const maxUpload = 25 << 20 // 25 MB
 
 // Version is bumped whenever the frontend needs new endpoints, so the UI
 // can tell when it is talking to an older backend that is still running.
-const Version = 11
+const Version = 12
 
 var (
 	validID = regexp.MustCompile(`^[0-9]+-[A-Za-z0-9._-]+\.pdf$`)
@@ -47,9 +48,10 @@ type File struct {
 type Server struct {
 	store     storage.Storage
 	staticDir string
-	auth      auth.Verifier // who may call /api/pdfs
-	demo      auth.Demo     // the shared demo account, if any
-	mu        sync.Mutex    // serializes read-modify-write of PDFs
+	auth      auth.Verifier                // who may call /api/pdfs
+	demo      auth.Demo                    // the shared demo account, if any
+	exporters map[string]document.Exporter // the formats a PDF converts to, by extension
+	mu        sync.Mutex                   // serializes read-modify-write of PDFs
 
 	upMu   sync.Mutex // serializes uploads
 	recent map[string]recentUpload
@@ -70,7 +72,7 @@ func New(store storage.Storage, staticDir string, verifier auth.Verifier) *Serve
 	if verifier == nil {
 		verifier = auth.Open{}
 	}
-	return &Server{store: store, staticDir: staticDir, auth: verifier, demo: auth.NoDemo{}, recent: map[string]recentUpload{}}
+	return (&Server{store: store, staticDir: staticDir, auth: verifier, demo: auth.NoDemo{}, recent: map[string]recentUpload{}}).WithExporters(document.Docx{})
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -97,12 +99,17 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		s.demoLogin(w, r)
 		return
 	}
-	if !strings.HasPrefix(r.URL.Path, "/api/pdfs") {
+	docs := r.URL.Path == "/api/docs" || strings.HasPrefix(r.URL.Path, "/api/docs/")
+	if !docs && !strings.HasPrefix(r.URL.Path, "/api/pdfs") {
 		fail(w, http.StatusNotFound, "not found")
 		return
 	}
 	if _, status, msg := auth.Authenticate(s.auth, r); status != 0 {
 		fail(w, status, msg)
+		return
+	}
+	if docs {
+		s.docs(w, r)
 		return
 	}
 	id, sub, _ := strings.Cut(path, "/")
@@ -131,6 +138,8 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		s.merge(w, r, id)
 	case sub == "cut" && r.Method == http.MethodPost:
 		s.cut(w, r, id)
+	case sub == "convert" && r.Method == http.MethodPost:
+		s.convert(w, r, id)
 	case strings.HasPrefix(sub, "parts/"):
 		s.part(w, r, id, strings.TrimPrefix(sub, "parts/"))
 	case strings.HasPrefix(sub, "images/") && r.Method == http.MethodGet:

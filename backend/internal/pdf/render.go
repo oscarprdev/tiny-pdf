@@ -102,6 +102,13 @@ type marker struct {
 	tz          float64 // horizontal scale to restore after squeezing
 }
 
+// placement is an image drawn on the page: its object number and the matrix
+// that maps the unit square onto the page.
+type placement struct {
+	num int
+	ctm matrix
+}
+
 type renderer struct {
 	d        *Doc
 	out      bytes.Buffer
@@ -110,6 +117,8 @@ type renderer struct {
 	imageURL func(int) string
 	fonts    map[Ref]*font
 	runs     []*run
+	shown    []*run      // every text run, also those drawn by form XObjects
+	placed   []placement // every image drawn
 	markers  []*marker
 	marks    []int // open marked-content sequences (TinyEdit id or 0)
 	lastID   int   // highest edit id used on the page, replaced edits included
@@ -486,6 +495,7 @@ func (r *renderer) show(i int, elems Array, gs *gstate, tm matrix, top bool) mat
 		}
 	}
 	rn.trail, rn.adv, rn.text = kern, x, text.String()
+	r.shown = append(r.shown, rn)
 	if top {
 		for j := len(r.marks) - 1; j >= 0; j-- {
 			if r.marks[j] != 0 {
@@ -612,6 +622,7 @@ func (r *renderer) xobject(o Object, res Dict, gs *gstate) {
 		if !isRef || r.imageURL == nil || s.Dict["ImageMask"] == true {
 			return
 		}
+		r.placed = append(r.placed, placement{num: ref.Num, ctm: gs.ctm})
 		m := matrix{1, 0, 0, -1, 0, 1}.mul(gs.ctm)
 		fmt.Fprintf(&r.out, `<image href="%s" width="1" height="1" preserveAspectRatio="none" transform="matrix(%s)"`, r.imageURL(ref.Num), m)
 		if gs.fillA < 1 {

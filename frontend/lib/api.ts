@@ -17,7 +17,7 @@ export interface Page {
 export const SIGNED_OUT = "tinypdf:signed-out";
 
 /** API version this UI needs; must match Version in backend/internal/api. */
-export const BACKEND_VERSION = 11;
+export const BACKEND_VERSION = 12;
 
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 

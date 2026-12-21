@@ -58,6 +58,9 @@ func TestAPIRequiresSignIn(t *testing.T) {
 	if status, body := call(http.MethodGet, "/api/pdfs", ""); status != http.StatusUnauthorized || !strings.Contains(body, "sign in") {
 		t.Fatalf("no token: %d %s", status, body)
 	}
+	if status, _ := call(http.MethodGet, "/api/docs", ""); status != http.StatusUnauthorized {
+		t.Fatalf("documents without a token: %d", status)
+	}
 	if status, _ := call(http.MethodGet, "/api/pdfs", "expired"); status != http.StatusUnauthorized {
 		t.Fatalf("expired token: %d", status)
 	}
