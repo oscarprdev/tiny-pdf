@@ -1,0 +1,85 @@
+@import "tailwindcss";
+
+/*
+ * Dark theme only: the tiny-bucket tokens, same names and values. Components
+ * use the semantic utilities (bg-muted, text-muted-foreground, ...), never a
+ * raw color. --paper is the one addition: the white of a PDF page, which
+ * stays white in a dark UI.
+ */
+:root {
+  --background: oklch(0.165 0.003 60);
+  --foreground: oklch(0.96 0.002 75);
+  --popover: oklch(0.22 0.004 60);
+  --primary: oklch(0.93 0.002 75);
+  --primary-foreground: oklch(0.2 0.004 60);
+  --secondary: oklch(0.235 0.004 60);
+  --muted: oklch(0.215 0.004 60);
+  --muted-foreground: oklch(0.68 0.006 70);
+  --accent: oklch(0.26 0.004 60);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 8%);
+  --input: oklch(1 0 0 / 12%);
+  --ring: oklch(0.55 0.006 60);
+  --paper: oklch(1 0 0);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-popover: var(--popover);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-paper: var(--paper);
+
+  --radius-icon: 0.625rem;
+  --radius-tile: 1.125rem;
+  --radius-panel: 1.375rem;
+  --radius-pill: 1.625rem;
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+@layer base {
+  html {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    margin: 0;
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+}
+
+/* A PDF page the backend drew as SVG. */
+@layer components {
+  .pdf-page svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  /* The backend marks fillable form fields with invisible rectangles. They are for editing, not for reading. */
+  .pdf-page rect.ff {
+    fill: none;
+    pointer-events: none;
+  }
+}

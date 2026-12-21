@@ -1,0 +1,86 @@
+import { forget, token, type AuthConfig } from "./auth";
+
+export interface PdfFile {
+  id: string;
+  name: string;
+  size: number;
+  updated: string;
+}
+
+export interface Page {
+  width: number;
+  height: number;
+  svg: string; // the page drawn as SVG by the backend
+}
+
+/** Fired when the backend turns a request down because the session is gone. */
+export const SIGNED_OUT = "tinypdf:signed-out";
+
+/** API version this UI needs; must match Version in backend/internal/api. */
+export const BACKEND_VERSION = 11;
+
+export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  const t = token();
+  if (t) headers.set("Authorization", `Bearer ${t}`);
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, { ...init, headers });
+  } catch {
+    throw new Error("Can’t reach the server. Check your connection and try again.");
+  }
+  if (res.status === 401 && t) {
+    forget();
+    window.dispatchEvent(new Event(SIGNED_OUT));
+  }
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error ?? `${res.status} ${res.statusText}`);
+  }
+  return res.status === 204 ? (undefined as T) : res.json();
+}
+
+/** Adds the session token to a URL the browser loads itself (download, image), where no header can be set. */
+export function withToken(url: string): string {
+  const t = token();
+  if (!t) return url;
+  const [path, hash = ""] = url.split("#");
+  return `${path}${path.includes("?") ? "&" : "?"}token=${encodeURIComponent(t)}${hash && `#${hash}`}`;
+}
+
+/** The page images are loaded by the browser too, so their URLs carry the token. */
+function signImages(pages: Page[]): Page[] {
+  return pages.map((p) => ({ ...p, svg: p.svg.replace(/(href="[^"]*\/images\/\d+)"/g, (_, url) => `${withToken(url)}"`) }));
+}
+
+export const api = {
+  health: async () => {
+    let res: Response;
+    try {
+      res = await fetch("/api/health");
+    } catch {
+      throw new Error("Can’t reach the server. Check your connection and try again.");
+    }
+    const body = res.ok ? await res.json() : {};
+    // auth is null when the backend needs no sign-in.
+    return {
+      version: Number(body.version) || 1,
+      auth: (body.auth ?? null) as AuthConfig | null,
+      demo: body.demo === true,
+    };
+  },
+  list: () => request<PdfFile[]>("/pdfs"),
+  upload: (file: File) =>
+    request<PdfFile>(`/pdfs?name=${encodeURIComponent(file.name)}`, {
+      method: "POST",
+      body: file,
+      headers: { "Content-Type": "application/pdf" },
+    }),
+  pages: async (id: string) => {
+    const res = await request<{ pages: Page[] }>(`/pdfs/${id}/pages`);
+    return signImages(res.pages);
+  },
+  downloadUrl: (id: string) => withToken(`/api/pdfs/${id}?download=1`),
+};

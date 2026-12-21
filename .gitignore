@@ -7,8 +7,10 @@ backend/bin/
 
 # frontend
 frontend/node_modules/
-frontend/dist/
-frontend/tmp/
+frontend/.next/
+frontend/out/
+frontend/next-env.d.ts
+frontend/tsconfig.tsbuildinfo
 
 # os / editor
 .DS_Store

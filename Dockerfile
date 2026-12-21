@@ -1,5 +1,6 @@
 # Build frontend
-FROM node:20-alpine AS frontend-build
+FROM node:22-alpine AS frontend-build
+ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /app
 COPY frontend/package*.json ./
 RUN npm ci --no-audit --no-fund
@@ -21,8 +22,8 @@ WORKDIR /app
 # Copy backend binary
 COPY --from=backend-build /tmp/tiny-pdf /app/tiny-pdf
 
-# Copy frontend dist (backend serves it)
-COPY --from=frontend-build /app/dist /app/dist
+# Copy the frontend's static export (the backend serves it)
+COPY --from=frontend-build /app/out /app/dist
 
 # PDFs stored on disk at runtime (in Railway's ephemeral filesystem)
 # or configure R2 via env vars
