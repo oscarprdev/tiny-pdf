@@ -39,7 +39,7 @@ export interface Page {
 export const SIGNED_OUT = "tinypdf:signed-out";
 
 /** API version this UI needs; must match Version in backend/internal/api. */
-export const BACKEND_VERSION = 14;
+export const BACKEND_VERSION = 15;
 
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -125,6 +125,9 @@ export const api = {
   downloadUrl: (id: string) => withToken(`/api/pdfs/${id}?download=1`),
   /** Makes a new file of another format from a PDF. The PDF stays as it is. */
   convert: (id: string, to: string) => request<StoredFile>(`/pdfs/${id}/convert?to=${encodeURIComponent(to)}`, { method: "POST" }),
+  /** Makes new PDFs from some pages of a PDF: one for each page, or one for each range like "1-3, 5". The PDF stays as it is. */
+  split: (id: string, how: { mode: "pages" } | { mode: "ranges"; ranges: string }) =>
+    request<StoredFile[]>(`/pdfs/${id}/split`, { method: "POST", body: JSON.stringify(how), headers: { "Content-Type": "application/json" } }),
   doc: (id: string) => request<WordDoc>(`/docs/${id}`),
   saveDoc: (id: string, doc: WordDoc) =>
     request<StoredFile>(`/docs/${id}`, { method: "PUT", body: JSON.stringify(doc), headers: { "Content-Type": "application/json" } }),

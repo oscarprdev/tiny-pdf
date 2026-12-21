@@ -30,7 +30,7 @@ const maxUpload = 25 << 20 // 25 MB
 
 // Version is bumped whenever the frontend needs new endpoints, so the UI
 // can tell when it is talking to an older backend that is still running.
-const Version = 14
+const Version = 15
 
 var (
 	validID = regexp.MustCompile(`^[0-9]+-[A-Za-z0-9._-]+\.pdf$`)
@@ -130,6 +130,8 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		s.delete(w, r, id)
 	case sub == "" && r.Method == http.MethodPatch:
 		s.rename(w, r, id)
+	case sub == "split" && r.Method == http.MethodPost:
+		s.split(w, r, id)
 	case sub == "save" && r.Method == http.MethodPost:
 		if data, ok := s.get(w, r, id); ok {
 			s.saveCopy(w, r, displayName(id), "application/pdf", data)
