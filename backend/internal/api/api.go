@@ -521,17 +521,22 @@ func (s *Server) get(w http.ResponseWriter, r *http.Request, key string) ([]byte
 	return data, true
 }
 
-// static serves the built frontend (single page app) when configured.
+// static serves the built frontend (a static Next.js export) when configured.
 func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 	if s.staticDir == "" {
 		http.NotFound(w, r)
 		return
 	}
 	p := filepath.Join(s.staticDir, filepath.Clean("/"+r.URL.Path))
-	if info, err := os.Stat(p); err != nil || info.IsDir() {
-		p = filepath.Join(s.staticDir, "index.html")
+	// A file, or a page of the static export (/pdf is written as pdf.html,
+	// a folder has its index.html); anything else is the overview.
+	for _, candidate := range []string{p, p + ".html", filepath.Join(p, "index.html")} {
+		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+			http.ServeFile(w, r, candidate)
+			return
+		}
 	}
-	http.ServeFile(w, r, p)
+	http.ServeFile(w, r, filepath.Join(s.staticDir, "index.html"))
 }
 
 func displayName(id string) string {
