@@ -182,6 +182,19 @@ func (d *Doc) RemovePart(index int) ([]byte, error) {
 	for _, k := range []Name{"Outlines", "Names", "Dests", "OpenAction"} {
 		delete(cat, k)
 	}
+	d.pruneForm(u, cat, gone, kept)
+
+	out, err := Open(u.bytes())
+	if err != nil {
+		return nil, err
+	}
+	return out.Rewrite(), nil
+}
+
+// pruneForm drops from the AcroForm the fields whose widgets were all on
+// removed pages. gone and kept hold the object numbers of the annotations on
+// the removed and on the remaining pages; cat is the catalog being edited.
+func (d *Doc) pruneForm(u *update, cat Dict, gone, kept map[int]bool) {
 	fields := d.array(d.acroForm()["Fields"])
 	keep := make(Array, 0, len(fields))
 	for _, f := range fields {
@@ -204,12 +217,6 @@ func (d *Doc) RemovePart(index int) ([]byte, error) {
 			cat["AcroForm"] = form
 		}
 	}
-
-	out, err := Open(u.bytes())
-	if err != nil {
-		return nil, err
-	}
-	return out.Rewrite(), nil
 }
 
 // subtree collects the object numbers of a field and its kids.
