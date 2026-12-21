@@ -75,6 +75,8 @@ Below `lg` (1024 px) the sidebar shrinks to icons, with a label on hover and foc
 
 A box to drop PDFs on, or to choose from your computer (they upload one after the other), and below it a grid of every file: the PDFs and the documents made from them. Search by name and sort by date, name or size above the grid. Click a file to open it.
 
+Each card has a **⋯** menu in its corner (on hover or focus): **Edit** gives the file a new name, **Delete** removes it after asking, and **Save** puts a copy (the PDF, or the document as `.docx`) at the root of your my-r2-bucket service under its name, after asking. A name that is already there asks again before replacing it. Save needs `BUCKET_URL` and `BUCKET_API_KEY`; without them it shows as “Not set up”.
+
 ### A PDF
 
 The main view becomes the PDF: its pages, drawn by the backend as SVG with real text you can select and copy, and a **Download** button. Each PDF you open gets a **tab** above the main view, next to **Overview**. Leaving a PDF keeps its tab, so one click takes you back to it; the × on a tab closes it. The open tabs are kept in the browser between visits (and dropped when you sign out).
@@ -125,6 +127,8 @@ These features have no screen in the new UI yet. They are tested and available t
 | `POST` | `/api/pdfs?name=file.pdf` | Upload (raw PDF body, max 25 MB) |
 | `GET` | `/api/pdfs/{id}` | PDF bytes (`?download=1` for an attachment) |
 | `DELETE` | `/api/pdfs/{id}` | Delete |
+| `PATCH` | `/api/pdfs/{id}` | Rename: `{"name"}`; the id changes with the name |
+| `POST` | `/api/pdfs/{id}/save` | Copy the PDF to the root of the bucket (`409` when the name is taken, `?replace=1` to replace) |
 | `GET` | `/api/pdfs/{id}/fields` | Form fields |
 | `PUT` | `/api/pdfs/{id}/fields` | Apply `{"name": "value"}` and save |
 | `GET` | `/api/pdfs/{id}/pages` | Pages as SVG, plus the text edits made so far |
@@ -144,7 +148,10 @@ These features have no screen in the new UI yet. They are tested and available t
 | `GET` | `/api/docs` | List converted documents, newest first |
 | `GET` | `/api/docs/{id}` | The document: `{"source", "blocks": [{"kind", "runs", ...}]}` |
 | `PUT` | `/api/docs/{id}` | Save an edited document (same shape) |
+| `PATCH` | `/api/docs/{id}` | Rename: `{"name"}`; the id changes with the name |
+| `DELETE` | `/api/docs/{id}` | Delete the document and its pictures |
 | `GET` | `/api/docs/{id}/download` | The document as a file in the format of its id (`.docx`) |
+| `POST` | `/api/docs/{id}/save` | Copy the document as a file to the root of the bucket (same as for a PDF) |
 | `GET` | `/api/docs/{id}/images/{name}` | An image of the document |
 
 ## Limits

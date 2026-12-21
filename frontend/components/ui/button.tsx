@@ -1,13 +1,14 @@
 import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 
-type Variant = "primary" | "secondary" | "ghost";
+type Variant = "primary" | "secondary" | "ghost" | "destructive";
 type Size = "default" | "sm" | "icon" | "icon-sm";
 
 const variants: Record<Variant, string> = {
   primary: "bg-primary text-primary-foreground hover:bg-primary/90",
   secondary: "bg-secondary text-foreground hover:bg-accent",
   ghost: "text-muted-foreground hover:bg-accent hover:text-foreground",
+  destructive: "bg-destructive/15 text-destructive hover:bg-destructive/25", // the action of a delete dialog
 };
 
 const sizes: Record<Size, string> = {

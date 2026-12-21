@@ -13,8 +13,8 @@ import { SessionContext } from "./session";
 
 type Boot =
   | { kind: "error"; message: string }
-  | { kind: "open"; outdated: boolean } // the backend needs no sign-in
-  | { kind: "auth"; config: AuthConfig; demo: boolean; user: User | null; outdated: boolean };
+  | { kind: "open"; outdated: boolean; canSave: boolean } // the backend needs no sign-in
+  | { kind: "auth"; config: AuthConfig; demo: boolean; user: User | null; outdated: boolean; canSave: boolean };
 
 // One request to the backend and Auth Manager per page load. It never
 // rejects: a failure is a Boot of its own kind, so the gate can show it.
@@ -25,9 +25,10 @@ async function fetchBoot(): Promise<Boot> {
   try {
     const health = await api.health();
     const outdated = health.version < BACKEND_VERSION;
-    if (!health.auth) return { kind: "open", outdated };
+    const canSave = health.save;
+    if (!health.auth) return { kind: "open", outdated, canSave };
     const user = await currentUser(health.auth);
-    return { kind: "auth", config: health.auth, demo: health.demo, user, outdated };
+    return { kind: "auth", config: health.auth, demo: health.demo, user, outdated, canSave };
   } catch (e) {
     return { kind: "error", message: errorText(e) };
   }
@@ -79,5 +80,5 @@ function Gate({ children }: { children: ReactNode }) {
     clearTabs();
     setUser(null);
   };
-  return <SessionContext value={{ user, outdated: result.outdated, signOut }}>{children}</SessionContext>;
+  return <SessionContext value={{ user, outdated: result.outdated, canSave: result.canSave, signOut }}>{children}</SessionContext>;
 }

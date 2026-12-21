@@ -41,6 +41,11 @@ export function openTab(id: string) {
   if (!load().includes(id)) set([...load(), id]);
 }
 
+/** A renamed file gets a new id; its tab keeps its place. */
+export function renameTab(from: string, to: string) {
+  if (load().includes(from)) set(load().map((t) => (t === from ? to : t)));
+}
+
 /** Closes a tab and returns the tab to show instead, or null for the overview. */
 export function closeTab(id: string): string | null {
   const before = load();
