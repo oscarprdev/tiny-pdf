@@ -22,6 +22,7 @@ import (
 	"tinypdf/internal/auth"
 	"tinypdf/internal/document"
 	"tinypdf/internal/pdf"
+	"tinypdf/internal/save"
 	"tinypdf/internal/storage"
 )
 
@@ -29,7 +30,7 @@ const maxUpload = 25 << 20 // 25 MB
 
 // Version is bumped whenever the frontend needs new endpoints, so the UI
 // can tell when it is talking to an older backend that is still running.
-const Version = 13
+const Version = 14
 
 var (
 	validID = regexp.MustCompile(`^[0-9]+-[A-Za-z0-9._-]+\.pdf$`)
@@ -51,6 +52,7 @@ type Server struct {
 	auth      auth.Verifier                // who may call /api/pdfs
 	demo      auth.Demo                    // the shared demo account, if any
 	exporters map[string]document.Exporter // the formats a PDF converts to, by extension
+	saver     save.Target                  // where Save puts a copy of a file
 	mu        sync.Mutex                   // serializes read-modify-write of PDFs
 
 	upMu   sync.Mutex // serializes uploads
@@ -72,7 +74,7 @@ func New(store storage.Storage, staticDir string, verifier auth.Verifier) *Serve
 	if verifier == nil {
 		verifier = auth.Open{}
 	}
-	return (&Server{store: store, staticDir: staticDir, auth: verifier, demo: auth.NoDemo{}, recent: map[string]recentUpload{}}).WithExporters(document.Docx{})
+	return (&Server{store: store, staticDir: staticDir, auth: verifier, demo: auth.NoDemo{}, saver: save.Off{}, recent: map[string]recentUpload{}}).WithExporters(document.Docx{})
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -92,7 +94,7 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/api/health" {
 		// auth is null when no sign-in is needed; otherwise where the UI signs in.
-		reply(w, http.StatusOK, map[string]any{"version": Version, "storage": s.store.Name(), "auth": s.auth.Config(), "demo": s.demo.Available()})
+		reply(w, http.StatusOK, map[string]any{"version": Version, "storage": s.store.Name(), "auth": s.auth.Config(), "demo": s.demo.Available(), "save": s.saver.Available()})
 		return
 	}
 	if r.URL.Path == "/api/demo-login" {
@@ -128,6 +130,10 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		s.delete(w, r, id)
 	case sub == "" && r.Method == http.MethodPatch:
 		s.rename(w, r, id)
+	case sub == "save" && r.Method == http.MethodPost:
+		if data, ok := s.get(w, r, id); ok {
+			s.saveCopy(w, r, displayName(id), "application/pdf", data)
+		}
 	case sub == "fields" && r.Method == http.MethodGet:
 		s.fields(w, r, id)
 	case sub == "fields" && r.Method == http.MethodPut:
@@ -583,6 +589,30 @@ type statusRecorder struct {
 func (r *statusRecorder) WriteHeader(code int) {
 	r.status = code
 	r.ResponseWriter.WriteHeader(code)
+}
+
+// WithSaver sets where Save puts a copy of a file. The default saves nothing.
+func (s *Server) WithSaver(t save.Target) *Server {
+	s.saver = t
+	return s
+}
+
+// saveCopy saves data as name through the saver: POST .../save[?replace=1].
+// A name that is taken answers 409 unless replace is asked for.
+func (s *Server) saveCopy(w http.ResponseWriter, r *http.Request, name, contentType string, data []byte) {
+	if !s.saver.Available() {
+		fail(w, http.StatusServiceUnavailable, "Saving to the bucket isn’t set up on this server.")
+		return
+	}
+	err := s.saver.Save(r.Context(), name, contentType, data, r.URL.Query().Has("replace"))
+	switch {
+	case errors.Is(err, save.ErrExists):
+		fail(w, http.StatusConflict, fmt.Sprintf("“%s” is already in your bucket.", name))
+	case err != nil:
+		fail(w, http.StatusBadGateway, err.Error())
+	default:
+		reply(w, http.StatusOK, map[string]string{"name": name})
+	}
 }
 
 // WithDemo offers a shared demo account: POST /api/demo-login signs in with it.

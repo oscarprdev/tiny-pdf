@@ -9,6 +9,9 @@
 // this app's slug there, tiny-pdf by default); without it anyone can use
 // the API, which is fine on a laptop. DEMO_EMAIL and DEMO_PASSWORD add a
 // shared demo account the sign-in page offers in a toast.
+//
+// Save puts a copy of a file at the root of the my-r2-bucket service when
+// BUCKET_URL and BUCKET_API_KEY are set, whatever the storage is.
 package main
 
 import (
@@ -20,6 +23,7 @@ import (
 
 	"tinypdf/internal/api"
 	"tinypdf/internal/auth"
+	"tinypdf/internal/save"
 	"tinypdf/internal/storage"
 )
 
@@ -33,7 +37,7 @@ func main() {
 	verifier := newAuth()
 	addr := ":" + env("PORT", "8080")
 	log.Printf("tiny-pdf backend listening on %s (storage %s)", addr, store.Name())
-	log.Fatal(http.ListenAndServe(addr, api.New(store, os.Getenv("STATIC_DIR"), verifier).WithDemo(newDemo(verifier))))
+	log.Fatal(http.ListenAndServe(addr, api.New(store, os.Getenv("STATIC_DIR"), verifier).WithDemo(newDemo(verifier)).WithSaver(newSaver())))
 }
 
 // newDemo enables the shared demo account when DEMO_EMAIL and DEMO_PASSWORD
@@ -58,6 +62,15 @@ func newAuth() auth.Verifier {
 	appID := env("AUTH_APP_ID", "tiny-pdf")
 	log.Printf("sign-in through %s as %s", url, appID)
 	return auth.NewManager(url, appID, nil)
+}
+
+// newSaver picks where Save puts a copy: the root of the my-r2-bucket
+// service when it is configured, else nowhere.
+func newSaver() save.Target {
+	if u, key := os.Getenv("BUCKET_URL"), os.Getenv("BUCKET_API_KEY"); u != "" && key != "" {
+		return save.NewBucket(u, key, nil)
+	}
+	return save.Off{}
 }
 
 // newStorage picks the storage strategy from the environment.

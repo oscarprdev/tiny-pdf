@@ -140,6 +140,10 @@ func (s *Server) docs(w http.ResponseWriter, r *http.Request) {
 		s.deleteDoc(w, r, id)
 	case sub == "download" && r.Method == http.MethodGet:
 		s.downloadDoc(w, r, id)
+	case sub == "save" && r.Method == http.MethodPost:
+		if file, contentType, ok := s.exportDoc(w, r, id); ok {
+			s.saveCopy(w, r, displayName(id), contentType, file)
+		}
 	case strings.HasPrefix(sub, "images/") && r.Method == http.MethodGet:
 		s.docImage(w, r, id, strings.TrimPrefix(sub, "images/"))
 	default:
@@ -224,11 +228,12 @@ func (s *Server) saveDoc(w http.ResponseWriter, r *http.Request, id string) {
 	reply(w, http.StatusOK, File{ID: id, Name: displayName(id), Size: int64(len(body)), Updated: time.Now()})
 }
 
-// downloadDoc writes the document in the format of its id.
-func (s *Server) downloadDoc(w http.ResponseWriter, r *http.Request, id string) {
+// exportDoc writes the document as a file in the format of its id, and
+// gives its content type.
+func (s *Server) exportDoc(w http.ResponseWriter, r *http.Request, id string) ([]byte, string, bool) {
 	d, ok := s.loadDoc(w, r, id)
 	if !ok {
-		return
+		return nil, "", false
 	}
 	exp, _ := s.exporterOf(id)
 	file, err := exp.Export(d, func(name string) ([]byte, error) {
@@ -236,9 +241,18 @@ func (s *Server) downloadDoc(w http.ResponseWriter, r *http.Request, id string) 
 	})
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err.Error())
+		return nil, "", false
+	}
+	return file, exp.ContentType(), true
+}
+
+// downloadDoc writes the document in the format of its id.
+func (s *Server) downloadDoc(w http.ResponseWriter, r *http.Request, id string) {
+	file, contentType, ok := s.exportDoc(w, r, id)
+	if !ok {
 		return
 	}
-	w.Header().Set("Content-Type", exp.ContentType())
+	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", displayName(id)))
 	w.Header().Set("Cache-Control", "no-store")
 	w.Write(file)

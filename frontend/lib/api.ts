@@ -1,4 +1,5 @@
 import { forget, token, type AuthConfig } from "./auth";
+import { fileKind } from "./files";
 
 export interface StoredFile {
   id: string;
@@ -38,7 +39,7 @@ export interface Page {
 export const SIGNED_OUT = "tinypdf:signed-out";
 
 /** API version this UI needs; must match Version in backend/internal/api. */
-export const BACKEND_VERSION = 13;
+export const BACKEND_VERSION = 14;
 
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -103,6 +104,7 @@ export const api = {
       version: Number(body.version) || 1,
       auth: (body.auth ?? null) as AuthConfig | null,
       demo: body.demo === true,
+      save: body.save === true, // Save can put a copy in the bucket
     };
   },
   /** The PDFs and the documents made from them. */
@@ -128,4 +130,15 @@ export const api = {
     request<StoredFile>(`/docs/${id}`, { method: "PUT", body: JSON.stringify(doc), headers: { "Content-Type": "application/json" } }),
   docDownloadUrl: (id: string) => withToken(`/api/docs/${id}/download`),
   docImageUrl: (id: string, name: string) => withToken(`/api/docs/${id}/images/${name}`),
+  /** Gives a PDF or a document a new name. Its id changes with it. */
+  rename: (id: string, name: string) =>
+    request<StoredFile>(fileUrl(id), { method: "PATCH", body: JSON.stringify({ name }), headers: { "Content-Type": "application/json" } }),
+  remove: (id: string) => request<void>(fileUrl(id), { method: "DELETE" }),
+  /** Puts a copy at the root of the bucket under the file's name. A taken name fails with 409 unless replace is set. */
+  saveToBucket: (id: string, replace: boolean) => request<{ name: string }>(`${fileUrl(id)}/save${replace ? "?replace=1" : ""}`, { method: "POST" }),
 };
+
+/** Where a file lives in the API: PDFs under /pdfs, documents under /docs. */
+function fileUrl(id: string) {
+  return `${fileKind(id) === "docx" ? "/docs" : "/pdfs"}/${id}`;
+}

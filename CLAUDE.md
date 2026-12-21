@@ -47,8 +47,10 @@ backend/                 Go module "tinypdf", go 1.21, stdlib only
     merge.go parts.go           append another PDF; list, split, move, remove the PDFs of a document
     cut.go                      move a piece of a page: white patch + clipped copy of the page content
     extract.go                  text and images as a flowing document: lines, paragraphs and headings are guessed from positions
+  internal/save/         save.Target: where Save puts a real copy of a file under its name (Bucket: my-r2-bucket root, Off)
   internal/document/     the editable text of a converted PDF (blocks of styled runs), the Exporter interface, and docx.go (Word files)
-  internal/api/          REST under /api/pdfs (fields, pages, text, cut, merge, parts, images, history, convert) and /api/docs (the converted documents: docs.go)
+  internal/api/          REST under /api/pdfs (fields, pages, text, cut, merge, parts, images, history, convert, save) and /api/docs (the converted documents: docs.go)
+    manage.go            rename (PATCH: the name is part of the id, so the file moves) and delete of documents
     history.go           versions stored as history/<id>/<unixms>-<kind>.pdf
 frontend/                Next.js 16 (App Router) + Tailwind v4, static export; `next dev` proxies /api to :8080
   app/                   layout, providers (gate + shell), page.tsx (overview), pdf/page.tsx (a PDF, ?id=), doc/page.tsx (a converted document, ?id=)
