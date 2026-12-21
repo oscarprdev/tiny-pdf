@@ -21,7 +21,11 @@ const tab =
 export function TabBar() {
   const tabs = useSyncExternalStore(subscribe, getTabs, getServerTabs);
   const pathname = usePathname();
-  const active = useActivePdf() ?? useActiveDoc();
+  // Both hooks run on every render: `??` would skip the second one whenever a
+  // PDF is open, and a hook that comes and goes crashes the page on navigation.
+  const activePdf = useActivePdf();
+  const activeDoc = useActiveDoc();
+  const active = activePdf ?? activeDoc;
   const router = useRouter();
   if (tabs.length === 0) return null;
 
