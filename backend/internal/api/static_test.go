@@ -19,6 +19,7 @@ func TestStaticServesTheExport(t *testing.T) {
 	for name, body := range map[string]string{
 		"index.html":          "overview",
 		"pdf.html":            "pdf view",
+		"doc.html":            "doc view",
 		"_next/static/app.js": "script",
 		"docs/index.html":     "docs",
 		"docs/page.html":      "docs page",
@@ -37,6 +38,7 @@ func TestStaticServesTheExport(t *testing.T) {
 		"/":                    "overview",
 		"/pdf":                 "pdf view",
 		"/pdf?id=1-a.pdf":      "pdf view",
+		"/doc?id=1-a.docx":     "doc view",
 		"/_next/static/app.js": "script",
 		"/docs":                "docs", // a folder serves its index
 		"/docs/page":           "docs page",

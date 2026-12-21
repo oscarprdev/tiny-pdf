@@ -1,9 +1,10 @@
 "use client";
 
 import { X } from "lucide-react";
+import { ConvertPanel } from "@/components/tools/convert-panel";
 import { Button } from "@/components/ui/button";
 import { TOOLS } from "@/lib/tools";
-import { useActivePdf } from "@/lib/use-active-pdf";
+import { useActivePdf } from "@/lib/use-active-file";
 import { useWorkspace } from "./workspace";
 
 /**
@@ -30,7 +31,12 @@ export function RightPanel() {
           <X />
         </Button>
       </header>
-      <p className="text-muted-foreground">The options for “{current.label}” will show here once the tool is ready.</p>
+      {current.id === "convert" ? (
+        // A new PDF is a new panel, so the result of the last conversion does not follow it.
+        <ConvertPanel key={activePdf} pdfId={activePdf} />
+      ) : (
+        <p className="text-muted-foreground">The options for “{current.label}” will show here once the tool is ready.</p>
+      )}
     </aside>
   );
 }

@@ -51,14 +51,16 @@ backend/                 Go module "tinypdf", go 1.21, stdlib only
   internal/api/          REST under /api/pdfs (fields, pages, text, cut, merge, parts, images, history, convert) and /api/docs (the converted documents: docs.go)
     history.go           versions stored as history/<id>/<unixms>-<kind>.pdf
 frontend/                Next.js 16 (App Router) + Tailwind v4, static export; `next dev` proxies /api to :8080
-  app/                   layout, providers (gate + shell), page.tsx (overview), pdf/page.tsx (a PDF, ?id=)
+  app/                   layout, providers (gate + shell), page.tsx (overview), pdf/page.tsx (a PDF, ?id=), doc/page.tsx (a converted document, ?id=)
   components/auth/       sign-in gate (health + session), login form, session context
   components/shell/      app-shell (three columns), sidebar, right-panel, tab-bar, workspace (chosen tool)
   components/overview/   upload-zone, library (search + sort + grid), file-card
   components/pdf/        pdf-view (pages as SVG, download)
+  components/doc/        doc-view (a converted document: header, sheet), doc-sheet
+  components/tools/      the right-panel body of each tool (convert-panel)
   components/ui/         button, input, skeleton, spinner, empty/error state, rail-tip
   components/files-provider.tsx   the list request, read with use() under <Suspense>
-  lib/                   api.ts, auth.ts, tabs.ts (open tabs, localStorage store), tools.ts, format.ts
+  lib/                   api.ts, auth.ts, tabs.ts (open tabs, localStorage store), tools.ts (tools, formats), files.ts (kinds, hrefs), doc-dom.ts (document <-> DOM), format.ts
 ```
 
 ## Local quirks (macOS, Go 1.21)

@@ -3,7 +3,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Library } from "./library";
 import { UploadZone } from "./upload-zone";
 
-/** The first view: a box to add PDFs, and the PDFs added so far. */
+/** The first view: a box to add PDFs, and the files made so far. */
 export function Overview() {
   return (
     <div className="flex-1 overflow-auto p-6">
@@ -21,7 +21,7 @@ export function Overview() {
 /** The same toolbar and grid as the library, so nothing moves when it loads. */
 function LibrarySkeleton() {
   return (
-    <div role="status" aria-label="Loading your PDFs" className="flex flex-col gap-4">
+    <div role="status" aria-label="Loading your files" className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-3">
         <Skeleton className="h-6 w-28" />
         <Skeleton className="h-9 w-64 rounded-pill" />

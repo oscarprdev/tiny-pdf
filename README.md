@@ -1,6 +1,6 @@
 # tiny-pdf
 
-A tiny PDF platform. Upload PDFs, find them in a grid, open one to read it and download it. The tools to convert, split and merge PDFs are being added one by one.
+A tiny PDF platform. Upload PDFs, find them in a grid, open one to read it and download it, and convert it to a Word document. The tools to split and merge PDFs are being added one by one.
 
 - `frontend/`: Next.js (App Router, React 19) with Tailwind and lucide icons, built as a static export. Dark mode only.
 - `backend/`: Go standard library only. Stores PDFs in a Cloudflare R2 bucket, or in `backend/data/` when R2 is not configured.
@@ -73,7 +73,7 @@ Below `lg` (1024 px) the sidebar shrinks to icons, with a label on hover and foc
 
 ### Overview
 
-A box to drop PDFs on, or to choose from your computer (they upload one after the other), and below it a grid of everything uploaded. Search by name and sort by date, name or size above the grid. Click a PDF to open it.
+A box to drop PDFs on, or to choose from your computer (they upload one after the other), and below it a grid of every file: the PDFs and the documents made from them. Search by name and sort by date, name or size above the grid. Click a file to open it.
 
 ### A PDF
 
@@ -81,13 +81,21 @@ The main view becomes the PDF: its pages, drawn by the backend as SVG with real 
 
 The address is `/pdf?id=<id>`, so an open PDF can be reloaded or shared with whoever has access.
 
-### Tools
+### Convert
 
-Choosing a tool opens the right panel with its details. They are placeholders for now: the backend can already do each of these things (see below), and the screens for them come back one at a time.
+With a PDF open, **Convert** in the sidebar opens the right panel: pick the format (Word, `.docx`) and press **Convert**. The result is a **new file** in the overview; the PDF is never changed. The panel then offers to open the new document or download it as a `.docx`.
+
+A PDF only says where each piece of text goes, so the backend guesses the paragraphs from the lines (how far apart, how long, how big) and treats large text as headings. Pictures come along; page breaks, columns and tables do not (a table row becomes text separated by tabs). Scanned PDFs without a text layer give a document of pictures.
+
+A document opens at `/doc?id=<id>`, with its own tab like a PDF.
+
+### Split and merge
+
+These two are placeholders for now: the backend can already do them (see below), and their screens come back one at a time.
 
 ## How it works
 
-1. An upload is stored as `<timestamp>-<name>.pdf`.
+1. An upload is stored as `<timestamp>-<name>.pdf`. A conversion is stored as `docs/<timestamp>-<name>.docx.json` (the text as blocks of styled runs) with its pictures in `docs/<id>/`, and the `.docx` file is written from it on download.
 2. The backend parses the PDF (classic or compressed cross-reference tables, object streams) and draws every page as SVG.
 3. Changes are written as an **incremental update** (the original bytes stay untouched). The stored file is saved to storage, and every change is also kept as a version (`history/<id>/<timestamp>-<kind>.pdf`).
 4. Download serves the stored, already updated file.

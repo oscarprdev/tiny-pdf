@@ -7,7 +7,7 @@ import { useSession } from "@/components/auth/session";
 import { Button } from "@/components/ui/button";
 import { RailTip } from "@/components/ui/rail-tip";
 import { TOOLS } from "@/lib/tools";
-import { useActivePdf } from "@/lib/use-active-pdf";
+import { useActivePdf } from "@/lib/use-active-file";
 import { cn } from "@/lib/utils";
 import { useWorkspace } from "./workspace";
 

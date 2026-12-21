@@ -82,4 +82,42 @@
     fill: none;
     pointer-events: none;
   }
+
+  /* The text of a converted document, on a sheet that stays white like a PDF page. */
+  .doc-sheet {
+    background: var(--paper);
+    color: var(--primary-foreground);
+    font-size: 0.9375rem;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    tab-size: 4;
+    overflow-wrap: anywhere;
+    outline: none;
+  }
+  .doc-sheet > * + * {
+    margin-top: 0.75em;
+  }
+  .doc-sheet h1,
+  .doc-sheet h2,
+  .doc-sheet h3 {
+    font-weight: 600;
+    line-height: 1.25;
+  }
+  .doc-sheet h1 {
+    font-size: 1.75em;
+  }
+  .doc-sheet h2 {
+    font-size: 1.4em;
+  }
+  .doc-sheet h3 {
+    font-size: 1.15em;
+  }
+  .doc-sheet figure {
+    margin-inline: 0;
+  }
+  .doc-sheet img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+  }
 }

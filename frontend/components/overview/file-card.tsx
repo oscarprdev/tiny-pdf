@@ -1,18 +1,21 @@
-import { FileText } from "lucide-react";
 import Link from "next/link";
+import type { StoredFile } from "@/lib/api";
+import { fileHref, fileKind, KINDS } from "@/lib/files";
 import { formatDate, formatSize } from "@/lib/format";
-import type { PdfFile } from "@/lib/api";
-import { pdfHref } from "@/lib/use-active-pdf";
 
-/** A PDF in the grid. It is a real link, so it opens in a new tab with Cmd or Ctrl. */
-export function FileCard({ file }: { file: PdfFile }) {
+/** A file in the grid, a PDF or a document made from one. It is a real link, so it opens in a new tab with Cmd or Ctrl. */
+export function FileCard({ file }: { file: StoredFile }) {
+  const { icon: Icon, label } = KINDS[fileKind(file.id)];
   return (
     <Link
-      href={pdfHref(file.id)}
+      href={fileHref(file.id)}
       className="group flex min-w-0 flex-col gap-3 rounded-tile p-2 outline-none transition-colors hover:bg-accent/60 focus-visible:ring-3 focus-visible:ring-ring/50"
     >
       <div className="grid aspect-[3/4] place-items-center rounded-icon bg-secondary text-muted-foreground transition-colors group-hover:bg-accent">
-        <FileText aria-hidden="true" className="size-8" strokeWidth={1.5} />
+        <div className="flex flex-col items-center gap-2">
+          <Icon aria-hidden="true" className="size-8" strokeWidth={1.5} />
+          <span className="text-xs">{label}</span>
+        </div>
       </div>
       <div className="flex min-w-0 flex-col px-1">
         <span className="truncate font-medium" title={file.name}>

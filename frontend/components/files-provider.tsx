@@ -1,10 +1,10 @@
 "use client";
 
 import { createContext, use, useState, useTransition, type ReactNode } from "react";
-import { api, type PdfFile } from "@/lib/api";
+import { api, type StoredFile } from "@/lib/api";
 
 interface Files {
-  list: Promise<PdfFile[]>;
+  list: Promise<StoredFile[]>;
   refresh: () => void;
 }
 
@@ -35,7 +35,7 @@ function useFilesContext(): Files {
 }
 
 /** The PDFs, newest first as the backend sends them. Suspends while loading and throws when the request failed. */
-export function useFiles(): PdfFile[] {
+export function useFiles(): StoredFile[] {
   return use(useFilesContext().list);
 }
 

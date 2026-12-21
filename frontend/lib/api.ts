@@ -1,10 +1,31 @@
 import { forget, token, type AuthConfig } from "./auth";
 
-export interface PdfFile {
+export interface StoredFile {
   id: string;
   name: string;
   size: number;
   updated: string;
+}
+
+export interface DocRun {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+}
+
+/** A paragraph, a heading or a picture of a converted document. */
+export interface DocBlock {
+  kind: "p" | "h1" | "h2" | "h3" | "img";
+  runs?: DocRun[];
+  image?: string; // the name of the picture, for kind "img"
+  width?: number; // its size in points
+  height?: number;
+}
+
+export interface WordDoc {
+  source: string; // the PDF it was made from
+  blocks: DocBlock[] | null;
 }
 
 export interface Page {
@@ -71,9 +92,13 @@ export const api = {
       demo: body.demo === true,
     };
   },
-  list: () => request<PdfFile[]>("/pdfs"),
+  /** The PDFs and the documents made from them. */
+  list: async () => {
+    const [pdfs, docs] = await Promise.all([request<StoredFile[]>("/pdfs"), request<StoredFile[]>("/docs")]);
+    return [...pdfs, ...docs];
+  },
   upload: (file: File) =>
-    request<PdfFile>(`/pdfs?name=${encodeURIComponent(file.name)}`, {
+    request<StoredFile>(`/pdfs?name=${encodeURIComponent(file.name)}`, {
       method: "POST",
       body: file,
       headers: { "Content-Type": "application/pdf" },
@@ -83,4 +108,11 @@ export const api = {
     return signImages(res.pages);
   },
   downloadUrl: (id: string) => withToken(`/api/pdfs/${id}?download=1`),
+  /** Makes a new file of another format from a PDF. The PDF stays as it is. */
+  convert: (id: string, to: string) => request<StoredFile>(`/pdfs/${id}/convert?to=${encodeURIComponent(to)}`, { method: "POST" }),
+  doc: (id: string) => request<WordDoc>(`/docs/${id}`),
+  saveDoc: (id: string, doc: WordDoc) =>
+    request<StoredFile>(`/docs/${id}`, { method: "PUT", body: JSON.stringify(doc), headers: { "Content-Type": "application/json" } }),
+  docDownloadUrl: (id: string) => withToken(`/api/docs/${id}/download`),
+  docImageUrl: (id: string, name: string) => withToken(`/api/docs/${id}/images/${name}`),
 };

@@ -9,7 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api, type Page } from "@/lib/api";
 import { displayName } from "@/lib/format";
 import { openTab } from "@/lib/tabs";
-import { useActivePdf } from "@/lib/use-active-pdf";
+import { useActivePdf } from "@/lib/use-active-file";
 
 /** The detail view of the PDF in the address: its pages, and a way to download it. */
 export function PdfView() {
