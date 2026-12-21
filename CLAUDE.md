@@ -56,7 +56,7 @@ frontend/                Next.js 16 (App Router) + Tailwind v4, static export; `
   components/shell/      app-shell (three columns), sidebar, right-panel, tab-bar, workspace (chosen tool)
   components/overview/   upload-zone, library (search + sort + grid), file-card
   components/pdf/        pdf-view (pages as SVG, download)
-  components/doc/        doc-view (a converted document: header, sheet), doc-sheet
+  components/doc/        doc-view (loads a document), doc-editor (header, toolbar, sheet), doc-sheet (the contenteditable), doc-toolbar, use-autosave
   components/tools/      the right-panel body of each tool (convert-panel)
   components/ui/         button, input, skeleton, spinner, empty/error state, rail-tip
   components/files-provider.tsx   the list request, read with use() under <Suspense>

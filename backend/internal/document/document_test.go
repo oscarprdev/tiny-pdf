@@ -124,6 +124,18 @@ func TestDocxExport(t *testing.T) {
 	}
 }
 
+func TestDocxOfNothingStillHasAParagraph(t *testing.T) {
+	data, err := Docx{}.Export(&Document{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := unzip(t, data)["word/document.xml"]
+	wellFormed(t, "document.xml", doc)
+	if !strings.Contains(doc, "<w:p/>") {
+		t.Fatalf("document.xml = %s", doc)
+	}
+}
+
 func TestDocxSameImageTwice(t *testing.T) {
 	d := &Document{Blocks: []Block{
 		{Kind: Image, Image: "3.jpg", Width: 50, Height: 50},

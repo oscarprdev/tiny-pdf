@@ -1,11 +1,12 @@
 "use client";
 
-import { ChevronDown, FileText, Search, SearchX } from "lucide-react";
+import { FileText, Search, SearchX } from "lucide-react";
 import { useState } from "react";
 import { useFiles } from "@/components/files-provider";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import type { StoredFile } from "@/lib/api";
 import { FileCard } from "./file-card";
 
@@ -55,21 +56,13 @@ export function Library() {
             className="ps-10"
           />
         </div>
-        <div className="relative">
-          <select
-            aria-label="Sort files"
-            value={sort}
-            onChange={(e) => setSort(e.target.value as SortKey)}
-            className="h-9 cursor-pointer appearance-none rounded-pill bg-secondary ps-4 pe-10 text-base text-foreground sm:text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
-          >
-            {Object.entries(SORTS).map(([key, { label }]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
-          </select>
-          <ChevronDown aria-hidden="true" className="pointer-events-none absolute end-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        </div>
+        <Select aria-label="Sort files" value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
+          {Object.entries(SORTS).map(([key, { label }]) => (
+            <option key={key} value={key}>
+              {label}
+            </option>
+          ))}
+        </Select>
       </div>
 
       {shown.length === 0 ? (

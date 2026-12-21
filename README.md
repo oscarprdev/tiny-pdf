@@ -87,7 +87,11 @@ With a PDF open, **Convert** in the sidebar opens the right panel: pick the form
 
 A PDF only says where each piece of text goes, so the backend guesses the paragraphs from the lines (how far apart, how long, how big) and treats large text as headings. Pictures come along; page breaks, columns and tables do not (a table row becomes text separated by tabs). Scanned PDFs without a text layer give a document of pictures.
 
-A document opens at `/doc?id=<id>`, with its own tab like a PDF.
+### A document
+
+A document opens at `/doc?id=<id>`, with its own tab like a PDF. Its text is on a white sheet you can edit: type, use **bold**, *italic* and underline (the toolbar or Cmd/Ctrl + B, I, U) and change a paragraph into a heading. Pasting brings in plain text only. Changes save by themselves a moment after you stop typing, and the header says whether they are saved. **Download** writes the saved text as a `.docx`.
+
+Editing uses the browser's own editing (`contenteditable`), so it is a simple editor: paragraphs, three heading levels, three text styles and the pictures that came with the PDF. Lists, tables and fonts are not part of it.
 
 ### Split and merge
 
