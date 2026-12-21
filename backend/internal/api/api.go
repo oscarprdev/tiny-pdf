@@ -146,9 +146,9 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		s.text(w, r, id)
 	case sub == "merge" && r.Method == http.MethodPost:
 		s.merge(w, r, id)
-		case sub == "combine" && r.Method == http.MethodPost:
-			s.combine(w, r, id)
-		case sub == "cut" && r.Method == http.MethodPost:
+	case sub == "combine" && r.Method == http.MethodPost:
+		s.combine(w, r, id)
+	case sub == "cut" && r.Method == http.MethodPost:
 		s.cut(w, r, id)
 	case sub == "convert" && r.Method == http.MethodPost:
 		s.convert(w, r, id)
