@@ -1,15 +1,7 @@
 "use client";
 
-import Link from "next/link";
-import { buttonClass } from "@/components/ui/button";
-import { ErrorState } from "@/components/ui/error-state";
+import { FileError } from "@/components/file-error";
 
-export default function Error({ error, reset }: { error: Error; reset: () => void }) {
-  return (
-    <ErrorState title="Couldn’t open this PDF" error={error} reset={reset}>
-      <Link href="/" className={buttonClass({ variant: "ghost" })}>
-        Back to the overview
-      </Link>
-    </ErrorState>
-  );
+export default function Error({ error, reset }: { error: unknown; reset: () => void }) {
+  return <FileError noun="PDF" error={error} reset={reset} />;
 }

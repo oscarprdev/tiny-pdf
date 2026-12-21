@@ -42,6 +42,19 @@ export const BACKEND_VERSION = 12;
 
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/** A request the backend turned down, with its HTTP status. */
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+/** True when the backend has no such file: it was deleted, or the address is wrong. */
+export const isNotFound = (e: unknown) => e instanceof ApiError && e.status === 404;
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   const t = token();
@@ -58,7 +71,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.error ?? `${res.status} ${res.statusText}`);
+    throw new ApiError(body.error ?? `${res.status} ${res.statusText}`, res.status);
   }
   return res.status === 204 ? (undefined as T) : res.json();
 }

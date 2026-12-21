@@ -60,6 +60,7 @@ frontend/                Next.js 16 (App Router) + Tailwind v4, static export; `
   components/tools/      the right-panel body of each tool (convert-panel)
   components/ui/         button, input, skeleton, spinner, empty/error state, rail-tip
   components/files-provider.tsx   the list request, read with use() under <Suspense>
+  components/file-error.tsx       the error boundary body of a file's view (gone: close its tab; failed: try again)
   lib/                   api.ts, auth.ts, tabs.ts (open tabs, localStorage store), tools.ts (tools, formats), files.ts (kinds, hrefs), doc-dom.ts (document <-> DOM), format.ts
 ```
 
