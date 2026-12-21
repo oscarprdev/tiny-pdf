@@ -538,12 +538,20 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 	}
 	p := filepath.Join(s.staticDir, filepath.Clean("/"+r.URL.Path))
 	// A file, or a page of the static export (/pdf is written as pdf.html,
-	// a folder has its index.html); anything else is the overview.
+	// a folder has its index.html).
 	for _, candidate := range []string{p, p + ".html", filepath.Join(p, "index.html")} {
 		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
 			http.ServeFile(w, r, candidate)
 			return
 		}
+	}
+	// Anything else is the export's "page not found", with its status. An
+	// export without one falls back to the overview.
+	if page, err := os.ReadFile(filepath.Join(s.staticDir, "404.html")); err == nil {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusNotFound)
+		w.Write(page)
+		return
 	}
 	http.ServeFile(w, r, filepath.Join(s.staticDir, "index.html"))
 }

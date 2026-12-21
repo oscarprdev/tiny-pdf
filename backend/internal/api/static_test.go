@@ -13,7 +13,8 @@ import (
 )
 
 // The built frontend is a static Next.js export: "/" is index.html, "/pdf" is
-// pdf.html, assets are files. Anything unknown falls back to the overview.
+// pdf.html, assets are files. Without a 404.html, anything unknown falls back
+// to the overview.
 func TestStaticServesTheExport(t *testing.T) {
 	dir := t.TempDir()
 	for name, body := range map[string]string{
@@ -63,5 +64,51 @@ func TestStaticServesTheExport(t *testing.T) {
 	res.Body.Close()
 	if res.StatusCode != http.StatusBadRequest {
 		t.Errorf("GET /..%%2f..%%2fetc/passwd = %d, want 400", res.StatusCode)
+	}
+}
+
+// When the export has a 404.html, an unknown address gets it with a 404
+// status instead of the overview. Real pages are served as before.
+func TestStaticServesNotFoundPage(t *testing.T) {
+	dir := t.TempDir()
+	for name, body := range map[string]string{
+		"index.html": "overview",
+		"pdf.html":   "pdf view",
+		"404.html":   "page not found",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store, _ := storage.NewLocal(t.TempDir())
+	srv := httptest.NewServer(New(store, dir, nil))
+	defer srv.Close()
+
+	tests := []struct {
+		name       string
+		path       string
+		wantStatus int
+		wantBody   string
+	}{
+		{"the overview", "/", http.StatusOK, "overview"},
+		{"a page of the export", "/pdf?id=1-a.pdf", http.StatusOK, "pdf view"},
+		{"an unknown address", "/nowhere", http.StatusNotFound, "page not found"},
+		{"an unknown nested address", "/pdf/extra", http.StatusNotFound, "page not found"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			res, err := http.Get(srv.URL + tt.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, _ := io.ReadAll(res.Body)
+			res.Body.Close()
+			if res.StatusCode != tt.wantStatus || !strings.Contains(string(body), tt.wantBody) {
+				t.Errorf("GET %s = %d %q, want %d %q", tt.path, res.StatusCode, body, tt.wantStatus, tt.wantBody)
+			}
+			if tt.wantStatus == http.StatusNotFound && !strings.HasPrefix(res.Header.Get("Content-Type"), "text/html") {
+				t.Errorf("GET %s Content-Type = %q, want text/html", tt.path, res.Header.Get("Content-Type"))
+			}
+		})
 	}
 }
