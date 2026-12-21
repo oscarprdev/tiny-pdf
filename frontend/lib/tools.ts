@@ -15,6 +15,14 @@ export const TOOLS: readonly Tool[] = [
 
 export type ToolId = Tool["id"];
 
+export type SplitMode = "pages" | "ranges";
+
+/** The ways to split a PDF. The id is the mode the backend is asked for. */
+export const SPLIT_MODES: readonly { id: SplitMode; label: string; hint: string }[] = [
+  { id: "pages", label: "Every page", hint: "One PDF for each page." },
+  { id: "ranges", label: "Page ranges", hint: "Choose the pages for each PDF." },
+];
+
 export interface Format {
   id: "docx";
   label: string;

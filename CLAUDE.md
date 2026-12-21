@@ -46,10 +46,12 @@ backend/                 Go module "tinypdf", go 1.21, stdlib only
     rewrite.go                  full rewrite to compact incremental updates
     merge.go parts.go           append another PDF; list, split, move, remove the PDFs of a document
     cut.go                      move a piece of a page: white patch + clipped copy of the page content
+    extract_pages.go            take pages out as a new, standalone PDF (the Split tool)
     extract.go                  text and images as a flowing document: lines, paragraphs and headings are guessed from positions
   internal/save/         save.Target: where Save puts a real copy of a file under its name (Bucket: my-r2-bucket root, Off)
   internal/document/     the editable text of a converted PDF (blocks of styled runs), the Exporter interface, and docx.go (Word files)
-  internal/api/          REST under /api/pdfs (fields, pages, text, cut, merge, parts, images, history, convert, save) and /api/docs (the converted documents: docs.go)
+  internal/api/          REST under /api/pdfs (fields, pages, text, cut, merge, parts, images, history, convert, split, save) and /api/docs (the converted documents: docs.go)
+    split.go             split: new PDFs from page ranges or every page (the PDF is only read)
     manage.go            rename (PATCH: the name is part of the id, so the file moves) and delete of documents
     history.go           versions stored as history/<id>/<unixms>-<kind>.pdf
 frontend/                Next.js 16 (App Router) + Tailwind v4, static export; `next dev` proxies /api to :8080
@@ -59,7 +61,7 @@ frontend/                Next.js 16 (App Router) + Tailwind v4, static export; `
   components/overview/   upload-zone, library (search + sort + grid), file-card (⋯ menu), file-dialogs (edit name, save to bucket, delete)
   components/pdf/        pdf-view (pages as SVG, download)
   components/doc/        doc-view (loads a document), doc-editor (header, toolbar, sheet), doc-sheet (the contenteditable), doc-toolbar, use-autosave
-  components/tools/      the right-panel body of each tool (convert-panel)
+  components/tools/      the right-panel body of each tool (convert-panel, split-panel)
   components/ui/         button, input, skeleton, spinner, empty/error state, rail-tip, menu (popover API), dialog (<dialog> showModal)
   components/files-provider.tsx   the list request, read with use() under <Suspense>
   components/file-error.tsx       the error boundary body of a file's view (gone: close its tab; failed: try again)

@@ -1,6 +1,6 @@
 # tiny-pdf
 
-A tiny PDF platform. Upload PDFs, find them in a grid, open one to read it and download it, and convert it to a Word document. The tools to split and merge PDFs are being added one by one.
+A tiny PDF platform. Upload PDFs, find them in a grid, open one to read it and download it, convert it to a Word document, and split it into new PDFs. The tool to merge PDFs is being added.
 
 - `frontend/`: Next.js (App Router, React 19) with Tailwind and lucide icons, built as a static export. Dark mode only.
 - `backend/`: Go standard library only. Stores PDFs in a Cloudflare R2 bucket, or in `backend/data/` when R2 is not configured.
@@ -95,9 +95,13 @@ A document opens at `/doc?id=<id>`, with its own tab like a PDF. Its text is on 
 
 Editing uses the browser's own editing (`contenteditable`), so it is a simple editor: paragraphs, three heading levels, three text styles and the pictures that came with the PDF. Lists, tables and fonts are not part of it.
 
-### Split and merge
+### Split
 
-These two are placeholders for now: the backend can already do them (see below), and their screens come back one at a time.
+With a PDF open, **Split** in the sidebar opens the right panel. Choose **Every page** (one PDF for each page) or **Page ranges** and type the pages, like `1-3, 5, 7-9`: each range becomes its own PDF. The results are **new files** in the overview, named after the PDF (`report-page-4.pdf`, `report-pages-1-3.pdf`), and the PDF is never changed. The panel lists them so each can be opened. Up to 100 PDFs at a time. A new PDF keeps the form fields that have a widget on its pages, and loses bookmarks and links that jump to pages it doesn't have.
+
+### Merge
+
+A placeholder for now: the backend can already do it (see below), and its screen comes back later.
 
 ## How it works
 
@@ -139,6 +143,7 @@ These features have no screen in the new UI yet. They are tested and available t
 | `POST` | `/api/pdfs/{id}/parts/{n}/split` | Make each page of the n-th PDF a PDF of its own |
 | `DELETE` | `/api/pdfs/{id}/parts/{n}` | Remove the n-th PDF of a merged document |
 | `GET` | `/api/pdfs/{id}/images/{n}` | An image embedded in the PDF |
+| `POST` | `/api/pdfs/{id}/split` | Make new PDFs from pages: `{"mode": "pages"}` or `{"mode": "ranges", "ranges": "1-3, 5"}`. Replies with the new files; the PDF is not touched |
 | `POST` | `/api/pdfs/{id}/convert?to=docx` | Create a document from the PDF (a new file, the PDF is not touched) |
 | `GET` | `/api/pdfs/{id}/history` | Versions, newest first |
 | `GET` | `/api/pdfs/{id}/history/{version}` | That version's PDF (`?download=1` for an attachment) |
