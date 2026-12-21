@@ -139,6 +139,7 @@ These features have no screen in the new UI yet. They are tested and available t
 | `POST` | `/api/pdfs/{id}/text` | Start a text edit from a selection, or change one (`{"page", "edit", "text"}`) |
 | `POST` | `/api/pdfs/{id}/cut` | Move a piece of a page: `{"page", "x", "y", "w", "h", "dx", "dy"}`, all fractions of the page as shown |
 | `POST` | `/api/pdfs/{id}/merge` | Append another PDF to the end: `?source={id}` for a stored one, or a raw PDF body |
+| `POST` | `/api/pdfs/{id}/combine` | Make a new PDF from this one followed by others: `{"sources": ["{id}", ...]}`, up to 20. Replies with the new file; none of the PDFs is touched |
 | `POST` | `/api/pdfs/{id}/parts/{n}/move?to={k}` | Move the n-th PDF of a merged document to position k |
 | `POST` | `/api/pdfs/{id}/parts/{n}/split` | Make each page of the n-th PDF a PDF of its own |
 | `DELETE` | `/api/pdfs/{id}/parts/{n}` | Remove the n-th PDF of a merged document |
