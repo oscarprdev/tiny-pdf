@@ -2,6 +2,7 @@
 
 import { X } from "lucide-react";
 import { ConvertPanel } from "@/components/tools/convert-panel";
+import { MergePanel } from "@/components/tools/merge-panel";
 import { SplitPanel } from "@/components/tools/split-panel";
 import { Button } from "@/components/ui/button";
 import { TOOLS } from "@/lib/tools";
@@ -38,7 +39,7 @@ export function RightPanel() {
       ) : current.id === "split" ? (
         <SplitPanel key={activePdf} pdfId={activePdf} />
       ) : (
-        <p className="text-muted-foreground">The options for “{current.label}” will show here once the tool is ready.</p>
+        <MergePanel key={activePdf} pdfId={activePdf} />
       )}
     </aside>
   );

@@ -1,6 +1,6 @@
 # tiny-pdf
 
-A tiny PDF platform. Upload PDFs, find them in a grid, open one to read it and download it, convert it to a Word document, and split it into new PDFs. The tool to merge PDFs is being added.
+A tiny PDF platform. Upload PDFs, find them in a grid, open one to read it and download it, convert it to a Word document, split it into new PDFs, and merge PDFs into a new one.
 
 - `frontend/`: Next.js (App Router, React 19) with Tailwind and lucide icons, built as a static export. Dark mode only.
 - `backend/`: Go standard library only. Stores PDFs in a Cloudflare R2 bucket, or in `backend/data/` when R2 is not configured.
@@ -101,7 +101,7 @@ With a PDF open, **Split** in the sidebar opens the right panel. Choose **Every 
 
 ### Merge
 
-A placeholder for now: the backend can already do it (see below), and its screen comes back later.
+With a PDF open, **Merge** in the sidebar opens the right panel with the other PDFs of your library. Tick the ones to add: they go after the open PDF in the order you tick them, and a number on each shows its place (up to 20 at a time). Press **Merge** to make a **new PDF** named after the open one (`report-merged.pdf`). The PDFs that went in are never changed, and the panel links to the new one. Form fields of every PDF stay fillable.
 
 ## How it works
 
@@ -119,7 +119,7 @@ These features have no screen in the new UI yet. They are tested and available t
 - **Edit text.** A line of text is replaced and the text that follows it on the line moves to make room. The edit is wrapped in a `/TinyEdit` marked-content sequence inside the page, so it can be changed again later, even after a reload. New text reuses the original font when it has every character, otherwise it falls back to Helvetica. Text that follows the edit closely (a space apart) moves with it; columns and other lines stay put. When the new text would run into a column or past the right edge, it is squeezed horizontally (down to 40%) instead.
 - **Fill forms.** Text, checkbox, radio and choice fields, with fresh appearance streams so every viewer shows the values. The page marks each fillable field (`<rect class="ff" data-f=…>`).
 - **Move a piece of a page.** A rectangle of a page moves to another place on it, and the old place turns white. A copy of the page content is stored in the PDF and drawn again, clipped to the piece and shifted. Text inside a moved piece is a picture of the text from then on.
-- **Merge.** Append the pages of another PDF. Form fields of the added PDF stay fillable; a name already taken becomes `name (2)`.
+- **Merge in place.** Append the pages of another PDF to a PDF, which changes it (the Merge tool makes a new PDF instead). Form fields of the added PDF stay fillable; a name already taken becomes `name (2)`.
 - **Split, reorder and remove** the PDFs a merged document is made of. A removal rewrites the file without the removed PDF.
 - **History.** Every version can be viewed, compared with the one before, downloaded and restored. Edits made less than a minute after the previous one merge into one version. A restore is itself a version. Deleting a PDF deletes its history.
 
