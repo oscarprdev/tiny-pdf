@@ -29,7 +29,7 @@ const maxUpload = 25 << 20 // 25 MB
 
 // Version is bumped whenever the frontend needs new endpoints, so the UI
 // can tell when it is talking to an older backend that is still running.
-const Version = 12
+const Version = 13
 
 var (
 	validID = regexp.MustCompile(`^[0-9]+-[A-Za-z0-9._-]+\.pdf$`)
@@ -126,6 +126,8 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		s.download(w, r, id)
 	case sub == "" && r.Method == http.MethodDelete:
 		s.delete(w, r, id)
+	case sub == "" && r.Method == http.MethodPatch:
+		s.rename(w, r, id)
 	case sub == "fields" && r.Method == http.MethodGet:
 		s.fields(w, r, id)
 	case sub == "fields" && r.Method == http.MethodPut:
@@ -178,10 +180,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	name := unsafe.ReplaceAllString(strings.TrimSuffix(filepath.Base(r.URL.Query().Get("name")), ".pdf"), "-")
-	if name = strings.Trim(name, "-."); name == "" {
-		name = "document"
-	}
+	name := cleanName(r.URL.Query().Get("name"), ".pdf")
 	sum := sha256.Sum256(append([]byte(name+"\x00"), data...))
 	s.upMu.Lock()
 	defer s.upMu.Unlock()

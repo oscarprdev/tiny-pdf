@@ -127,7 +127,7 @@ func TestDocumentsRefuseWhatTheyCannotDo(t *testing.T) {
 	c.call(http.MethodGet, "/api/docs/..%2f"+up.ID, nil, http.StatusBadRequest)
 	c.call(http.MethodGet, "/api/docs/1-x.rtf", nil, http.StatusBadRequest)
 	c.call(http.MethodGet, "/api/docs/1-gone.docx", nil, http.StatusNotFound)
-	c.call(http.MethodDelete, "/api/docs/"+conv.ID, nil, http.StatusMethodNotAllowed)
+	c.call(http.MethodPost, "/api/docs/"+conv.ID, nil, http.StatusMethodNotAllowed)
 
 	// A save needs a document that exists, a body that makes sense and valid blocks.
 	good := document.Document{Blocks: []document.Block{{Kind: document.Paragraph, Runs: []document.Run{{Text: "x"}}}}}

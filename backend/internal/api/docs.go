@@ -134,6 +134,10 @@ func (s *Server) docs(w http.ResponseWriter, r *http.Request) {
 		}
 	case sub == "" && r.Method == http.MethodPut:
 		s.saveDoc(w, r, id)
+	case sub == "" && r.Method == http.MethodPatch:
+		s.renameDoc(w, r, id)
+	case sub == "" && r.Method == http.MethodDelete:
+		s.deleteDoc(w, r, id)
 	case sub == "download" && r.Method == http.MethodGet:
 		s.downloadDoc(w, r, id)
 	case strings.HasPrefix(sub, "images/") && r.Method == http.MethodGet:
