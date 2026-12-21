@@ -9,13 +9,15 @@ import { Spinner } from "@/components/ui/spinner";
 import { api, errorText, type StoredFile } from "@/lib/api";
 import { docHref } from "@/lib/files";
 import { displayName, formatSize } from "@/lib/format";
+import { openTab } from "@/lib/tabs";
 import { FORMATS } from "@/lib/tools";
 
 type Result = { status: "idle" } | { status: "done"; file: StoredFile } | { status: "error"; message: string };
 
 /**
  * Choose a format, convert. The result is a new file in the library, so the
- * PDF is never changed; the panel offers to edit it or download it.
+ * PDF is never changed. The new file gets a tab right away, and the panel
+ * offers to edit it or download it.
  */
 export function ConvertPanel({ pdfId }: { pdfId: string }) {
   const refresh = useRefreshFiles();
@@ -23,6 +25,7 @@ export function ConvertPanel({ pdfId }: { pdfId: string }) {
     try {
       const file = await api.convert(pdfId, String(form.get("format")));
       refresh();
+      openTab(file.id);
       return { status: "done", file };
     } catch (e) {
       return { status: "error", message: errorText(e) };
