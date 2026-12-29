@@ -8,10 +8,10 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 	"time"
 
-	"tinypdf/internal/pdf"
 	"tinypdf/internal/storage"
 )
 
@@ -79,15 +79,42 @@ func TestOnlySoManyBodiesAreHeldAtOnce(t *testing.T) {
 			srv := httptest.NewServer(s)
 			t.Cleanup(srv.Close)
 			for range tt.holding {
-				stalledPost(t, srv, "/api/pdfs?name=a.pdf", "Authorization: Bearer ana-bodies\r\n")
+				stalled(t, srv, "POST", "/api/pdfs?name=a.pdf", 2<<20, "Authorization: Bearer ana-bodies\r\n")
 			}
 			time.Sleep(200 * time.Millisecond) // they are in
 
-			res := post(t, srv.URL+"/api/pdfs?name=b.pdf", bytes.NewReader(pdf.Sample(false)), "Authorization", "Bearer "+tt.who)
+			res := post(t, srv.URL+"/api/pdfs?name=b.pdf", bytes.NewReader(padded(2<<20)), "Authorization", "Bearer "+tt.who)
 			if res.StatusCode != tt.want {
 				t.Errorf("status = %d, want %d", res.StatusCode, tt.want)
 			}
 		})
+	}
+}
+
+// Autosave and rename send little, so uploads under way do not hold them back.
+func TestSmallChangesDoNotWaitForUploads(t *testing.T) {
+	s := New(testStore(t), "", signIn(t))
+	id := uploaded(t, as(t, s, "ana-small"))
+	srv := httptest.NewServer(s)
+	t.Cleanup(srv.Close)
+	for range bodySlotsPerUser {
+		stalled(t, srv, "POST", "/api/pdfs?name=a.pdf", 2<<20, "Authorization: Bearer ana-small\r\n")
+	}
+	time.Sleep(200 * time.Millisecond) // they are in
+
+	as(t, s, "ana-small").call("PATCH", "/api/pdfs/"+id, map[string]string{"name": "b"}, http.StatusOK)
+}
+
+// A request that takes no body must not have one read, or it would hold memory
+// without counting against any limit.
+func TestABodyNobodyAskedForIsNotRead(t *testing.T) {
+	s := New(testStore(t), "", nil).WithPDFWorker(NewPDFSubprocess(os.Args[0], PDFWorkerArg))
+	srv := httptest.NewServer(s)
+	t.Cleanup(srv.Close)
+
+	status, err := answer(stalled(t, srv, "GET", "/api/pdfs/1-none.pdf/pages", 20<<20, ""), 3*time.Second)
+	if err != nil || status != http.StatusNotFound {
+		t.Errorf("status %d, %v", status, err)
 	}
 }
 

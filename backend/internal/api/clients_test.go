@@ -33,8 +33,14 @@ func dial(t *testing.T, srv *httptest.Server) net.Conn {
 // then nothing.
 func stalledPost(t *testing.T, srv *httptest.Server, path, headers string) net.Conn {
 	t.Helper()
+	return stalled(t, srv, "POST", path, 100000, headers)
+}
+
+// stalled is a request of any method that declares length bytes and sends three.
+func stalled(t *testing.T, srv *httptest.Server, method, path string, length int, headers string) net.Conn {
+	t.Helper()
 	conn := dial(t, srv)
-	fmt.Fprintf(conn, "POST %s HTTP/1.1\r\nHost: tiny\r\nContent-Length: 100000\r\n%s\r\nabc", path, headers)
+	fmt.Fprintf(conn, "%s %s HTTP/1.1\r\nHost: tiny\r\nContent-Length: %d\r\n%s\r\nabc", method, path, length, headers)
 	return conn
 }
 
