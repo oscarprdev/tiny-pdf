@@ -22,8 +22,11 @@ const (
 )
 
 // The "C" collation orders keys by their bytes, as the other providers do,
-// and lets the primary key serve prefix searches.
-const createTable = `CREATE TABLE IF NOT EXISTS tinypdf_files (
+// and lets the primary key serve prefix searches. IF NOT EXISTS alone fails
+// when several servers start at once, so they take turns: the statements run
+// as one transaction, which holds the lock until the table is there.
+const createTable = `SELECT pg_advisory_xact_lock(hashtext('tinypdf_files'));
+CREATE TABLE IF NOT EXISTS tinypdf_files (
 	key        text COLLATE "C" PRIMARY KEY,
 	data       bytea NOT NULL,
 	updated_at timestamptz NOT NULL DEFAULT now()
