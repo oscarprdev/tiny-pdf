@@ -68,3 +68,39 @@ func (b *pacedBody) Read(p []byte) (int, error) {
 	}
 	return n, err
 }
+
+// The most written to the connection under one deadline.
+const writeChunk = 64 << 10
+
+// pacedWriter moves the connection's write deadline along as a reply is read.
+type pacedWriter struct {
+	http.ResponseWriter
+	conn  *http.ResponseController
+	pace  pace
+	start time.Time
+	n     int64
+}
+
+// pacedWrite makes the reader of w keep up with p.
+func pacedWrite(w http.ResponseWriter, p pace) *pacedWriter {
+	return &pacedWriter{ResponseWriter: w, conn: http.NewResponseController(w), pace: p}
+}
+
+func (w *pacedWriter) Write(p []byte) (written int, err error) {
+	for err == nil && written < len(p) {
+		chunk := p[written:min(written+writeChunk, len(p))]
+		now := time.Now()
+		if w.start.IsZero() {
+			w.start = now
+		}
+		w.conn.SetWriteDeadline(w.pace.deadline(w.start, now, w.n+int64(len(chunk))))
+		var n int
+		n, err = w.ResponseWriter.Write(chunk)
+		w.n += int64(n)
+		written += n
+	}
+	return written, err
+}
+
+// Unwrap lets http.ResponseController reach the connection.
+func (w *pacedWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }

@@ -17,13 +17,12 @@ const (
 // Guests: POST /api/guest.
 const (
 	maxGuestRequest = 64 << 20  // files and body of one request
-	maxGuestMemory  = 256 << 20 // those plus everything the request makes
-	maxGuestImages  = 64 << 20  // pictures written into the pages of one view
+	maxGuestMemory  = 128 << 20 // those plus everything the request makes
+	maxGuestImages  = 40 << 20  // pictures written into the pages of one view
 	maxGuestParts   = 10_000    // parts of one request, mostly pictures of a document
 	guestSlots      = 4         // guest requests held at once
 
 	guestSlotsPerClient = 2 // of those, for one address
-	guestDeadline       = 2 * time.Minute
 )
 
 // The processes guest requests are worked on in.
@@ -35,9 +34,12 @@ const (
 	maxWorkerStack  = 64 << 20
 )
 
-// What the server holds of one guest reply, and what its multipart framing may
-// add on top. A variable, so tests can lower it.
-var maxGuestReply = maxGuestMemory + 32<<20
+// What one guest reply may carry, the result and every changed file, as the
+// server holds it until the guest has read it. A variable, so tests can lower it.
+var maxGuestReply = 64 << 20
+
+// What the multipart framing of a reply may add to that.
+const guestReplyFraming = 4 << 20
 
 // How fast a reply must be read.
 var replyPace = pace{idle: time.Minute, grace: 10 * time.Second, minRate: 32 << 10, max: 12 * time.Minute}

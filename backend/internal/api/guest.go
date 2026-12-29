@@ -13,7 +13,6 @@ import (
 	"net/textproto"
 	"regexp"
 	"strings"
-	"time"
 
 	"tinypdf/internal/auth"
 	"tinypdf/internal/document"
@@ -83,12 +82,13 @@ func (s *Server) guest(w http.ResponseWriter, r *http.Request) {
 
 	res, err := s.guestRunner.Run(r.Context(), r.Header.Get("Content-Type"), body)
 	// A slow reader must not keep the slot either.
-	conn := http.NewResponseController(w)
-	conn.SetWriteDeadline(time.Now().Add(guestDeadline))
+	w = pacedWrite(w, s.replyPace)
 	w.Header().Set("Cache-Control", "no-store")
 	switch {
 	case errors.Is(err, errWorkerBusy):
 		fail(w, http.StatusServiceUnavailable, guestBusy)
+	case errors.Is(err, errWorkerReply):
+		fail(w, http.StatusRequestEntityTooLarge, guestTooBig)
 	case errors.Is(err, errWorkerTimeout):
 		fail(w, http.StatusUnprocessableEntity, "This file took too long to work on.")
 	case errors.Is(err, errWorkerMemory):
@@ -209,6 +209,21 @@ func writeGuestResult(ctx context.Context, w http.ResponseWriter, mem *storage.M
 		fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	// Nothing is written before it is known that all of it fits.
+	size := res.body.Len()
+	left, changed := map[string]bool{}, map[string][]byte{}
+	for _, o := range objs {
+		left[o.Key] = true
+		data, err := mem.Get(ctx, o.Key)
+		if before, ok := sent[o.Key]; err == nil && !(ok && bytes.Equal(before, data)) {
+			changed[o.Key] = data
+			size += len(data)
+		}
+	}
+	if size > maxGuestReply {
+		fail(w, http.StatusRequestEntityTooLarge, guestTooBig)
+		return
+	}
 	out := multipart.NewWriter(w)
 	w.Header().Set("Content-Type", out.FormDataContentType())
 	write := func(name, contentType string, data []byte) {
@@ -224,11 +239,8 @@ func writeGuestResult(ctx context.Context, w http.ResponseWriter, mem *storage.M
 		contentType = "application/octet-stream"
 	}
 	write("result", contentType, res.body.Bytes())
-	left := map[string]bool{}
 	for _, o := range objs {
-		left[o.Key] = true
-		data, err := mem.Get(ctx, o.Key)
-		if before, ok := sent[o.Key]; err == nil && !(ok && bytes.Equal(before, data)) {
+		if data, ok := changed[o.Key]; ok {
 			write("file:"+o.Key, "application/octet-stream", data)
 		}
 	}

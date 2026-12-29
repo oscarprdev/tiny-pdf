@@ -35,6 +35,7 @@ var (
 	errWorkerTimeout = errors.New("the request took too long")
 	errWorkerMemory  = errors.New("the request needs too much to work on")
 	errWorkerFailed  = errors.New("the request could not be worked on")
+	errWorkerReply   = errors.New("the answer is too large to hold")
 )
 
 // GuestReply is the answer to a guest request.
@@ -71,7 +72,7 @@ type Subprocess struct {
 
 // NewSubprocess runs the program at path, which must call GuestWorker.
 func NewSubprocess(path string, args ...string) *Subprocess {
-	return &Subprocess{path: path, args: args, workers: make(chan struct{}, guestWorkers), reply: maxGuestReply, wait: guestQueueWait, timeout: guestTimeout}
+	return &Subprocess{path: path, args: args, workers: make(chan struct{}, guestWorkers), reply: maxGuestReply + guestReplyFraming, wait: guestQueueWait, timeout: guestTimeout}
 }
 
 // Run waits for a free worker, sends it the request and reads its answer. The
@@ -92,7 +93,7 @@ func (p *Subprocess) Run(ctx context.Context, contentType string, body []byte) (
 	cmd := exec.CommandContext(ctx, p.path, p.args...)
 	cmd.Env = []string{} // empty, as nil would pass the server's own on
 	cmd.Stdin = io.MultiReader(strings.NewReader(contentType+"\n"), bytes.NewReader(body))
-	out := &capped{limit: maxGuestReply}
+	out := &capped{limit: p.reply}
 	cmd.Stdout = out // stderr is left nil, which discards it
 	cmd.WaitDelay = time.Second
 
@@ -101,7 +102,9 @@ func (p *Subprocess) Run(ctx context.Context, contentType string, body []byte) (
 	switch {
 	case ctx.Err() != nil:
 		return GuestReply{}, errWorkerTimeout
-	case out.over || errors.As(err, &exit): // out of memory or stack, or killed
+	case out.over:
+		return GuestReply{}, errWorkerReply
+	case errors.As(err, &exit): // out of memory or stack, or killed
 		return GuestReply{}, errWorkerMemory
 	case err != nil:
 		log.Printf("guest worker: %v", err) // it did not start: nothing about the file
