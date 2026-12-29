@@ -93,6 +93,11 @@ func (s *Server) record(ctx context.Context, id string, before, after []byte, ki
 		}
 	}
 	n := len(vers)
+	// Versions are ordered by their time in milliseconds, so two made within
+	// one would list in either order: a new one is always later than the last.
+	if n > 0 && now.UnixMilli() <= vers[n-1].Time.UnixMilli() {
+		now = vers[n-1].Time.Add(time.Millisecond)
+	}
 	switch {
 	case n == 0 && before != nil:
 		put(fmt.Sprintf("%d-upload", now.UnixMilli()-1), before)
