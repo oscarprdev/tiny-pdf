@@ -199,15 +199,16 @@ func (d *Doc) walk(o Object, parent string, in inherited, out *[]*field, visited
 }
 
 func (d *Doc) textValue(o Object) string {
-	switch v := d.Resolve(o).(type) {
+	v := d.Resolve(o)
+	// Several selected values: the first. One level only, as a list can hold itself.
+	if a, ok := v.(Array); ok && len(a) > 0 {
+		v = d.Resolve(a[0])
+	}
+	switch v := v.(type) {
 	case String:
 		return decodeText(v)
 	case Name:
 		return string(v)
-	case Array:
-		if len(v) > 0 {
-			return d.textValue(v[0])
-		}
 	}
 	return ""
 }

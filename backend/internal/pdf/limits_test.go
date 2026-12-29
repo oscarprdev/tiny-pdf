@@ -34,3 +34,25 @@ func TestDecodeRefusesAStreamThatInflatesTooFar(t *testing.T) {
 		t.Fatalf("decode = %q, %v", out, err)
 	}
 }
+
+func TestFormValueThatContainsItself(t *testing.T) {
+	d := openSource(t, `%PDF-1.7
+1 0 obj <</Type/Catalog/Pages 2 0 R/AcroForm<</Fields[3 0 R]>>>> endobj
+2 0 obj <</Type/Pages/Kids[]>> endobj
+3 0 obj <</FT/Tx/T(a)/V 4 0 R>> endobj
+4 0 obj [4 0 R] endobj
+trailer <</Root 1 0 R>>
+%%EOF`)
+	if fields := d.Fields(); len(fields) != 1 || fields[0].Value != "" {
+		t.Fatalf("fields = %+v", fields)
+	}
+}
+
+func openSource(t *testing.T, src string) *Doc {
+	t.Helper()
+	d, err := Open([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
