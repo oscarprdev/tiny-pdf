@@ -79,7 +79,7 @@ func TestEachUserHasAStorageQuota(t *testing.T) {
 	run := time.Now().UnixNano()
 
 	t.Run("full", func(t *testing.T) {
-		s := New(store, "", signIn(t)).WithQuota(5 * size)
+		s := New(store, "", signIn(t)).WithQuota(4*size + 100) // two uploads and nothing else
 		ana, ben := as(t, s, fmt.Sprintf("ana-%d", run)), as(t, s, fmt.Sprintf("ben-%d", run))
 		a := upload(ana, "a", sample)
 		upload(ana, "b", sample)
@@ -103,7 +103,7 @@ func TestEachUserHasAStorageQuota(t *testing.T) {
 	})
 
 	t.Run("no room for the version", func(t *testing.T) {
-		s := New(store, "", signIn(t)).WithQuota(3*size + size/2)
+		s := New(store, "", signIn(t)).WithQuota(3*size + 100) // the edited file fits, its version with it does not
 		ana := as(t, s, fmt.Sprintf("cleo-%d", run))
 		a := upload(ana, "a", sample)
 		ana.call("PUT", "/api/pdfs/"+a+"/fields", map[string]string{"name": "Linus"}, http.StatusInsufficientStorage)
@@ -128,6 +128,46 @@ func TestEachUserHasAStorageQuota(t *testing.T) {
 		ana.call("DELETE", "/api/docs/1-b.docx", nil, http.StatusNoContent)
 	})
 
+	// Removing a PDF from a merged file shrinks it, so a user over the limit may
+	// do it, and the history entry must be written too.
+	for name, subprocess := range map[string]bool{"a smaller file keeps its version": false, "a smaller file keeps its version through a worker": true} {
+		t.Run(name, func(t *testing.T) {
+			user := fmt.Sprintf("gus-%t-%d", subprocess, run)
+			ana := as(t, New(store, "", signIn(t)), user)
+			a, b := upload(ana, "a", pagesFixture(1)), upload(ana, "b", pagesFixture(30))
+			ana.call("POST", "/api/pdfs/"+a+"/merge?source="+b, nil, http.StatusOK)
+			before := len(ana.history(a))
+
+			s := New(store, "", signIn(t)).WithQuota(10)
+			if subprocess {
+				s.WithPDFWorker(NewPDFSubprocess(os.Args[0], PDFWorkerArg))
+			}
+			over := as(t, s, user)
+			over.call("DELETE", "/api/pdfs/"+a+"/parts/1", nil, http.StatusOK)
+			if got := over.history(a); len(got) != before+1 {
+				t.Errorf("history = %q, want %d versions", kinds(got), before+1)
+			}
+		})
+	}
+
+	// Edits made close together share one version, so they need no second copy.
+	t.Run("an edit that joins the last version", func(t *testing.T) {
+		user := fmt.Sprintf("hal-%d", run)
+		ana := as(t, New(store, "", signIn(t)), user)
+		a := upload(ana, "a", sample)
+		ana.call("PUT", "/api/pdfs/"+a+"/fields", map[string]string{"name": "Linus"}, http.StatusOK)
+		objs, err := storage.PerOwner(store).List(storage.WithOwner(context.Background(), user), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var used int64
+		for _, o := range objs {
+			used += o.Size
+		}
+		tight := as(t, New(store, "", signIn(t)).WithQuota(used+100), user)
+		tight.call("PUT", "/api/pdfs/"+a+"/fields", map[string]string{"name": "Lynus"}, http.StatusOK)
+	})
+
 	t.Run("requests at once", func(t *testing.T) {
 		s := New(store, "", signIn(t)).WithQuota(5 * size)
 		ana := as(t, s, fmt.Sprintf("eve-%d", run))
@@ -147,7 +187,7 @@ func TestEachUserHasAStorageQuota(t *testing.T) {
 
 	t.Run("through a worker", func(t *testing.T) {
 		three := pagesFixture(3)
-		s := New(store, "", signIn(t)).WithQuota(int64(2*len(three))+10).WithPDFWorker(NewPDFSubprocess(os.Args[0], PDFWorkerArg))
+		s := New(store, "", signIn(t)).WithQuota(int64(2*len(three)) + 10).WithPDFWorker(NewPDFSubprocess(os.Args[0], PDFWorkerArg))
 		ana := as(t, s, fmt.Sprintf("fay-%d", run))
 		a := upload(ana, "a", three)
 		ana.call("POST", "/api/pdfs/"+a+"/split", map[string]string{"mode": "pages"}, http.StatusInsufficientStorage)
