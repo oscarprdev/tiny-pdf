@@ -35,6 +35,14 @@ export interface Page {
   svg: string; // the page drawn as SVG by the backend
 }
 
+/** What the signed-in user may do beyond their own files, as the backend says. */
+export interface Access {
+  admin: boolean;
+  save: boolean; // Save can put a copy of a file in the bucket
+}
+
+export const NO_ACCESS: Access = { admin: false, save: false };
+
 /** Fired when the backend turns a request down because the session is gone. */
 export const SIGNED_OUT = "tinypdf:signed-out";
 
@@ -104,9 +112,9 @@ export const api = {
       version: Number(body.version) || 1,
       auth: (body.auth ?? null) as AuthConfig | null,
       demo: body.demo === true,
-      save: body.save === true, // Save can put a copy in the bucket
     };
   },
+  me: () => request<Access>("/me"),
   /** The PDFs and the documents made from them. */
   list: async () => {
     const [pdfs, docs] = await Promise.all([request<StoredFile[]>("/pdfs"), request<StoredFile[]>("/docs")]);

@@ -16,11 +16,11 @@ type Action = "edit" | "save" | "delete";
  * A file in the grid, a PDF or a document made from one. The card is a real
  * link, so it opens in a new tab with Cmd or Ctrl. The three-dots menu over
  * its corner (shown on hover or focus, always on touch) edits the name,
- * saves a copy to the bucket or deletes it, each through a dialog.
+ * deletes it, or for an admin saves a copy to the bucket, each through a dialog.
  */
 export function FileCard({ file }: { file: StoredFile }) {
   const { icon: Icon, label } = KINDS[fileKind(file.id)];
-  const { canSave } = useSession();
+  const { admin, canSave } = useSession();
   const [action, setAction] = useState<Action | null>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
 
@@ -57,12 +57,15 @@ export function FileCard({ file }: { file: StoredFile }) {
         className="absolute end-4 top-4 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100"
         items={[
           { label: "Edit", icon: Pencil, onSelect: () => setAction("edit") },
-          { label: "Save", icon: CloudUpload, onSelect: () => setAction("save"), disabled: !canSave, hint: canSave ? undefined : "Not set up" },
+          // Only an admin is offered the bucket; the backend refuses everyone else.
+          ...(admin
+            ? [{ label: "Save", icon: CloudUpload, onSelect: () => setAction("save"), disabled: !canSave, hint: canSave ? undefined : "Not set up" }]
+            : []),
           { label: "Delete", icon: Trash2, onSelect: () => setAction("delete"), destructive: true },
         ]}
       />
       {action === "edit" && <RenameDialog file={file} onClose={close} />}
-      {action === "save" && <SaveDialog file={file} onClose={close} />}
+      {action === "save" && admin && <SaveDialog file={file} onClose={close} />}
       {action === "delete" && <DeleteDialog file={file} onClose={close} />}
     </div>
   );
