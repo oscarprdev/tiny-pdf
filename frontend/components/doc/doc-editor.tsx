@@ -28,9 +28,9 @@ export function DocEditor({ id, doc }: { id: string; doc: WordDoc }) {
   return (
     <>
       <DocHeader name={displayName(id)}>
-        <p role="status" className={cn("text-xs", state === "error" ? "text-destructive" : "text-muted-foreground")} title={state === "error" ? error : undefined}>
+        <p role="status" className={cn("text-xs", state === "error" ? "text-destructive" : "text-muted-foreground")}>
           {STATUS[state]}
-          {state === "error" && <span className="sr-only"> {error}</span>}
+          {state === "error" && ` ${error}`}
         </p>
         {state === "error" && (
           <Button variant="ghost" size="sm" onClick={() => void flush()}>
