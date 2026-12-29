@@ -39,6 +39,9 @@ func (e *SignInError) Detail() string {
 // sign in and gets a token back.
 type Demo interface {
 	Available() bool
+	// Email is the demo user's address, empty without one. Anyone can sign in
+	// as that user, so it is never treated as more than a member.
+	Email() string
 	// SignIn returns a bearer token for the demo user. origin is the browser's
 	// Origin header, passed on so Auth Manager sees where the sign-in comes from.
 	SignIn(ctx context.Context, origin string) (string, error)
@@ -49,6 +52,9 @@ type NoDemo struct{}
 
 // Available reports that there is no demo account.
 func (NoDemo) Available() bool { return false }
+
+// Email is empty: there is no demo user.
+func (NoDemo) Email() string { return "" }
 
 // SignIn always fails.
 func (NoDemo) SignIn(context.Context, string) (string, error) { return "", ErrNoDemo }
@@ -67,6 +73,9 @@ func NewDemoAccount(m *Manager, email, password string) *DemoAccount {
 
 // Available reports that the demo account is configured.
 func (*DemoAccount) Available() bool { return true }
+
+// Email is the demo user's address.
+func (d *DemoAccount) Email() string { return d.email }
 
 // SignIn posts the demo credentials to Auth Manager and returns the session token.
 func (d *DemoAccount) SignIn(ctx context.Context, origin string) (string, error) {

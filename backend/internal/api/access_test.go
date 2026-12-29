@@ -31,7 +31,7 @@ func signIn(t *testing.T) auth.Verifier {
 		case strings.HasPrefix(id, "demo"):
 			app = `null`
 		}
-		fmt.Fprintf(w, `{"user":{"id":%q},"app":%s}`, id, app)
+		fmt.Fprintf(w, `{"user":{"id":%q,"email":%q},"app":%s}`, id, id+"@example.com", app)
 	}))
 	t.Cleanup(srv.Close)
 	return auth.NewManager(srv.URL, "tiny-pdf", srv.Client())
@@ -129,6 +129,19 @@ func TestOnlyAnAdminSavesToTheBucket(t *testing.T) {
 	if health := string(admin.call(http.MethodGet, "/api/health", nil, http.StatusOK)); strings.Contains(health, `"save"`) {
 		t.Fatalf("health = %s", health)
 	}
+}
+
+func TestTheDemoAccountIsNeverAnAdmin(t *testing.T) {
+	m := signIn(t).(*auth.Manager)
+	saver := &fakeSaver{files: map[string][]byte{}, types: map[string]string{}}
+	// Auth Manager calls this user an admin, but it is the account everyone shares.
+	s := New(testStore(t), "", m).WithSaver(saver).WithDemo(auth.NewDemoAccount(m, "Admin-Shared@Example.com", "pw"))
+	c := as(t, s, "admin-shared")
+
+	if got := string(c.call(http.MethodGet, "/api/me", nil, http.StatusOK)); got != `{"admin":false,"save":false}`+"\n" {
+		t.Fatalf("me = %s", got)
+	}
+	c.call(http.MethodPost, "/api/pdfs/1-a.pdf/save", nil, http.StatusForbidden)
 }
 
 func TestUsersOnlyReachTheirOwnFiles(t *testing.T) {

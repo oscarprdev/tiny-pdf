@@ -121,7 +121,7 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// From here on, storage only reaches the files of this user.
-	r = r.WithContext(withSession(storage.WithOwner(r.Context(), sess.UserID), sess))
+	r = r.WithContext(s.withSession(storage.WithOwner(r.Context(), sess.UserID), sess))
 	if me {
 		s.me(w, r)
 		return
