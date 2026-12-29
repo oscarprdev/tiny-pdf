@@ -42,8 +42,10 @@ var maxGuestReply = 64 << 20
 const guestReplyFraming = 4 << 20
 
 // Signed-in request bodies, which are held in memory until the request is done.
+// Only the large ones are counted: autosave and rename send little.
 const (
-	bodySlots        = 6 // at once
+	smallBody        = 1 << 20
+	bodySlots        = 12 // large bodies at once
 	bodySlotsPerUser = 2
 )
 

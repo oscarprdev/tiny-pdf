@@ -202,13 +202,19 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 // and a PDF sent in it checked, before waiting, so a slow sender or a bad file
 // holds nothing up.
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
+	// A body sent where none is taken is never read, as it would be held
+	// without counting against any limit.
+	if r.Method != http.MethodPost && r.Method != http.MethodPut && r.Method != http.MethodPatch {
+		r.Body, r.ContentLength = http.NoBody, 0
+	}
 	if r.Method == http.MethodGet {
 		s.run(w, r)
 		return
 	}
 	owner, _ := storage.Owner(r.Context())
-	// A body is held until the change is done, so only so many are taken.
-	if s.bodies != nil && r.ContentLength != 0 {
+	// A body is held until the change is done, so only so many large ones, or
+	// ones of unknown length, are taken.
+	if s.bodies != nil && (r.ContentLength < 0 || r.ContentLength > smallBody) {
 		leave, err := s.bodies.enter(owner)
 		switch {
 		case errors.Is(err, errCallerFull):
