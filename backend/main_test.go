@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"testing"
+
+	"tinypdf/internal/api"
+)
 
 func TestListenAddr(t *testing.T) {
 	for _, tt := range []struct {
@@ -18,5 +22,18 @@ func TestListenAddr(t *testing.T) {
 				t.Errorf("listenAddr = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestUserQuota(t *testing.T) {
+	for in, want := range map[string]int64{"": api.DefaultUserQuota, "1": 1 << 20, "2048": 2 << 30} {
+		if got, err := userQuota(in); err != nil || got != want {
+			t.Errorf("userQuota(%q) = %d, %v, want %d", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"0", "-5", "lots", "1.5", "99999999999999"} {
+		if _, err := userQuota(in); err == nil {
+			t.Errorf("userQuota(%q) was accepted", in)
+		}
 	}
 }

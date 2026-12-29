@@ -12,6 +12,8 @@
 // DATABASE_URL are set, so a deployment that lost one of them can't be reached
 // instead of running open or on a disk that is wiped. LISTEN_HOST overrides.
 //
+// With sign-in on, each user keeps up to USER_QUOTA_MB of files (500 by default).
+//
 // Admins (the "admin" role in Auth Manager) can also save a copy of a file to
 // the root of the my-r2-bucket service set by BUCKET_URL and BUCKET_API_KEY.
 package main
@@ -19,10 +21,12 @@ package main
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"log"
 	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -61,15 +65,36 @@ func main() {
 	if !production {
 		log.Print("local development mode (AUTH_URL and DATABASE_URL are not both set): only this computer can connect unless LISTEN_HOST says otherwise")
 	}
+	handler := api.New(store, os.Getenv("STATIC_DIR"), verifier).WithDemo(newDemo(verifier)).WithSaver(newSaver()).
+		WithGuestRunner(api.NewSubprocess(executable, api.GuestWorkerArg)).
+		WithPDFWorker(api.NewPDFSubprocess(executable, api.PDFWorkerArg))
+	quota, err := userQuota(os.Getenv("USER_QUOTA_MB"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	// Without sign-in there is one user, the owner of this computer: no limit.
+	if verifier.Config() != nil {
+		handler.WithQuota(quota)
+	}
 	server := &http.Server{
-		Addr: addr,
-		Handler: api.New(store, os.Getenv("STATIC_DIR"), verifier).WithDemo(newDemo(verifier)).WithSaver(newSaver()).
-			WithGuestRunner(api.NewSubprocess(executable, api.GuestWorkerArg)).
-			WithPDFWorker(api.NewPDFSubprocess(executable, api.PDFWorkerArg)),
+		Addr:              addr,
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	log.Printf("tiny-pdf backend listening on %s (storage %s)", addr, store.Name())
 	log.Fatal(server.ListenAndServe())
+}
+
+// userQuota is the bytes each user may keep, from USER_QUOTA_MB.
+func userQuota(mb string) (int64, error) {
+	if mb == "" {
+		return api.DefaultUserQuota, nil
+	}
+	n, err := strconv.ParseInt(mb, 10, 64)
+	if err != nil || n <= 0 || n > 1<<30 {
+		return 0, fmt.Errorf("USER_QUOTA_MB must be a whole number of megabytes above zero, not %q", mb)
+	}
+	return n << 20, nil
 }
 
 // listenAddr is where the server listens. LISTEN_HOST wins; without it, only a

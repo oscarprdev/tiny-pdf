@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"tinypdf/internal/pdf"
+	"tinypdf/internal/storage"
 )
 
 // Every saved state of a PDF is also kept as a full copy at
@@ -67,10 +68,17 @@ func (s *Server) versions(ctx context.Context, id string) ([]HistoryVersion, err
 	return out, nil
 }
 
+// joinsLast tells whether a change of this kind replaces the last version
+// instead of adding one.
+func joinsLast(vers []HistoryVersion, kind string, now time.Time) bool {
+	n := len(vers)
+	return n > 0 && (kind == "edit" || kind == "move") && vers[n-1].Kind == kind && now.Sub(vers[n-1].Time) < mergeWindow
+}
+
 // record adds after to the history. A file saved for the first time since
 // history existed gets its previous state (before) recorded as the upload.
 // History is best effort: a failure is logged, the save itself stands.
-func (s *Server) record(ctx context.Context, id string, before, after []byte, kind string) {
+func (s *Server) record(ctx context.Context, id string, before, after []byte, kind string, now time.Time) {
 	if s.isGuest {
 		return // history is stored files, and nothing of a guest's is stored
 	}
@@ -84,12 +92,11 @@ func (s *Server) record(ctx context.Context, id string, before, after []byte, ki
 			log.Printf("history %s: %v", id, err)
 		}
 	}
-	now := time.Now()
 	n := len(vers)
 	switch {
 	case n == 0 && before != nil:
 		put(fmt.Sprintf("%d-upload", now.UnixMilli()-1), before)
-	case n > 0 && (kind == "edit" || kind == "move") && vers[n-1].Kind == kind && now.Sub(vers[n-1].Time) < mergeWindow:
+	case joinsLast(vers, kind, now):
 		put(vers[n-1].ID, after)
 		return
 	}
@@ -110,7 +117,7 @@ func (s *Server) deleteHistory(ctx context.Context, id string) {
 func (s *Server) history(w http.ResponseWriter, r *http.Request, id string) {
 	vers, err := s.versions(r.Context(), id)
 	if err != nil {
-		fail(w, http.StatusBadGateway, err.Error())
+		storeFail(w, err)
 		return
 	}
 	for i, j := 0, len(vers)-1; i < j; i, j = i+1, j-1 { // newest first
@@ -156,7 +163,7 @@ func (s *Server) historyItem(w http.ResponseWriter, r *http.Request, id, path st
 func (s *Server) changes(w http.ResponseWriter, r *http.Request, id, ver string) {
 	vers, err := s.versions(r.Context(), id)
 	if err != nil {
-		fail(w, http.StatusBadGateway, err.Error())
+		storeFail(w, err)
 		return
 	}
 	idx := -1
@@ -315,10 +322,16 @@ func (s *Server) restore(w http.ResponseWriter, r *http.Request, id, ver string)
 	if !ok {
 		return
 	}
-	if err := s.store.Put(r.Context(), id, data); err != nil {
-		fail(w, http.StatusBadGateway, err.Error())
+	// Room for the restored state and the version that records it.
+	if err := s.room(r.Context(), 2*len(data)-len(current)); err != nil {
+		storeFail(w, err)
 		return
 	}
-	s.record(r.Context(), id, current, data, "restore")
+	ctx := storage.Approved(r.Context())
+	if err := s.store.Put(ctx, id, data); err != nil {
+		storeFail(w, err)
+		return
+	}
+	s.record(ctx, id, current, data, "restore", time.Now())
 	reply(w, http.StatusOK, File{ID: id, Name: displayName(id), Size: int64(len(data)), Updated: time.Now()})
 }

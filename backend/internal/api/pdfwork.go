@@ -86,21 +86,25 @@ const (
 	opGet
 	opPut
 	opDelete
+	opRoom
 	opReply
 )
 
 type workerCall struct {
-	Op     workerOp
-	Key    string
-	Data   []byte
-	Status int         // of the reply
-	Header http.Header // of the reply
+	Op       workerOp
+	Key      string
+	Data     []byte
+	Size     int64       // bytes asked room for
+	Approved bool        // storage.Approved, which a context cannot carry here
+	Status   int         // of the reply
+	Header   http.Header // of the reply
 }
 
 type workerResult struct {
 	Objects []storage.Object
 	Data    []byte
-	Missing bool // storage.ErrNotFound
+	Missing bool  // storage.ErrNotFound
+	Limit   int64 // of a storage.QuotaError
 	Err     string
 }
 
@@ -249,13 +253,24 @@ func (c *changes) answer(ctx context.Context, call workerCall) workerResult {
 	case call.Op == opGet:
 		res.Data, err = c.store.Get(ctx, call.Key)
 	case call.Op == opPut:
-		err = c.put(ctx, call.Key, call.Data)
+		put := ctx
+		if call.Approved {
+			put = storage.Approved(ctx)
+		}
+		err = c.put(put, call.Key, call.Data)
 	case call.Op == opDelete:
 		err = c.store.Delete(ctx, call.Key)
+	case call.Op == opRoom:
+		if b, ok := c.store.(storage.Budget); ok {
+			err = b.Room(ctx, call.Size)
+		}
 	default:
 		err = errWorkerFailed
 	}
+	var full *storage.QuotaError
 	switch {
+	case errors.As(err, &full):
+		res.Limit = full.Limit
 	case errors.Is(err, storage.ErrNotFound):
 		res.Missing = true
 	case err != nil:
@@ -313,6 +328,8 @@ func (s *remoteStore) ask(call workerCall) (workerResult, error) {
 		return res, err
 	}
 	switch {
+	case res.Limit > 0:
+		return res, &storage.QuotaError{Limit: res.Limit}
 	case res.Missing:
 		return res, storage.ErrNotFound
 	case res.Err != "":
@@ -322,6 +339,11 @@ func (s *remoteStore) ask(call workerCall) (workerResult, error) {
 }
 
 func (s *remoteStore) Name() string { return "remote" }
+
+func (s *remoteStore) Room(_ context.Context, extra int64) error {
+	_, err := s.ask(workerCall{Op: opRoom, Size: extra})
+	return err
+}
 
 func (s *remoteStore) List(_ context.Context, prefix string) ([]storage.Object, error) {
 	res, err := s.ask(workerCall{Op: opList, Key: prefix})
@@ -333,8 +355,8 @@ func (s *remoteStore) Get(_ context.Context, key string) ([]byte, error) {
 	return res.Data, err
 }
 
-func (s *remoteStore) Put(_ context.Context, key string, data []byte) error {
-	_, err := s.ask(workerCall{Op: opPut, Key: key, Data: data})
+func (s *remoteStore) Put(ctx context.Context, key string, data []byte) error {
+	_, err := s.ask(workerCall{Op: opPut, Key: key, Data: data, Approved: storage.IsApproved(ctx)})
 	return err
 }
 

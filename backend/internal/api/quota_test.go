@@ -164,7 +164,8 @@ func TestEachUserHasAStorageQuota(t *testing.T) {
 		for _, o := range objs {
 			used += o.Size
 		}
-		tight := as(t, New(store, "", signIn(t)).WithQuota(used+100), user)
+		// Room for the few hundred bytes the edit adds, not for another copy.
+		tight := as(t, New(store, "", signIn(t)).WithQuota(used+int64(len(sample))), user)
 		tight.call("PUT", "/api/pdfs/"+a+"/fields", map[string]string{"name": "Lynus"}, http.StatusOK)
 	})
 

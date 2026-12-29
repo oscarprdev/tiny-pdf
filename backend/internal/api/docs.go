@@ -83,6 +83,13 @@ func (s *Server) convert(w http.ResponseWriter, r *http.Request, id string) {
 	name := strings.TrimSuffix(displayName(id), ".pdf")
 	docID := fmt.Sprintf("%d-%s.%s", time.Now().UnixMilli(), name, ext)
 	size := int64(len(body))
+	for _, data := range images {
+		size += int64(len(data))
+	}
+	if err := s.room(r.Context(), int(size)); err != nil {
+		storeFail(w, err)
+		return
+	}
 	var stored []string
 	undo := func() {
 		for _, key := range stored {
@@ -93,16 +100,15 @@ func (s *Server) convert(w http.ResponseWriter, r *http.Request, id string) {
 		key := docImageKey(docID, img)
 		if err := s.store.Put(r.Context(), key, data); err != nil {
 			undo()
-			fail(w, http.StatusBadGateway, err.Error())
+			storeFail(w, err)
 			return
 		}
 		stored = append(stored, key)
-		size += int64(len(data))
 	}
 	// The text goes last: the document shows in the list once it is whole.
 	if err := s.store.Put(r.Context(), docKey(docID), body); err != nil {
 		undo()
-		fail(w, http.StatusBadGateway, err.Error())
+		storeFail(w, err)
 		return
 	}
 	reply(w, http.StatusCreated, File{ID: docID, Name: displayName(docID), Size: size, Updated: time.Now()})
@@ -157,7 +163,7 @@ func (s *Server) docs(w http.ResponseWriter, r *http.Request) {
 func (s *Server) listDocs(w http.ResponseWriter, r *http.Request) {
 	objs, err := s.store.List(r.Context(), "docs/")
 	if err != nil {
-		fail(w, http.StatusBadGateway, err.Error())
+		storeFail(w, err)
 		return
 	}
 	size := map[string]int64{}
@@ -221,7 +227,7 @@ func (s *Server) saveDoc(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	if err := s.store.Put(r.Context(), docKey(id), body); err != nil {
-		fail(w, http.StatusBadGateway, err.Error())
+		storeFail(w, err)
 		return
 	}
 	reply(w, http.StatusOK, File{ID: id, Name: displayName(id), Size: int64(len(body)), Updated: time.Now()})

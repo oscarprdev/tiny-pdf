@@ -33,11 +33,17 @@ func (s *Server) combine(w http.ResponseWriter, r *http.Request, id string) {
 		fail(w, http.StatusBadRequest, fmt.Sprintf("That would add %d PDFs. Up to %d at a time.", n, maxCombine))
 		return
 	}
+	seen := map[string]bool{id: true}
 	for _, source := range body.Sources {
 		if !validID.MatchString(source) {
 			fail(w, http.StatusBadRequest, "invalid source")
 			return
 		}
+		if seen[source] {
+			fail(w, http.StatusBadRequest, "Each PDF can only be added once.")
+			return
+		}
+		seen[source] = true
 	}
 
 	data, ok := s.get(w, r, id)
@@ -64,15 +70,23 @@ func (s *Server) combine(w http.ResponseWriter, r *http.Request, id string) {
 			fail(w, http.StatusUnprocessableEntity, "“"+displayName(source)+"”: "+err.Error())
 			return
 		}
+		if len(out) > maxPDFSize {
+			tooLarge(w)
+			return
+		}
 	}
 
 	out = compact(out)
+	if err := s.room(r.Context(), 2*len(out)); err != nil {
+		storeFail(w, err)
+		return
+	}
 	now := time.Now()
 	newID := fmt.Sprintf("%d-%s-merged.pdf", now.UnixMilli(), cleanName(displayName(id), ".pdf"))
 	if err := s.store.Put(r.Context(), newID, out); err != nil {
-		fail(w, http.StatusBadGateway, err.Error())
+		storeFail(w, err)
 		return
 	}
-	s.record(r.Context(), newID, nil, out, "upload")
+	s.record(r.Context(), newID, nil, out, "upload", time.Now())
 	reply(w, http.StatusCreated, File{ID: newID, Name: displayName(newID), Size: int64(len(out)), Updated: now})
 }

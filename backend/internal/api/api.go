@@ -96,7 +96,35 @@ func (s *Server) WithPDFWorker(p PDFWorker) *Server {
 
 // WithQuota sets how many bytes each user may keep.
 func (s *Server) WithQuota(limit int64) *Server {
+	s.store = storage.Limited(s.store, limit)
 	return s
+}
+
+// room tells whether extra more bytes fit what the caller may keep.
+func (s *Server) room(ctx context.Context, extra int) error {
+	if b, ok := s.store.(storage.Budget); ok {
+		return b.Room(ctx, int64(extra))
+	}
+	return nil
+}
+
+var errPDFTooLarge = errors.New("the PDF would be too large")
+
+// storeFail answers for a file that could not be read or written.
+func storeFail(w http.ResponseWriter, err error) {
+	var full *storage.QuotaError
+	switch {
+	case errors.As(err, &full):
+		fail(w, http.StatusInsufficientStorage, fmt.Sprintf("You’re out of storage space: each account keeps up to %d MB. Delete some files to make room.", full.Limit>>20))
+	case errors.Is(err, errPDFTooLarge):
+		tooLarge(w)
+	default:
+		fail(w, http.StatusBadGateway, err.Error())
+	}
+}
+
+func tooLarge(w http.ResponseWriter) {
+	fail(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("That would make a PDF larger than %d MB.", maxPDFSize>>20))
 }
 
 // WithGuestRunner sets where guest requests are worked on. The default is
@@ -291,7 +319,7 @@ func (s *Server) files(w http.ResponseWriter, r *http.Request) {
 func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 	objs, err := s.store.List(r.Context(), "")
 	if err != nil {
-		fail(w, http.StatusBadGateway, err.Error())
+		storeFail(w, err)
 		return
 	}
 	files := []File{}
@@ -326,14 +354,19 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := fmt.Sprintf("%d-%s.pdf", time.Now().UnixMilli(), name)
+	// Room for the file and its first version.
+	if err := s.room(r.Context(), 2*len(data)); err != nil {
+		storeFail(w, err)
+		return
+	}
 	if err := s.store.Put(r.Context(), id, data); err != nil {
-		fail(w, http.StatusBadGateway, err.Error())
+		storeFail(w, err)
 		return
 	}
 	s.upMu.Lock()
 	s.recent[string(sum[:])] = recentUpload{owner, id, time.Now()}
 	s.upMu.Unlock()
-	s.record(r.Context(), id, nil, data, "upload")
+	s.record(r.Context(), id, nil, data, "upload", time.Now())
 	reply(w, http.StatusCreated, File{ID: id, Name: displayName(id), Size: int64(len(data)), Updated: time.Now()})
 }
 
@@ -356,7 +389,7 @@ func servePDF(w http.ResponseWriter, r *http.Request, data []byte, filename stri
 
 func (s *Server) delete(w http.ResponseWriter, r *http.Request, id string) {
 	if err := s.store.Delete(r.Context(), id); err != nil && !errors.Is(err, storage.ErrNotFound) {
-		fail(w, http.StatusBadGateway, err.Error())
+		storeFail(w, err)
 		return
 	}
 	s.deleteHistory(r.Context(), id)
@@ -407,7 +440,7 @@ func (s *Server) fill(w http.ResponseWriter, r *http.Request, id string) {
 	}
 	if len(out) != len(data) {
 		if err := s.commit(r.Context(), id, data, out, "edit"); err != nil {
-			fail(w, http.StatusBadGateway, err.Error())
+			storeFail(w, err)
 			return
 		}
 		if doc, err = pdf.Open(out); err != nil {
@@ -481,7 +514,7 @@ func (s *Server) text(w http.ResponseWriter, r *http.Request, id string) {
 		kind = "" // a new edit only marks the selection; nothing visible changed
 	}
 	if err := s.commit(r.Context(), id, data, out, kind); err != nil {
-		fail(w, http.StatusBadGateway, err.Error())
+		storeFail(w, err)
 		return
 	}
 	reply(w, http.StatusOK, edit)
@@ -505,6 +538,10 @@ func (s *Server) merge(w http.ResponseWriter, r *http.Request, id string) {
 	source := r.URL.Query().Get("source")
 	if source != "" && !validID.MatchString(source) {
 		fail(w, http.StatusBadRequest, "invalid source")
+		return
+	}
+	if source == id {
+		fail(w, http.StatusBadRequest, "A PDF can’t be added to itself.")
 		return
 	}
 	var other []byte
@@ -547,7 +584,7 @@ func (s *Server) merge(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	if err := s.commit(r.Context(), id, data, out, "merge"); err != nil {
-		fail(w, http.StatusBadGateway, err.Error())
+		storeFail(w, err)
 		return
 	}
 	reply(w, http.StatusOK, File{ID: id, Name: displayName(id), Size: int64(len(out)), Updated: time.Now()})
@@ -598,7 +635,7 @@ func (s *Server) change(w http.ResponseWriter, r *http.Request, id, kind string,
 	}
 	if !bytes.Equal(out, data) {
 		if err := s.commit(r.Context(), id, data, out, kind); err != nil {
-			fail(w, http.StatusBadGateway, err.Error())
+			storeFail(w, err)
 			return
 		}
 	}
@@ -648,11 +685,36 @@ func compact(data []byte) []byte {
 // unless kind is empty.
 func (s *Server) commit(ctx context.Context, id string, before, after []byte, kind string) error {
 	after = compact(after)
+	if len(after) > maxPDFSize && len(after) > len(before) {
+		return errPDFTooLarge
+	}
+	// Room is asked once for the new state and what history adds, so a change
+	// is never saved while its version is dropped.
+	now := time.Now()
+	need := len(after) - len(before)
+	if kind != "" {
+		vers, err := s.versions(ctx, id)
+		if err != nil {
+			return err
+		}
+		switch {
+		case len(vers) == 0:
+			need += len(before) + len(after)
+		case joinsLast(vers, kind, now):
+			need += len(after) - int(vers[len(vers)-1].Size)
+		default:
+			need += len(after)
+		}
+	}
+	if err := s.room(ctx, need); err != nil {
+		return err
+	}
+	ctx = storage.Approved(ctx)
 	if err := s.store.Put(ctx, id, after); err != nil {
 		return err
 	}
 	if kind != "" {
-		s.record(ctx, id, before, after, kind)
+		s.record(ctx, id, before, after, kind, now)
 	}
 	return nil
 }
@@ -664,7 +726,7 @@ func (s *Server) get(w http.ResponseWriter, r *http.Request, key string) ([]byte
 		return nil, false
 	}
 	if err != nil {
-		fail(w, http.StatusBadGateway, err.Error())
+		storeFail(w, err)
 		return nil, false
 	}
 	return data, true
@@ -748,7 +810,7 @@ func (s *Server) saveCopy(w http.ResponseWriter, r *http.Request, name, contentT
 	case errors.Is(err, save.ErrExists):
 		fail(w, http.StatusConflict, fmt.Sprintf("“%s” is already in your bucket.", name))
 	case err != nil:
-		fail(w, http.StatusBadGateway, err.Error())
+		storeFail(w, err)
 	default:
 		reply(w, http.StatusOK, map[string]string{"name": name})
 	}

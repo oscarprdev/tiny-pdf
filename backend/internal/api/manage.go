@@ -125,20 +125,20 @@ func (s *Server) rename(w http.ResponseWriter, r *http.Request, id string) {
 		if !s.moveFree(w, r, to) {
 			return
 		}
-		ctx := r.Context()
+		ctx := storage.Approved(r.Context())
 		if err := s.store.Put(ctx, to, data); err != nil {
-			fail(w, http.StatusBadGateway, err.Error())
+			storeFail(w, err)
 			return
 		}
 		history, _, err := s.copyAll(ctx, historyPrefix(id), historyPrefix(to))
 		if err != nil {
 			s.undo(ctx, append(history, to))
-			fail(w, http.StatusBadGateway, err.Error())
+			storeFail(w, err)
 			return
 		}
 		if err := s.store.Delete(ctx, id); err != nil && !errors.Is(err, storage.ErrNotFound) {
 			s.undo(ctx, append(history, to))
-			fail(w, http.StatusBadGateway, err.Error())
+			storeFail(w, err)
 			return
 		}
 		s.deleteHistory(ctx, id)
@@ -173,23 +173,23 @@ func (s *Server) renameDoc(w http.ResponseWriter, r *http.Request, id string) {
 		if !s.moveFree(w, r, docKey(to)) {
 			return
 		}
-		ctx := r.Context()
+		ctx := storage.Approved(r.Context())
 		images, n, err := s.copyAll(ctx, docImageKey(id, ""), docImageKey(to, ""))
 		if err != nil {
 			s.undo(ctx, images)
-			fail(w, http.StatusBadGateway, err.Error())
+			storeFail(w, err)
 			return
 		}
 		size += n
 		// The text goes last, as in convert: the document lists once it is whole.
 		if err := s.store.Put(ctx, docKey(to), body); err != nil {
 			s.undo(ctx, images)
-			fail(w, http.StatusBadGateway, err.Error())
+			storeFail(w, err)
 			return
 		}
 		if err := s.store.Delete(ctx, docKey(id)); err != nil && !errors.Is(err, storage.ErrNotFound) {
 			s.undo(ctx, append(images, docKey(to)))
-			fail(w, http.StatusBadGateway, err.Error())
+			storeFail(w, err)
 			return
 		}
 		s.deleteAll(ctx, docImageKey(id, ""))
@@ -201,7 +201,7 @@ func (s *Server) renameDoc(w http.ResponseWriter, r *http.Request, id string) {
 func (s *Server) moveFree(w http.ResponseWriter, r *http.Request, key string) bool {
 	busy, err := s.taken(r.Context(), key)
 	if err != nil {
-		fail(w, http.StatusBadGateway, err.Error())
+		storeFail(w, err)
 		return false
 	}
 	if busy {
@@ -216,7 +216,7 @@ func (s *Server) moveFree(w http.ResponseWriter, r *http.Request, key string) bo
 func (s *Server) deleteDoc(w http.ResponseWriter, r *http.Request, id string) {
 	// The text goes first, so the document leaves the list even if a picture stays behind.
 	if err := s.store.Delete(r.Context(), docKey(id)); err != nil && !errors.Is(err, storage.ErrNotFound) {
-		fail(w, http.StatusBadGateway, err.Error())
+		storeFail(w, err)
 		return
 	}
 	s.deleteAll(r.Context(), docImageKey(id, ""))
