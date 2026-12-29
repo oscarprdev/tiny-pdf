@@ -33,7 +33,17 @@ import (
 )
 
 func main() {
+	// Started by the server itself to work on one guest request. This comes
+	// before anything reads settings: a worker gets none.
+	if len(os.Args) > 1 && os.Args[1] == api.GuestWorkerArg {
+		os.Exit(api.GuestWorker(os.Stdin, os.Stdout))
+	}
+
 	loadEnv("../.env", ".env")
+	executable, err := os.Executable()
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	verifier := newAuth()
 	database := os.Getenv("DATABASE_URL")
@@ -47,8 +57,9 @@ func main() {
 		log.Print("local development mode (AUTH_URL and DATABASE_URL are not both set): only this computer can connect unless LISTEN_HOST says otherwise")
 	}
 	server := &http.Server{
-		Addr:              addr,
-		Handler:           api.New(store, os.Getenv("STATIC_DIR"), verifier).WithDemo(newDemo(verifier)).WithSaver(newSaver()),
+		Addr: addr,
+		Handler: api.New(store, os.Getenv("STATIC_DIR"), verifier).WithDemo(newDemo(verifier)).WithSaver(newSaver()).
+			WithGuestRunner(api.NewSubprocess(executable, api.GuestWorkerArg)),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	log.Printf("tiny-pdf backend listening on %s (storage %s)", addr, store.Name())

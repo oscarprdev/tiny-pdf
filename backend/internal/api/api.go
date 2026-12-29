@@ -58,8 +58,9 @@ type Server struct {
 	upMu   sync.Mutex // serializes uploads
 	recent map[string]recentUpload
 
-	guestQueue chan struct{} // one token per guest request being worked on
-	isGuest    bool          // the throwaway server of a guest request, see guest.go
+	guestQueue  chan struct{} // one token per guest request being held
+	guestRunner GuestRunner   // where guest requests are worked on
+	isGuest     bool          // the throwaway server of a guest request, see guest.go
 }
 
 // A file sent twice within duplicateWindow (a double click, a retried
@@ -78,8 +79,17 @@ func New(store storage.Storage, staticDir string, verifier auth.Verifier) *Serve
 	if verifier == nil {
 		verifier = auth.Open{}
 	}
-	return (&Server{store: storage.PerOwner(store), staticDir: staticDir, auth: verifier, demo: auth.NoDemo{}, saver: save.Off{}, recent: map[string]recentUpload{},
-		guestQueue: make(chan struct{}, guestSlots)}).WithExporters(document.Docx{})
+	s := &Server{store: storage.PerOwner(store), staticDir: staticDir, auth: verifier, demo: auth.NoDemo{}, saver: save.Off{}, recent: map[string]recentUpload{},
+		guestQueue: make(chan struct{}, guestSlots)}
+	s.guestRunner = inProcess{s}
+	return s.WithExporters(document.Docx{})
+}
+
+// WithGuestRunner sets where guest requests are worked on. The default is
+// inside the server itself.
+func (s *Server) WithGuestRunner(r GuestRunner) *Server {
+	s.guestRunner = r
+	return s
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {

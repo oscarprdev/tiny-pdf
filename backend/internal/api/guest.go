@@ -2,10 +2,12 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
@@ -14,6 +16,7 @@ import (
 	"time"
 
 	"tinypdf/internal/auth"
+	"tinypdf/internal/document"
 	"tinypdf/internal/pdf"
 	"tinypdf/internal/save"
 	"tinypdf/internal/storage"
@@ -21,8 +24,8 @@ import (
 
 // A guest's files live in their browser. To work on them, the page sends the
 // files a request needs along with that request, and the server runs it
-// against a store in memory holding only those files, then answers with the
-// result and whatever changed. Nothing is persisted or logged, and the real
+// against a store in memory holding only those files (in a process of its own,
+// see guestrun.go), then answers with the result and whatever changed. Nothing is persisted or logged, and the real
 // storage is out of reach.
 //
 // POST /api/guest, multipart/form-data:
@@ -38,12 +41,16 @@ const (
 	maxGuestRequest = 64 << 20  // files and body of one request
 	maxGuestMemory  = 256 << 20 // those plus everything the request makes
 	maxGuestImages  = 64 << 20  // pictures written into the pages of one view
-	maxGuestParts   = 1000      // parts of one request, mostly pictures of a document
-	guestSlots      = 4         // guest requests worked on at once
+	maxGuestParts   = 10_000    // parts of one request, mostly pictures of a document
+	guestSlots      = 4         // guest requests held at once
 	guestDeadline   = 2 * time.Minute
 )
 
-const guestTooBig = "That’s more than can be worked on without an account. Try smaller files."
+const (
+	guestTooBig = "That’s more than can be worked on without an account. Try smaller files."
+	guestBusy   = "The server is busy with other files. Try again in a moment."
+	guestBroken = "This file couldn’t be processed."
+)
 
 var validGuestKey = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
 
@@ -53,7 +60,8 @@ type guestInput struct {
 	files        map[string][]byte
 }
 
-// guest runs one request on the files that come with it. It needs no sign-in.
+// guest answers POST /api/guest. It needs no sign-in. The request is only
+// read here; what is in it is looked at by the runner.
 func (s *Server) guest(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		fail(w, http.StatusMethodNotAllowed, "use POST")
@@ -64,22 +72,59 @@ func (s *Server) guest(w http.ResponseWriter, r *http.Request) {
 	case s.guestQueue <- struct{}{}:
 		defer func() { <-s.guestQueue }()
 	default:
-		fail(w, http.StatusServiceUnavailable, "The server is busy with other files. Try again in a moment.")
+		fail(w, http.StatusServiceUnavailable, guestBusy)
 		return
 	}
 	// A slow sender or reader must not keep the slot. Errors only mean the
 	// writer has no deadlines, as in some tests.
 	conn := http.NewResponseController(w)
 	conn.SetReadDeadline(time.Now().Add(guestDeadline))
-	in, status, msg := readGuestInput(w, r)
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxGuestRequest))
 	conn.SetReadDeadline(time.Time{})
+	var tooBig *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooBig):
+		fail(w, http.StatusRequestEntityTooLarge, guestTooBig)
+		return
+	case err != nil:
+		fail(w, http.StatusBadRequest, "the request was cut short")
+		return
+	}
+
+	res, err := s.guestRunner.Run(r.Context(), r.Header.Get("Content-Type"), body)
+	conn.SetWriteDeadline(time.Now().Add(guestDeadline))
+	w.Header().Set("Cache-Control", "no-store")
+	switch {
+	case errors.Is(err, errGuestBusy):
+		fail(w, http.StatusServiceUnavailable, guestBusy)
+	case errors.Is(err, errGuestTimeout):
+		fail(w, http.StatusUnprocessableEntity, "This file took too long to work on.")
+	case errors.Is(err, errGuestTooComplex):
+		fail(w, http.StatusUnprocessableEntity, "This file is too complex to work on without an account.")
+	case err != nil:
+		fail(w, http.StatusUnprocessableEntity, guestBroken)
+	default:
+		w.Header().Set("Content-Type", res.ContentType)
+		w.WriteHeader(res.Status)
+		w.Write(res.Body)
+	}
+}
+
+// runGuestJob works on one guest request, wherever it runs.
+func runGuestJob(ctx context.Context, contentType string, body []byte, exporters map[string]document.Exporter) GuestReply {
+	res := &buffer{header: http.Header{}, status: http.StatusOK}
+	guestJob(ctx, res, contentType, body, exporters)
+	return GuestReply{res.status, res.header.Get("Content-Type"), res.body.Bytes()}
+}
+
+func guestJob(ctx context.Context, w *buffer, contentType string, body []byte, exporters map[string]document.Exporter) {
+	in, status, msg := readGuestInput(contentType, body)
 	if status != 0 {
 		fail(w, status, msg)
 		return
 	}
-
 	mem := storage.NewMemory(maxGuestMemory)
-	ctx := storage.WithOwner(r.Context(), "")
+	ctx = storage.WithOwner(ctx, "")
 	for key, data := range in.files {
 		if err := mem.Put(ctx, key, data); err != nil {
 			fail(w, http.StatusRequestEntityTooLarge, guestTooBig)
@@ -93,13 +138,11 @@ func (s *Server) guest(w http.ResponseWriter, r *http.Request) {
 	}
 	// A server of its own: its own locks, no real storage, no bucket, and no
 	// admin mark on the request.
-	throwaway := &Server{store: storage.PerOwner(mem), auth: auth.Open{}, exporters: s.exporters, saver: save.Off{},
+	throwaway := &Server{store: storage.PerOwner(mem), auth: auth.Open{}, exporters: exporters, saver: save.Off{},
 		recent: map[string]recentUpload{}, isGuest: true}
 	res := &buffer{header: http.Header{}, status: http.StatusOK}
 	throwaway.runGuest(res, inner)
 
-	conn.SetWriteDeadline(time.Now().Add(guestDeadline))
-	w.Header().Set("Cache-Control", "no-store")
 	switch {
 	case mem.Full():
 		fail(w, http.StatusRequestEntityTooLarge, guestTooBig)
@@ -108,7 +151,7 @@ func (s *Server) guest(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(res.status)
 		w.Write(res.body.Bytes())
 	default:
-		writeGuestResult(w, r, mem, in.files, res)
+		writeGuestResult(ctx, w, mem, in.files, res)
 	}
 }
 
@@ -117,7 +160,7 @@ func (s *Server) guest(w http.ResponseWriter, r *http.Request) {
 func (s *Server) runGuest(w http.ResponseWriter, r *http.Request) {
 	defer func() {
 		if recover() != nil {
-			fail(w, http.StatusUnprocessableEntity, "This file couldn’t be processed.")
+			fail(w, http.StatusUnprocessableEntity, guestBroken)
 		}
 	}()
 	s.files(w, r)
@@ -125,15 +168,14 @@ func (s *Server) runGuest(w http.ResponseWriter, r *http.Request) {
 
 func under(path, base string) bool { return path == base || strings.HasPrefix(path, base+"/") }
 
-// readGuestInput reads the multipart request into memory: ParseMultipartForm
-// would spill large files to disk.
-func readGuestInput(w http.ResponseWriter, r *http.Request) (guestInput, int, string) {
+// readGuestInput reads the multipart body into memory.
+func readGuestInput(contentType string, body []byte) (guestInput, int, string) {
 	in := guestInput{files: map[string][]byte{}}
-	r.Body = http.MaxBytesReader(w, r.Body, maxGuestRequest)
-	form, err := r.MultipartReader()
-	if err != nil {
+	kind, params, err := mime.ParseMediaType(contentType)
+	if err != nil || kind != "multipart/form-data" || params["boundary"] == "" {
 		return in, http.StatusBadRequest, "body must be multipart/form-data"
 	}
+	form := multipart.NewReader(bytes.NewReader(body), params["boundary"])
 	for parts := 0; ; parts++ {
 		part, err := form.NextPart()
 		if err == io.EOF {
@@ -143,9 +185,8 @@ func readGuestInput(w http.ResponseWriter, r *http.Request) (guestInput, int, st
 		if err == nil {
 			data, err = io.ReadAll(part)
 		}
-		var tooBig *http.MaxBytesError
 		switch {
-		case errors.As(err, &tooBig) || parts >= maxGuestParts:
+		case parts >= maxGuestParts:
 			return in, http.StatusRequestEntityTooLarge, guestTooBig
 		case err != nil:
 			return in, http.StatusBadRequest, "the request was cut short"
@@ -169,8 +210,7 @@ func readGuestInput(w http.ResponseWriter, r *http.Request) (guestInput, int, st
 
 // writeGuestResult answers with the response and the difference between the
 // files sent and the files the request left behind.
-func writeGuestResult(w http.ResponseWriter, r *http.Request, mem *storage.Memory, sent map[string][]byte, res *buffer) {
-	ctx := r.Context()
+func writeGuestResult(ctx context.Context, w http.ResponseWriter, mem *storage.Memory, sent map[string][]byte, res *buffer) {
 	objs, err := mem.List(ctx, "")
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err.Error())

@@ -230,7 +230,9 @@ A request that fails answers its own status and `{"error"}`. Otherwise the answe
 
 ## Limits
 
-- One guest request takes up to 64 MB and works within 256 MB of memory (`413`). Four run at once, the rest get `503`. An upload is still limited to 25 MB. There is no rate limit per visitor and no time limit on the PDF work itself.
+- One guest request takes up to 64 MB and may hold 256 MB of files (`413`). Four are held at once, the rest get `503`. An upload is still limited to 25 MB.
+- Each guest request is worked on by a short-lived process of its own (the same binary, with an empty environment), two at a time. It is stopped after 30 seconds, waiting included, or past 512 MB of memory, and the guest gets a `422`; the server carries on. Allow about 1.5 GB of memory for a busy worst case. There is no rate limit per visitor, so a few heavy requests can keep other guests waiting.
+- A signed-in user's requests are worked on inside the server, with no time or memory limit: a crafted PDF, or a split or merge repeated on a large one, can exhaust it.
 - There is no storage quota per user: whoever can create an account can fill the database.
 - Merging appends; the PDFs of a document can be moved or removed as a whole, and splitting makes single pages movable too, but pages cannot be rotated or copied. Bookmarks and named destinations of the added PDF are left behind (its links to its own pages keep working).
 - Encrypted PDFs are rejected. Only FlateDecode streams are decoded, which covers the structural streams of nearly every form.
