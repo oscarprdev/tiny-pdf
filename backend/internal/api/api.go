@@ -26,11 +26,11 @@ import (
 	"tinypdf/internal/storage"
 )
 
-const maxUpload = 25 << 20 // 25 MB
+const busy = "The server is busy with other files. Try again in a moment."
 
 // Version is bumped whenever the frontend needs new endpoints, so the UI
 // can tell when it is talking to an older backend that is still running.
-const Version = 16
+const Version = 18
 
 var (
 	validID = regexp.MustCompile(`^[0-9]+-[A-Za-z0-9._-]+\.pdf$`)
@@ -53,10 +53,22 @@ type Server struct {
 	demo      auth.Demo                    // the shared demo account, if any
 	exporters map[string]document.Exporter // the formats a PDF converts to, by extension
 	saver     save.Target                  // where Save puts a copy of a file
-	mu        sync.Mutex                   // serializes read-modify-write of PDFs
+	edits     turns                        // each user's changes run one at a time
+	pdfWorker PDFWorker                    // where signed-in PDF work is done
 
-	upMu   sync.Mutex // serializes uploads
+	upMu   sync.Mutex // guards recent
 	recent map[string]recentUpload
+
+	guests      *gate       // the guest requests being held
+	guestRunner GuestRunner // where guest requests are worked on
+	isGuest     bool        // the throwaway server of a guest request, see guest.go
+
+	guestPace    pace   // how fast a guest must send
+	replyPace    pace   // how fast a reply must be read
+	bodyPace     pace   // how fast a signed-in body must be sent
+	bodies       *gate  // the signed-in request bodies being held
+	demoRate     *rate  // how often the demo account is handed out
+	clientHeader string // where a proxy says who is calling
 }
 
 // A file sent twice within duplicateWindow (a double click, a retried
@@ -64,8 +76,9 @@ type Server struct {
 const duplicateWindow = 10 * time.Second
 
 type recentUpload struct {
-	id string
-	at time.Time
+	owner string
+	id    string
+	at    time.Time
 }
 
 // New wires the server to a storage provider and a sign-in check. A nil
@@ -74,46 +87,221 @@ func New(store storage.Storage, staticDir string, verifier auth.Verifier) *Serve
 	if verifier == nil {
 		verifier = auth.Open{}
 	}
-	return (&Server{store: store, staticDir: staticDir, auth: verifier, demo: auth.NoDemo{}, saver: save.Off{}, recent: map[string]recentUpload{}}).WithExporters(document.Docx{})
+	s := &Server{store: storage.PerOwner(store), staticDir: staticDir, auth: verifier, demo: auth.NoDemo{}, saver: save.Off{}, recent: map[string]recentUpload{},
+		guests: newGate(guestSlots, guestSlotsPerClient), guestPace: guestBodyPace, replyPace: replyPace,
+		bodyPace: bodyPace, bodies: newGate(bodySlots, bodySlotsPerUser), demoRate: newRate(demoLogins, demoLoginsPerClient, demoLoginWindow)}
+	s.guestRunner = inProcess{s}
+	s.pdfWorker = inProcessPDF{s}
+	return s.WithExporters(document.Docx{})
+}
+
+// WithPDFWorker sets where the requests that open a signed-in user's PDF are
+// worked on. The default is inside the server itself.
+func (s *Server) WithPDFWorker(p PDFWorker) *Server {
+	s.pdfWorker = p
+	return s
+}
+
+// WithQuota sets how many bytes each user may keep.
+func (s *Server) WithQuota(limit int64) *Server {
+	s.store = storage.Limited(s.store, limit)
+	return s
+}
+
+// room tells whether extra more bytes fit what the caller may keep.
+func (s *Server) room(ctx context.Context, extra int) error {
+	if b, ok := s.store.(storage.Budget); ok {
+		return b.Room(ctx, int64(extra))
+	}
+	return nil
+}
+
+var errPDFTooLarge = errors.New("the PDF would be too large")
+
+// storeFail answers for a file that could not be read or written.
+func storeFail(w http.ResponseWriter, err error) {
+	var full *storage.QuotaError
+	switch {
+	case errors.As(err, &full):
+		fail(w, http.StatusInsufficientStorage, fmt.Sprintf("You’re out of storage space: each account keeps up to %d MB. Delete some files to make room.", full.Limit>>20))
+	case errors.Is(err, errPDFTooLarge):
+		tooLarge(w)
+	default:
+		fail(w, http.StatusBadGateway, err.Error())
+	}
+}
+
+func tooLarge(w http.ResponseWriter) {
+	fail(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("That would make a PDF larger than %d MB.", maxPDFSize>>20))
+}
+
+// WithGuestRunner sets where guest requests are worked on. The default is
+// inside the server itself.
+func (s *Server) WithGuestRunner(r GuestRunner) *Server {
+	s.guestRunner = r
+	return s
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	rec := &statusRecorder{ResponseWriter: w, status: 200}
-	s.route(rec, r)
+	// A sender or reader that stalls is cut, see pace.go. The write deadline
+	// replaces what an earlier request may have left on the connection.
+	http.NewResponseController(w).SetWriteDeadline(start.Add(s.replyPace.max))
+	body := s.bodyPace
+	if r.URL.Path == "/api/guest" {
+		body = s.guestPace
+	}
+	pacedRead(w, r, body)
+	s.route(pacedWrite(rec, s.replyPace), r)
 	if strings.HasPrefix(r.URL.Path, "/api/") {
 		log.Printf("%s %s %d %s", r.Method, r.URL.Path, rec.status, time.Since(start).Round(time.Millisecond))
 	}
 }
 
 func (s *Server) route(w http.ResponseWriter, r *http.Request) {
-	path := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/pdfs"), "/")
 	if !strings.HasPrefix(r.URL.Path, "/api/") {
 		s.static(w, r)
 		return
 	}
 	if r.URL.Path == "/api/health" {
 		// auth is null when no sign-in is needed; otherwise where the UI signs in.
-		reply(w, http.StatusOK, map[string]any{"version": Version, "storage": s.store.Name(), "auth": s.auth.Config(), "demo": s.demo.Available(), "save": s.saver.Available()})
+		reply(w, http.StatusOK, map[string]any{"version": Version, "storage": s.store.Name(), "auth": s.auth.Config(), "demo": s.demo.Available()})
 		return
 	}
 	if r.URL.Path == "/api/demo-login" {
 		s.demoLogin(w, r)
 		return
 	}
+	if r.URL.Path == "/api/guest" {
+		s.guest(w, r)
+		return
+	}
 	docs := r.URL.Path == "/api/docs" || strings.HasPrefix(r.URL.Path, "/api/docs/")
-	if !docs && !strings.HasPrefix(r.URL.Path, "/api/pdfs") {
+	me := r.URL.Path == "/api/me"
+	if !docs && !me && !strings.HasPrefix(r.URL.Path, "/api/pdfs") {
 		fail(w, http.StatusNotFound, "not found")
 		return
 	}
-	if _, status, msg := auth.Authenticate(s.auth, r); status != 0 {
+	sess, status, msg := auth.Authenticate(s.auth, r)
+	if status != 0 {
 		fail(w, status, msg)
 		return
 	}
-	if docs {
+	// From here on, storage only reaches the files of this user.
+	r = r.WithContext(s.withSession(storage.WithOwner(r.Context(), sess.UserID), sess))
+	if me {
+		s.me(w, r)
+		return
+	}
+	s.serve(w, r)
+}
+
+// serve runs a request on the caller's files. A change waits its turn behind
+// the caller's other changes, never behind another user's. The body is read,
+// and a PDF sent in it checked, before waiting, so a slow sender or a bad file
+// holds nothing up.
+func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
+	// A body sent where none is taken is never read, as it would be held
+	// without counting against any limit.
+	if r.Method != http.MethodPost && r.Method != http.MethodPut && r.Method != http.MethodPatch {
+		r.Body, r.ContentLength = http.NoBody, 0
+	}
+	if r.Method == http.MethodGet {
+		s.run(w, r)
+		return
+	}
+	owner, _ := storage.Owner(r.Context())
+	// A body is held until the change is done, so only so many large ones, or
+	// ones of unknown length, are taken.
+	if s.bodies != nil && (r.ContentLength < 0 || r.ContentLength > smallBody) {
+		leave, err := s.bodies.enter(owner)
+		switch {
+		case errors.Is(err, errCallerFull):
+			fail(w, http.StatusServiceUnavailable, "You already have uploads or changes running. Wait for one to finish.")
+			return
+		case err != nil:
+			fail(w, http.StatusServiceUnavailable, busy)
+			return
+		}
+		defer leave()
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxUpload))
+	var tooBig *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooBig):
+		fail(w, http.StatusRequestEntityTooLarge, "file too large (max 25 MB)")
+		return
+	case err != nil:
+		fail(w, http.StatusBadRequest, "the request was cut short")
+		return
+	}
+	if !s.checkSentPDF(w, r, body) {
+		return
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	done, ok := s.edits.take(r.Context(), owner)
+	if !ok {
+		fail(w, http.StatusServiceUnavailable, busy)
+		return
+	}
+	defer done()
+	s.run(w, r)
+}
+
+// run answers a request, in a worker when it has to open a PDF.
+func (s *Server) run(w http.ResponseWriter, r *http.Request) {
+	if opensPDF(r.URL.Path) {
+		s.pdfWorker.Work(w, r, s.store)
+		return
+	}
+	s.files(w, r)
+}
+
+// opensPDF tells whether a request has a PDF to work on. The others only move
+// bytes around. It reads the path as files does.
+func opensPDF(path string) bool {
+	if under(path, "/api/docs") {
+		return false
+	}
+	_, sub, _ := strings.Cut(strings.Trim(strings.TrimPrefix(path, "/api/pdfs"), "/"), "/")
+	parts := strings.Split(sub, "/")
+	switch parts[0] {
+	case "fields", "pages", "text", "cut", "merge", "combine", "split", "convert", "parts", "images":
+		return true
+	case "history": // history/{version}/pages, images/{n} and changes
+		return len(parts) > 2 && parts[2] != "restore"
+	}
+	return false
+}
+
+// checkSentPDF opens the PDF an upload or a merge sends as its body.
+func (s *Server) checkSentPDF(w http.ResponseWriter, r *http.Request, body []byte) bool {
+	if r.Method != http.MethodPost {
+		return true
+	}
+	path, prefix := strings.Trim(r.URL.Path, "/"), ""
+	switch {
+	case path == "api/pdfs":
+	case strings.HasPrefix(path, "api/pdfs/") && strings.HasSuffix(path, "/merge") && r.URL.Query().Get("source") == "":
+		prefix = "the PDF to add: "
+	default:
+		return true
+	}
+	if err := s.pdfWorker.Check(r.Context(), body); err != nil {
+		failWork(w, prefix, err)
+		return false
+	}
+	return true
+}
+
+// files serves /api/pdfs and /api/docs out of the store of s.
+func (s *Server) files(w http.ResponseWriter, r *http.Request) {
+	if under(r.URL.Path, "/api/docs") {
 		s.docs(w, r)
 		return
 	}
+	path := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/pdfs"), "/")
 	id, sub, _ := strings.Cut(path, "/")
 	if id != "" && !validID.MatchString(id) {
 		fail(w, http.StatusBadRequest, "invalid id")
@@ -133,6 +321,9 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 	case sub == "split" && r.Method == http.MethodPost:
 		s.split(w, r, id)
 	case sub == "save" && r.Method == http.MethodPost:
+		if !adminOnly(w, r) {
+			return
+		}
 		if data, ok := s.get(w, r, id); ok {
 			s.saveCopy(w, r, displayName(id), "application/pdf", data)
 		}
@@ -168,7 +359,7 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 	objs, err := s.store.List(r.Context(), "")
 	if err != nil {
-		fail(w, http.StatusBadGateway, err.Error())
+		storeFail(w, err)
 		return
 	}
 	files := []File{}
@@ -186,30 +377,36 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusRequestEntityTooLarge, "file too large (max 25 MB)")
 		return
 	}
-	if _, err := pdf.Open(data); err != nil {
-		fail(w, http.StatusUnprocessableEntity, err.Error())
-		return
-	}
 	name := cleanName(r.URL.Query().Get("name"), ".pdf")
-	sum := sha256.Sum256(append([]byte(name+"\x00"), data...))
+	// The owner is part of the hash: one user is never answered with another's file.
+	owner, _ := storage.Owner(r.Context())
+	sum := sha256.Sum256(append([]byte(owner+"\x00"+name+"\x00"), data...))
 	s.upMu.Lock()
-	defer s.upMu.Unlock()
 	for k, u := range s.recent {
 		if time.Since(u.at) > duplicateWindow {
 			delete(s.recent, k)
 		}
 	}
-	if u, ok := s.recent[string(sum[:])]; ok {
+	u, again := s.recent[string(sum[:])]
+	s.upMu.Unlock()
+	if again {
 		reply(w, http.StatusCreated, File{ID: u.id, Name: displayName(u.id), Size: int64(len(data)), Updated: u.at})
 		return
 	}
 	id := fmt.Sprintf("%d-%s.pdf", time.Now().UnixMilli(), name)
-	if err := s.store.Put(r.Context(), id, data); err != nil {
-		fail(w, http.StatusBadGateway, err.Error())
+	// Room for the file and its first version.
+	if err := s.room(r.Context(), 2*len(data)); err != nil {
+		storeFail(w, err)
 		return
 	}
-	s.recent[string(sum[:])] = recentUpload{id, time.Now()}
-	s.record(r.Context(), id, nil, data, "upload")
+	if err := s.store.Put(r.Context(), id, data); err != nil {
+		storeFail(w, err)
+		return
+	}
+	s.upMu.Lock()
+	s.recent[string(sum[:])] = recentUpload{owner, id, time.Now()}
+	s.upMu.Unlock()
+	s.record(r.Context(), id, nil, data, "upload", time.Now())
 	reply(w, http.StatusCreated, File{ID: id, Name: displayName(id), Size: int64(len(data)), Updated: time.Now()})
 }
 
@@ -232,13 +429,14 @@ func servePDF(w http.ResponseWriter, r *http.Request, data []byte, filename stri
 
 func (s *Server) delete(w http.ResponseWriter, r *http.Request, id string) {
 	if err := s.store.Delete(r.Context(), id); err != nil && !errors.Is(err, storage.ErrNotFound) {
-		fail(w, http.StatusBadGateway, err.Error())
+		storeFail(w, err)
 		return
 	}
 	s.deleteHistory(r.Context(), id)
+	owner, _ := storage.Owner(r.Context())
 	s.upMu.Lock()
 	for k, u := range s.recent {
-		if u.id == id {
+		if u.owner == owner && u.id == id {
 			delete(s.recent, k) // uploading the same file again is a new file
 		}
 	}
@@ -266,8 +464,6 @@ func (s *Server) fill(w http.ResponseWriter, r *http.Request, id string) {
 		fail(w, http.StatusBadRequest, "body must be a JSON object of field name to value")
 		return
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	data, ok := s.get(w, r, id)
 	if !ok {
 		return
@@ -284,7 +480,7 @@ func (s *Server) fill(w http.ResponseWriter, r *http.Request, id string) {
 	}
 	if len(out) != len(data) {
 		if err := s.commit(r.Context(), id, data, out, "edit"); err != nil {
-			fail(w, http.StatusBadGateway, err.Error())
+			storeFail(w, err)
 			return
 		}
 		if doc, err = pdf.Open(out); err != nil {
@@ -297,19 +493,33 @@ func (s *Server) fill(w http.ResponseWriter, r *http.Request, id string) {
 
 // pages renders every page as SVG and lists the text edits made so far.
 func (s *Server) pages(w http.ResponseWriter, r *http.Request, id string) {
-	if data, ok := s.get(w, r, id); ok {
-		renderPages(w, data, "/api/pdfs/"+id)
+	data, ok := s.get(w, r, id)
+	if !ok {
+		return
+	}
+	images := linkedImages("/api/pdfs/" + id)
+	if s.isGuest {
+		images = inlineImages
+	}
+	renderPages(w, data, images)
+}
+
+// linkedImages points the pictures of a page at their route under base.
+func linkedImages(base string) func(*pdf.Doc) func(int) string {
+	return func(*pdf.Doc) func(int) string {
+		return func(n int) string { return fmt.Sprintf("%s/images/%d", base, n) }
 	}
 }
 
-// renderPages replies with the pages of data; image URLs start with base.
-func renderPages(w http.ResponseWriter, data []byte, base string) {
+// renderPages replies with the pages of data; images says where each picture
+// of the document is.
+func renderPages(w http.ResponseWriter, data []byte, images func(*pdf.Doc) func(int) string) {
 	doc, err := pdf.Open(data)
 	if err != nil {
 		fail(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	pages, edits := doc.Pages(func(n int) string { return fmt.Sprintf("%s/images/%d", base, n) })
+	pages, edits := doc.Pages(images(doc))
 	w.Header().Set("Cache-Control", "no-store")
 	reply(w, http.StatusOK, map[string]any{"pages": pages, "edits": edits, "parts": doc.Parts()})
 }
@@ -321,8 +531,6 @@ func (s *Server) text(w http.ResponseWriter, r *http.Request, id string) {
 		fail(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	data, ok := s.get(w, r, id)
 	if !ok {
 		return
@@ -346,7 +554,7 @@ func (s *Server) text(w http.ResponseWriter, r *http.Request, id string) {
 		kind = "" // a new edit only marks the selection; nothing visible changed
 	}
 	if err := s.commit(r.Context(), id, data, out, kind); err != nil {
-		fail(w, http.StatusBadGateway, err.Error())
+		storeFail(w, err)
 		return
 	}
 	reply(w, http.StatusOK, edit)
@@ -372,6 +580,10 @@ func (s *Server) merge(w http.ResponseWriter, r *http.Request, id string) {
 		fail(w, http.StatusBadRequest, "invalid source")
 		return
 	}
+	if source == id {
+		fail(w, http.StatusBadRequest, "A PDF can’t be added to itself.")
+		return
+	}
 	var other []byte
 	if source == "" {
 		var err error
@@ -380,8 +592,6 @@ func (s *Server) merge(w http.ResponseWriter, r *http.Request, id string) {
 			return
 		}
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	data, ok := s.get(w, r, id)
 	if !ok {
 		return
@@ -414,7 +624,7 @@ func (s *Server) merge(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	if err := s.commit(r.Context(), id, data, out, "merge"); err != nil {
-		fail(w, http.StatusBadGateway, err.Error())
+		storeFail(w, err)
 		return
 	}
 	reply(w, http.StatusOK, File{ID: id, Name: displayName(id), Size: int64(len(out)), Updated: time.Now()})
@@ -449,8 +659,6 @@ func (s *Server) part(w http.ResponseWriter, r *http.Request, id, path string) {
 // change applies a change to the structure of a PDF and stores the result
 // as a new version of kind.
 func (s *Server) change(w http.ResponseWriter, r *http.Request, id, kind string, apply func(*pdf.Doc) ([]byte, error)) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	data, ok := s.get(w, r, id)
 	if !ok {
 		return
@@ -467,7 +675,7 @@ func (s *Server) change(w http.ResponseWriter, r *http.Request, id, kind string,
 	}
 	if !bytes.Equal(out, data) {
 		if err := s.commit(r.Context(), id, data, out, kind); err != nil {
-			fail(w, http.StatusBadGateway, err.Error())
+			storeFail(w, err)
 			return
 		}
 	}
@@ -517,11 +725,36 @@ func compact(data []byte) []byte {
 // unless kind is empty.
 func (s *Server) commit(ctx context.Context, id string, before, after []byte, kind string) error {
 	after = compact(after)
+	if len(after) > maxPDFSize && len(after) > len(before) {
+		return errPDFTooLarge
+	}
+	// Room is asked once for the new state and what history adds, so a change
+	// is never saved while its version is dropped.
+	now := time.Now()
+	need := len(after) - len(before)
+	if kind != "" {
+		vers, err := s.versions(ctx, id)
+		if err != nil {
+			return err
+		}
+		switch {
+		case len(vers) == 0:
+			need += len(before) + len(after)
+		case joinsLast(vers, kind, now):
+			need += len(after) - int(vers[len(vers)-1].Size)
+		default:
+			need += len(after)
+		}
+	}
+	if err := s.room(ctx, need); err != nil {
+		return err
+	}
+	ctx = storage.Approved(ctx)
 	if err := s.store.Put(ctx, id, after); err != nil {
 		return err
 	}
 	if kind != "" {
-		s.record(ctx, id, before, after, kind)
+		s.record(ctx, id, before, after, kind, now)
 	}
 	return nil
 }
@@ -533,7 +766,7 @@ func (s *Server) get(w http.ResponseWriter, r *http.Request, key string) ([]byte
 		return nil, false
 	}
 	if err != nil {
-		fail(w, http.StatusBadGateway, err.Error())
+		storeFail(w, err)
 		return nil, false
 	}
 	return data, true
@@ -579,7 +812,8 @@ func reply(w http.ResponseWriter, status int, v any) {
 }
 
 func fail(w http.ResponseWriter, status int, msg string) {
-	if status >= 500 {
+	_, guest := w.(*buffer) // nothing about a guest's files is logged
+	if status >= 500 && !guest {
 		log.Printf("error %d: %s", status, msg) // the cause shows in the server logs too
 	}
 	reply(w, status, map[string]string{"error": msg})
@@ -589,6 +823,9 @@ type statusRecorder struct {
 	http.ResponseWriter
 	status int
 }
+
+// Unwrap lets http.ResponseController reach the connection.
+func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
 func (r *statusRecorder) WriteHeader(code int) {
 	r.status = code
@@ -613,7 +850,7 @@ func (s *Server) saveCopy(w http.ResponseWriter, r *http.Request, name, contentT
 	case errors.Is(err, save.ErrExists):
 		fail(w, http.StatusConflict, fmt.Sprintf("“%s” is already in your bucket.", name))
 	case err != nil:
-		fail(w, http.StatusBadGateway, err.Error())
+		storeFail(w, err)
 	default:
 		reply(w, http.StatusOK, map[string]string{"name": name})
 	}
@@ -633,6 +870,12 @@ func (s *Server) demoLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	if !s.demo.Available() {
 		fail(w, http.StatusNotFound, "no demo account")
+		return
+	}
+	// Anyone may ask, and each time Auth Manager is asked too.
+	if wait, ok := s.demoRate.allow(s.client(r)); !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(wait/time.Second)+1))
+		fail(w, http.StatusTooManyRequests, "Too many demo sign-ins. Try again in a minute.")
 		return
 	}
 	token, err := s.demo.SignIn(r.Context(), r.Header.Get("Origin"))

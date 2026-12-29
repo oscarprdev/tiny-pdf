@@ -3,11 +3,11 @@
 A tiny PDF platform. Upload PDFs, find them in a grid, open one to read it and download it, convert it to a Word document, split it into new PDFs, and merge PDFs into a new one.
 
 - `frontend/`: Next.js (App Router, React 19) with Tailwind and lucide icons, built as a static export. Dark mode only.
-- `backend/`: Go standard library only. Stores PDFs in a Cloudflare R2 bucket, or in `backend/data/` when R2 is not configured.
+- `backend/`: Go standard library, plus `github.com/lib/pq` for Postgres. Keeps files in Postgres, or in `backend/data/` when `DATABASE_URL` is not set.
 
 ## Quick start
 
-Requirements: Go 1.21+, Node 20.9+.
+Requirements: Go and Node 20.9+. `backend/go.mod` asks for Go 1.27.5; an installed Go 1.21 or later downloads it by itself on first use.
 
 ```sh
 make run      # backend on :8080, frontend on http://localhost:5173
@@ -19,35 +19,89 @@ make sample   # optional: writes sample-form.pdf to try it with
 
 `make help` lists the other targets (`test`, `build`, `start`, ...).
 
+## Who can do what
+
+| | Guest (not signed in) | Signed-in user | Admin |
+| --- | --- | --- | --- |
+| Upload, open, download, rename, delete | Yes | Yes | Yes |
+| Convert, split, merge, edit documents | Yes | Yes | Yes |
+| Where the files are | In their browser (IndexedDB) | Postgres, only their own | Postgres, only their own |
+| Save a copy to the bucket | No | No | Yes |
+
+The backend enforces this; the UI only follows. An **admin** is someone whose role in Auth Manager is exactly `admin`. The demo account is an ordinary signed-in user, so don't give it that role (everyone who tries the demo would have it).
+
+**Guest mode.** The sign-in page has **Continue as guest**. A guest's files stay in this browser and are not moved into an account on sign-in. Clearing the browser's site data deletes them, and anyone using the same browser profile can see them. To work on a file, the page sends it to the backend, which answers and keeps nothing (see `/api/guest` below). Guest mode exists only when sign-in is set up.
+
 ## Storage
 
-PDFs go to the first storage that is configured: a [my-r2-bucket](https://github.com/oscarprdev/my-r2-bucket) service, Cloudflare R2 directly, or local disk.
+Files (PDFs, converted documents and their pictures, versions) are kept in **Postgres** when `DATABASE_URL` is set, and on local disk (`DATA_DIR`) when it isn't. Each signed-in user has their own namespace, so nobody reaches another's files. Without sign-in there is a single local user.
 
-### my-r2-bucket service
+| Variable | Meaning |
+| --- | --- |
+| `DATABASE_URL` | `postgres://user:password@host:5432/dbname`. The table `tinypdf_files` is created on start. The server doesn't start when the database can't be reached. The driver asks for SSL by default (`sslmode=require`): for a server without it, add `?sslmode=disable` (`prefer` and `allow` are not supported) |
+| `DATA_DIR` | Folder used without `DATABASE_URL`, default `data` |
+| `PORT` | Backend port, default `8080` |
+| `LISTEN_HOST` | Address to listen on. See below |
+| `USER_QUOTA_MB` | What each signed-in user may keep, in megabytes, default `500`. Anything but a whole number above zero stops the server at start. Ignored without sign-in |
 
-Set the service URL and one of its API keys. tiny-pdf keeps its files under one folder of the bucket, so the bucket can be shared with other apps.
+### Which address the server listens on
+
+The server is reachable from other computers only when sign-in **and** a database are both set up, so a deployment that lost a variable can't be reached instead of running open, or on a disk that is wiped on the next deploy. `LISTEN_HOST` overrides it (`0.0.0.0` for every interface).
+
+| `AUTH_URL` | `DATABASE_URL` | Sign-in | Files | Listens on (without `LISTEN_HOST`) |
+| --- | --- | --- | --- | --- |
+| set | set | yes | Postgres | every interface |
+| set | empty | yes | disk | `127.0.0.1` |
+| empty | set | no | Postgres | `127.0.0.1` |
+| empty | empty | no | disk | `127.0.0.1` |
+
+### The bucket (admins only)
+
+The bucket is never where files are kept. It only receives the copy an admin asks for with **Save**, through a [my-r2-bucket](https://github.com/oscarprdev/my-r2-bucket) service. The credentials stay on the server. Without sign-in nobody is an admin, so Save is off.
 
 | Variable | Meaning |
 | --- | --- |
 | `BUCKET_URL` | Service URL, e.g. `https://my-r2-bucket-production.up.railway.app` |
 | `BUCKET_API_KEY` | One of the service's `API_KEYS`, sent as `Authorization: Bearer` |
-| `BUCKET_FOLDER` | Optional folder in the bucket, default `tiny-pdf` |
 
-### Cloudflare R2
+`BUCKET_FOLDER` and the `R2_*` variables are no longer read.
 
-Copy `.env.example` to `.env` and fill in an R2 API token (Object Read & Write) and the bucket name. The backend loads `.env` on start and logs which storage it uses. Without it, PDFs are kept on disk.
+### Files stored by earlier versions
 
-| Variable | Meaning |
-| --- | --- |
-| `R2_ACCOUNT_ID` | Cloudflare account id (builds the default endpoint) |
-| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | R2 API token credentials |
-| `R2_BUCKET` | Bucket name |
-| `R2_ENDPOINT` | Optional endpoint override, any S3-compatible URL |
-| `PORT` | Backend port, default `8080` |
+Nothing is deleted or moved. With Postgres, the app no longer lists what earlier versions stored, and it stays where it is:
+
+- my-r2-bucket service: under the `tiny-pdf/` folder (or what `BUCKET_FOLDER` named).
+- Cloudflare R2 directly: at the root of the R2 bucket.
+- Local disk: in `backend/data/`. Without `DATABASE_URL` and without `AUTH_URL`, those files still show.
+
+### Environment file
+
+The backend also reads a `.env` file on start. These are the lines for storage:
+
+```sh
+# Postgres for users' files. Empty means local disk, and the server then only
+# listens on this computer.
+DATABASE_URL=
+
+# Address to listen on. Empty: every interface when AUTH_URL and DATABASE_URL
+# are both set, else 127.0.0.1.
+LISTEN_HOST=
+
+# Megabytes each signed-in user may keep. Empty means 500.
+USER_QUOTA_MB=
+
+# Header with the caller's address, set by a proxy you trust. Empty means
+# X-Real-IP on Railway and the connection's address elsewhere.
+CLIENT_IP_HEADER=
+
+# my-r2-bucket service, only used by the admin's Save.
+BUCKET_URL=
+BUCKET_API_KEY=
+```
 
 ## Sign-in
 
-tiny-pdf signs users in through [Auth Manager](https://tiny-auth-manager.vercel.app), the Better Auth server shared by all the apps. Set `AUTH_URL` on the backend and the UI asks for an account (sign in or create one) before it shows any PDF. Leave it empty and the API is open, which is fine on a laptop.
+tiny-pdf signs users in through [Auth Manager](https://tiny-auth-manager.vercel.app), the Better Auth server shared by all the apps. Set `AUTH_URL` on the backend and the UI asks for an account (sign in or create one), or lets you continue as a guest. Leave it empty and the API is open to whoever can reach it, which is only this computer unless `LISTEN_HOST` says otherwise.
 
 | Variable | Meaning |
 | --- | --- |
@@ -56,6 +110,8 @@ tiny-pdf signs users in through [Auth Manager](https://tiny-auth-manager.vercel.
 | `DEMO_EMAIL`, `DEMO_PASSWORD` | Optional shared demo account. The sign-in page then offers a “Try demo” toast. The backend signs in with it (`POST /api/demo-login`), so the password never reaches the browser |
 
 Register the app in the Auth Manager dashboard first (slug `tiny-pdf`, origins `https://tiny-pdf-production.up.railway.app` and `http://localhost:5173`).
+
+To make someone an admin, define a role called `admin` for tiny-pdf in the Auth Manager dashboard (under **Roles**) and give it to their membership of the app. They become a member when they first sign in. A role change can take a minute to apply, and the UI picks it up when the page is reloaded.
 
 How it works: the page signs in against Auth Manager directly and keeps the bearer token in `localStorage`. It sends the token to the backend on every request. The backend checks it with Auth Manager's `get-session` (answers are cached for a minute) and answers 401 when it is missing or expired. PDFs, downloads and page images are loaded by the browser itself, so on `GET` requests the token may also travel as `?token=`. `/api/health` is public and tells the UI where to sign in.
 
@@ -75,13 +131,13 @@ Below `lg` (1024 px) the sidebar shrinks to icons, with a label on hover and foc
 
 A box to drop PDFs on, or to choose from your computer (they upload one after the other), and below it a grid of every file: the PDFs and the documents made from them. Search by name and sort by date, name or size above the grid. Click a file to open it.
 
-Each card has a **⋯** menu in its corner (on hover or focus): **Edit** gives the file a new name, **Delete** removes it after asking, and **Save** puts a copy (the PDF, or the document as `.docx`) at the root of your my-r2-bucket service under its name, after asking. A name that is already there asks again before replacing it. Save needs `BUCKET_URL` and `BUCKET_API_KEY`; without them it shows as “Not set up”.
+Each card has a **⋯** menu in its corner (on hover or focus): **Edit** gives the file a new name, **Delete** removes it after asking, and, for admins only, **Save** puts a copy (the PDF, or the document as `.docx`) at the root of your my-r2-bucket service under its name, after asking. A name that is already there asks again before replacing it. Save needs `BUCKET_URL` and `BUCKET_API_KEY`; without them it shows as “Not set up”.
 
 ### A PDF
 
-The main view becomes the PDF: its pages, drawn by the backend as SVG with real text you can select and copy, and a **Download** button. Each PDF you open gets a **tab** above the main view, next to **Overview**. Leaving a PDF keeps its tab, so one click takes you back to it; the × on a tab closes it. The open tabs are kept in the browser between visits (and dropped when you sign out).
+The main view becomes the PDF: its pages, drawn by the backend as SVG with real text you can select and copy, and a **Download** button. Each PDF you open gets a **tab** above the main view, next to **Overview**. Leaving a PDF keeps its tab, so one click takes you back to it; the × on a tab closes it. The open tabs are kept in the browser between visits. Signing in or out, or switching to or from guest mode, reloads the app (in every browser tab) and drops them.
 
-The address is `/pdf?id=<id>`, so an open PDF can be reloaded or shared with whoever has access.
+The address is `/pdf?id=<id>`, so an open PDF can be reloaded or bookmarked. An id only opens for the user it belongs to.
 
 ### Convert
 
@@ -110,6 +166,8 @@ With a PDF open, **Merge** in the sidebar opens the right panel with the other P
 3. Changes are written as an **incremental update** (the original bytes stay untouched). The stored file is saved to storage, and every change is also kept as a version (`history/<id>/<timestamp>-<kind>.pdf`).
 4. Download serves the stored, already updated file.
 
+For a guest the files are in the browser instead, and steps 1 to 4 run on the backend against a store in memory that is thrown away with the request.
+
 The frontend is a static site (`next build` with `output: "export"`): the Go backend serves it from `STATIC_DIR` next to `/api`. Every page is rendered in the browser, because the sign-in token lives in `localStorage`. While developing, `next dev` forwards `/api` to the backend on `:8080`.
 
 ## What the backend can do
@@ -125,14 +183,20 @@ These features have no screen in the new UI yet. They are tested and available t
 
 ## API
 
+Every `/api/pdfs`, `/api/docs` and `/api/me` request needs a session when sign-in is set up, and only reaches the caller's own files.
+
 | Method | Path | |
 | --- | --- | --- |
+| `GET` | `/api/health` | Public: version, storage kind, where to sign in, whether there is a demo |
+| `POST` | `/api/demo-login` | Public: a token for the demo account |
+| `GET` | `/api/me` | `{"admin", "save"}`: `save` is true for an admin when the bucket is set up |
+| `POST` | `/api/guest` | Public: runs one request on the files sent with it (below) |
 | `GET` | `/api/pdfs` | List PDFs, newest first |
 | `POST` | `/api/pdfs?name=file.pdf` | Upload (raw PDF body, max 25 MB) |
 | `GET` | `/api/pdfs/{id}` | PDF bytes (`?download=1` for an attachment) |
 | `DELETE` | `/api/pdfs/{id}` | Delete |
 | `PATCH` | `/api/pdfs/{id}` | Rename: `{"name"}`; the id changes with the name |
-| `POST` | `/api/pdfs/{id}/save` | Copy the PDF to the root of the bucket (`409` when the name is taken, `?replace=1` to replace) |
+| `POST` | `/api/pdfs/{id}/save` | Admins only (`403`): copy the PDF to the root of the bucket (`409` when the name is taken, `?replace=1` to replace) |
 | `GET` | `/api/pdfs/{id}/fields` | Form fields |
 | `PUT` | `/api/pdfs/{id}/fields` | Apply `{"name": "value"}` and save |
 | `GET` | `/api/pdfs/{id}/pages` | Pages as SVG, plus the text edits made so far |
@@ -157,11 +221,51 @@ These features have no screen in the new UI yet. They are tested and available t
 | `PATCH` | `/api/docs/{id}` | Rename: `{"name"}`; the id changes with the name |
 | `DELETE` | `/api/docs/{id}` | Delete the document and its pictures |
 | `GET` | `/api/docs/{id}/download` | The document as a file in the format of its id (`.docx`) |
-| `POST` | `/api/docs/{id}/save` | Copy the document as a file to the root of the bucket (same as for a PDF) |
+| `POST` | `/api/docs/{id}/save` | Admins only (`403`): copy the document as a file to the root of the bucket (same as for a PDF) |
 | `GET` | `/api/docs/{id}/images/{name}` | An image of the document |
+
+### Client addresses
+
+The limits “for one client” are counted by the caller’s address (its `/64` network for IPv6). It is never logged.
+
+| Variable | Meaning |
+| --- | --- |
+| `CLIENT_IP_HEADER` | Header in which a proxy you trust puts the caller’s address. Empty: `X-Real-IP` on Railway (when `RAILWAY_ENVIRONMENT_NAME` is set), else the address of the connection and no header is believed |
+
+Railway documents `X-Real-IP` as the client’s address but does not say that a value the client sends is overwritten, so every per-client limit also has a limit for everyone together. To check it on the deployed app (it needs the demo account):
+
+```sh
+for i in 1 2 3 4 5 6 7; do
+  curl -s -o /dev/null -w '%{http_code}\n' -X POST -H "X-Real-IP: 203.0.113.$i" https://<your-app>/api/demo-login
+done
+```
+
+The last two should answer `429`: all seven were counted as your real address. If none does, a caller can choose its address, and only the limits for everyone hold.
+
+### Guest requests
+
+`POST /api/guest` takes `multipart/form-data` and no token:
+
+| Part | |
+| --- | --- |
+| `method`, `path` | The request to run, under `/api/pdfs` or `/api/docs` |
+| `body` | Its body, if it has one |
+| `file:<key>` | Each stored file it reads: `<id>.pdf`, `docs/<id>.json`, `docs/<id>/<picture>` |
+
+A request that fails answers its own status and `{"error"}`. Otherwise the answer is `multipart/form-data`: `result` (the response), a `file:<key>` for every file made or changed, and `deleted` (a JSON array of keys). Nothing is stored, no file names or contents are logged, and the bucket is out of reach.
 
 ## Limits
 
+- One guest request takes up to 64 MB, may hold 128 MB of files while it is worked on, and answers with at most 64 MB (`413`). Four are held at once (`503`), two of them for one client (`429`). An upload is still limited to 25 MB.
+- Each guest request is worked on by a short-lived process of its own (the same binary, with an empty environment), two at a time. A request waits up to 30 seconds for a free one (`503`), and the work is stopped after another 30 seconds or past 512 MB of memory (`422`); the server carries on.
+- A signed-in user’s work on the inside of a PDF (viewing, filling, editing, merging, combining, splitting, converting, checking an upload) runs in a process of its own too, with an empty environment: no database credentials, no user id, no bucket. Two run at a time, one per user. A request waits up to 30 seconds for a free one (`503`), and the work is stopped after 60 seconds or past 768 MB of memory (`422`); the server carries on. These are separate from the guests’ processes. There is no limit on how often a user asks, and the demo account is one user shared by everyone who tries it.
+- One user’s changes run one at a time and never wait for another user’s. The server holds the bodies of at most six signed-in uploads or changes at once, two for one user (`503`).
+- Transfers must keep moving, or the connection is cut. A guest’s request: never silent for 15 seconds, at least 64 KB/s on average after the first 10, and done in 5 minutes. A signed-in upload or change: the same with 32 KB/s and 10 minutes. A reply: never stuck for a minute, at least 32 KB/s, and done in 12 minutes. A proxy in front has limits of its own (Railway wants an upload finished within 5 minutes).
+- The server takes 512 connections at once, gives up on request headers after 10 seconds and on an idle connection after 90, and no request is read or answered for longer than 12 minutes.
+- The demo account is handed out 5 times a minute to one client and 60 times a minute in all (`429` with `Retry-After`).
+- Worst-case memory is about 1.5 GB for guests (four requests of 64 MB with their replies of 64 MB, plus two processes of 512 MB) and 1.7 GB for signed-in work (six bodies of 25 MB, plus two processes of 768 MB), a little more while a reply is being collected. On top of that, signed-in downloads and pages are held while they are read: their time is limited, their number only by the connection limit.
+- A PDF the server writes (merge, combine, an edit) is at most 50 MB, and the files of one split at most 100 MB together (`413`). A file already past that stays readable, renamable and deletable. A split range or a combined PDF can be named only once.
+- With sign-in on, each user keeps up to `USER_QUOTA_MB` (500 MB by default), counting PDFs, documents, pictures and versions. A change that needs more is refused whole (`507`), including its version in the history. Renaming and deleting always work, and nothing is deleted to make room. The check is made by the server process, so several instances sharing a database could let requests arriving at once go past it.
 - Merging appends; the PDFs of a document can be moved or removed as a whole, and splitting makes single pages movable too, but pages cannot be rotated or copied. Bookmarks and named destinations of the added PDF are left behind (its links to its own pages keep working).
 - Encrypted PDFs are rejected. Only FlateDecode streams are decoded, which covers the structural streams of nearly every form.
 - Pure XFA forms (no AcroForm fields) have nothing to fill. Hybrid forms get their XFA dropped on the first edit so viewers show the AcroForm values.

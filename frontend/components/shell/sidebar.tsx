@@ -1,6 +1,6 @@
 "use client";
 
-import { FileText, LayoutGrid, LogOut } from "lucide-react";
+import { FileText, LayoutGrid, LogIn, LogOut } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useSession } from "@/components/auth/session";
@@ -21,7 +21,7 @@ export function Sidebar() {
   const pathname = usePathname();
   const activePdf = useActivePdf();
   const { tool, setTool } = useWorkspace();
-  const { user, signOut } = useSession();
+  const { user, guest, signIn, signOut } = useSession();
 
   return (
     <aside className="flex w-14 shrink-0 flex-col gap-6 py-2 lg:w-60">
@@ -69,6 +69,18 @@ export function Sidebar() {
         </ul>
         {!activePdf && <p className="px-3 pt-1 text-xs text-muted-foreground max-lg:sr-only">Open a PDF to use the tools.</p>}
       </section>
+
+      {guest && (
+        <div className="mt-auto flex flex-col gap-1 px-2 max-lg:px-1">
+          <p className="px-3 text-xs text-muted-foreground max-lg:sr-only">Guest · files stay in this browser</p>
+          <RailTip label="Sign in">
+            <button type="button" onClick={signIn} className={cn(item, idle)}>
+              <LogIn aria-hidden="true" />
+              <span className="max-lg:sr-only">Sign in</span>
+            </button>
+          </RailTip>
+        </div>
+      )}
 
       {user && (
         <div className="mt-auto flex items-center gap-1 px-2 max-lg:flex-col max-lg:px-1">

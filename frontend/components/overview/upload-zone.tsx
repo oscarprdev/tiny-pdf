@@ -2,10 +2,11 @@
 
 import { Upload } from "lucide-react";
 import { useRef, useState, type DragEvent } from "react";
+import { useSession } from "@/components/auth/session";
 import { useRefreshFiles } from "@/components/files-provider";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { api, errorText } from "@/lib/api";
+import { errorText } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 const isPdf = (file: File) => file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
@@ -13,6 +14,7 @@ const isPdf = (file: File) => file.type === "application/pdf" || file.name.toLow
 /** A box to drop PDFs on, or to choose them from the computer. They upload one after the other. */
 export function UploadZone() {
   const refresh = useRefreshFiles();
+  const { store } = useSession();
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number; name: string } | null>(null);
@@ -25,7 +27,7 @@ export function UploadZone() {
     for (const [i, file] of pdfs.entries()) {
       setProgress({ done: i, total: pdfs.length, name: file.name });
       try {
-        await api.upload(file);
+        await store.upload(file);
       } catch (e) {
         failed.push(`“${file.name}”: ${errorText(e)}`);
       }

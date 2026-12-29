@@ -3,6 +3,7 @@ package pdf
 import (
 	"bytes"
 	"compress/zlib"
+	"errors"
 	"strings"
 )
 
@@ -28,7 +29,9 @@ func parseContent(data []byte) []op {
 		start := p.pos
 		o, err := p.parse()
 		if err != nil {
-			p.pos = start + 1
+			if !errors.Is(err, errTooDeep) && !errors.Is(err, errUnterminated) {
+				p.pos = start + 1
+			}
 			continue
 		}
 		kw, isOp := o.(keyword)
@@ -97,6 +100,7 @@ type page struct {
 func (d *Doc) pages() []page {
 	var out []page
 	part := 0
+	seen := map[Ref]bool{} // branches walked: one listed twice could double at every level
 	var walk func(o Object, inherited Dict, depth int)
 	walk = func(o Object, inherited Dict, depth int) {
 		node := d.dict(o)
@@ -110,6 +114,12 @@ func (d *Doc) pages() []page {
 			}
 		}
 		if kids := d.array(node["Kids"]); kids != nil || node["Type"] == Name("Pages") {
+			if r, ok := o.(Ref); ok {
+				if seen[r] {
+					return
+				}
+				seen[r] = true
+			}
 			tiny := depth == 0 && node["TinyParts"] == true
 			for i, k := range kids {
 				if tiny {
@@ -141,10 +151,14 @@ func (d *Doc) pages() []page {
 // content returns the page's decoded content streams joined together.
 func (d *Doc) content(pg page) []byte {
 	var parts [][]byte
+	size := 0
 	add := func(o Object) {
-		if s, ok := d.Resolve(o).(*Stream); ok {
-			if data, err := d.decode(s); err == nil {
+		if s, ok := d.Resolve(o).(*Stream); ok && size <= maxContent {
+			if data, err := d.decode(s); err == nil && size+len(data) <= maxContent {
 				parts = append(parts, data)
+				size += len(data)
+			} else if err == nil {
+				size = maxContent + 1 // stop: the same stream may be listed endlessly
 			}
 		}
 	}

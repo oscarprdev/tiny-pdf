@@ -1,12 +1,14 @@
 "use client";
 
-import { Check, Download, Pencil } from "lucide-react";
+import { Check, Pencil } from "lucide-react";
 import Link from "next/link";
 import { useActionState } from "react";
+import { useSession } from "@/components/auth/session";
+import { DownloadButton } from "@/components/download-button";
 import { useRefreshFiles } from "@/components/files-provider";
 import { Button, buttonClass } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { api, errorText, type StoredFile } from "@/lib/api";
+import { errorText, type StoredFile } from "@/lib/api";
 import { docHref } from "@/lib/files";
 import { displayName, formatSize } from "@/lib/format";
 import { openTab } from "@/lib/tabs";
@@ -21,9 +23,10 @@ type Result = { status: "idle" } | { status: "done"; file: StoredFile } | { stat
  */
 export function ConvertPanel({ pdfId }: { pdfId: string }) {
   const refresh = useRefreshFiles();
+  const { store } = useSession();
   const [result, convert, pending] = useActionState(async (_: Result, form: FormData): Promise<Result> => {
     try {
-      const file = await api.convert(pdfId, String(form.get("format")));
+      const file = await store.convert(pdfId, String(form.get("format")));
       refresh();
       openTab(file.id);
       return { status: "done", file };
@@ -88,15 +91,12 @@ function Done({ file }: { file: StoredFile }) {
           <span className="text-xs text-muted-foreground tabular-nums">Created · {formatSize(file.size)}</span>
         </div>
       </div>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-start gap-2">
         <Link href={docHref(file.id)} className={buttonClass({ variant: "secondary", size: "sm" })}>
           <Pencil aria-hidden="true" />
           Edit
         </Link>
-        <a href={api.docDownloadUrl(file.id)} download className={buttonClass({ variant: "secondary", size: "sm" })}>
-          <Download aria-hidden="true" />
-          Download
-        </a>
+        <DownloadButton id={file.id} variant="secondary" size="sm" className="items-start" />
       </div>
     </div>
   );

@@ -35,6 +35,8 @@ type Doc struct {
 	xrefIsStream bool
 	cache        map[int]Object
 	stms         map[int]*objStm
+	stmBytes     int            // decoded object streams held, see maxObjStms
+	loading      int            // objects being read one inside another, see maxLoading
 	widgetIdx    map[Ref]*field // widget annotation to its field, built on first use
 }
 
@@ -61,11 +63,15 @@ func (d *Doc) reset() {
 	d.xref = map[int]xrefEntry{}
 	d.cache = map[int]Object{}
 	d.stms = map[int]*objStm{}
+	d.stmBytes = 0
 	d.trailer = nil
 }
 
 func (d *Doc) setEntry(num int, e xrefEntry) {
 	// Newer sections are read first, so they win. Free entries never block.
+	if num < 0 || num > maxObjectNum {
+		return
+	}
 	if old, ok := d.xref[num]; !ok || old.typ == 0 {
 		d.xref[num] = e
 	}
@@ -135,13 +141,24 @@ func (d *Doc) readXref(off int) (Dict, bool, error) {
 			if err != nil {
 				return nil, false, err
 			}
+			// Every entry takes bytes of the file, so a larger count is a lie.
+			if count < 0 || count > len(p.b)-p.pos {
+				return nil, false, errBadXref
+			}
 			for i := 0; i < count; i++ {
 				p.skipWS()
-				o, _ := strconv.Atoi(p.token())
+				offset := p.token()
 				p.skipWS()
-				g, _ := strconv.Atoi(p.token())
+				generation := p.token()
 				p.skipWS()
-				if p.token() == "n" {
+				kind := p.token()
+				// No word where one belongs: the parser would not move on.
+				if offset == "" || generation == "" || kind == "" {
+					return nil, false, errBadXref
+				}
+				o, _ := strconv.Atoi(offset)
+				g, _ := strconv.Atoi(generation)
+				if kind == "n" {
 					d.setEntry(start+i, xrefEntry{typ: 1, off: o, gen: g})
 				} else {
 					d.setEntry(start+i, xrefEntry{})
@@ -168,7 +185,7 @@ func (d *Doc) readXref(off int) (Dict, bool, error) {
 		n, _ := d.int(v)
 		w = append(w, n)
 	}
-	if len(w) < 3 {
+	if len(w) < 3 || min(w[0], w[1], w[2]) < 0 || max(w[0], w[1], w[2]) > 8 || w[0]+w[1]+w[2] == 0 {
 		return nil, false, errors.New("pdf: bad xref stream /W")
 	}
 	index := d.array(s.Dict["Index"])
@@ -274,6 +291,11 @@ func (d *Doc) object(num int) Object {
 	if o, ok := d.cache[num]; ok {
 		return o
 	}
+	if d.loading >= maxLoading {
+		return nil // not cached: it can be read from a shorter chain
+	}
+	d.loading++
+	defer func() { d.loading-- }()
 	d.cache[num] = nil // guards against reference loops
 	var o Object
 	switch e := d.xref[num]; e.typ {
@@ -298,9 +320,10 @@ func (d *Doc) loadObjStm(num int) *objStm {
 		return nil
 	}
 	data, err := d.decode(s)
-	if err != nil {
+	if err != nil || d.stmBytes+len(data) > maxObjStms {
 		return nil
 	}
+	d.stmBytes += len(data)
 	n, _ := d.int(s.Dict["N"])
 	first, _ := d.int(s.Dict["First"])
 	os := &objStm{data: data}
@@ -339,7 +362,9 @@ func (d *Doc) reconstruct() error {
 	for _, m := range re.FindAllSubmatchIndex(d.data, -1) {
 		num, _ := strconv.Atoi(string(d.data[m[2]:m[3]]))
 		gen, _ := strconv.Atoi(string(d.data[m[4]:m[5]]))
-		d.xref[num] = xrefEntry{typ: 1, off: m[0], gen: gen}
+		if num <= maxObjectNum {
+			d.xref[num] = xrefEntry{typ: 1, off: m[0], gen: gen}
+		}
 	}
 	nums := make([]int, 0, len(d.xref))
 	for n := range d.xref {
@@ -350,7 +375,7 @@ func (d *Doc) reconstruct() error {
 		if s, ok := d.object(n).(*Stream); ok && s.Dict["Type"] == Name("ObjStm") {
 			if os := d.loadObjStm(n); os != nil {
 				for i, on := range os.nums {
-					if _, exists := d.xref[on]; !exists {
+					if _, exists := d.xref[on]; !exists && on >= 0 && on <= maxObjectNum {
 						d.xref[on] = xrefEntry{typ: 2, stm: n, idx: i}
 					}
 				}
@@ -394,9 +419,12 @@ func (d *Doc) decode(s *Stream) ([]byte, error) {
 			if err != nil {
 				return nil, err
 			}
-			out, err := io.ReadAll(r)
+			out, err := io.ReadAll(io.LimitReader(r, maxInflated+1))
 			if err != nil && len(out) == 0 {
 				return nil, err
+			}
+			if len(out) > maxInflated {
+				return nil, errTooBig
 			}
 			data = out
 		default:
@@ -426,8 +454,14 @@ func (d *Doc) unpredict(data []byte, parm Dict) []byte {
 		return def
 	}
 	colors, bpc, cols := get("Colors", 1), get("BitsPerComponent", 8), get("Columns", 1)
+	if colors < 1 || colors > 32 || bpc < 1 || bpc > 16 || cols < 1 || cols > len(data) {
+		return data // not a row layout this data can have
+	}
 	bpp := max(1, colors*bpc/8)
 	rowLen := (cols*colors*bpc + 7) / 8
+	if rowLen > len(data) {
+		return data
+	}
 	out := make([]byte, 0, len(data))
 	prev := make([]byte, rowLen)
 	for i := 0; i+1+rowLen <= len(data); i += rowLen + 1 {

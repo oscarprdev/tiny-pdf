@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, errorText, type DocBlock } from "@/lib/api";
+import { useSession } from "@/components/auth/session";
+import { errorText, type DocBlock } from "@/lib/api";
 
 export type SaveState = "saved" | "unsaved" | "saving" | "error";
 
@@ -14,6 +15,7 @@ const DELAY = 800; // ms of quiet after the last edit before it is saved
  * old text. It also saves when the tab is hidden and when the editor goes.
  */
 export function useAutosave(id: string, source: string, read: () => DocBlock[] | null) {
+  const { store } = useSession();
   const [state, setState] = useState<SaveState>("saved");
   const [error, setError] = useState("");
   const timer = useRef(0);
@@ -29,7 +31,7 @@ export function useAutosave(id: string, source: string, read: () => DocBlock[] |
       const blocks = read();
       if (!blocks) return true;
       try {
-        await api.saveDoc(id, { source, blocks });
+        await store.saveDoc(id, { source, blocks });
         setState(dirty.current ? "unsaved" : "saved");
         return true;
       } catch (e) {
@@ -40,7 +42,7 @@ export function useAutosave(id: string, source: string, read: () => DocBlock[] |
       }
     });
     return queue.current;
-  }, [id, source, read]);
+  }, [store, id, source, read]);
 
   const touch = useCallback(() => {
     dirty.current = true;

@@ -1,13 +1,13 @@
 # tiny-pdf
 
-Tiny PDF platform: upload, list, open and download PDFs, with tools to convert, split and merge them. Go stdlib backend and a Next.js frontend, built as a static export that the backend serves. PDFs are stored through a my-r2-bucket service, in Cloudflare R2 directly, or on local disk when neither is configured.
+Tiny PDF platform: upload, list, open and download PDFs, with tools to convert, split and merge them. Go stdlib backend and a Next.js frontend, built as a static export that the backend serves. Signed-in users' files are kept in Postgres (local disk without `DATABASE_URL`), a guest's in their browser; only an admin can also save a copy to a my-r2-bucket service.
 
 ## Rules
 
 - **Never test the app yourself.** Don't run `make run`, `make start`, the backend binary, the Next.js dev server, headless browsers, curl against a running server, or any e2e test. The user tests the running app. You may run:
   - `make test` / `go test ./...` and `go vet ./...` in `backend/`
   - `npm run typecheck` and `npm run build` in `frontend/`
-- **Few libraries.** The backend uses only the Go standard library. The frontend depends only on Next.js, React, Tailwind, lucide-react (icons), `clsx` + `tailwind-merge` (the `cn` helper) and TypeScript. Don't add dependencies without asking.
+- **Few libraries.** The backend uses only the Go standard library, plus `github.com/lib/pq` for Postgres. The frontend depends only on Next.js, React, Tailwind, lucide-react (icons), `clsx` + `tailwind-merge` (the `cn` helper) and TypeScript. Don't add dependencies without asking.
 - **No browser dialogs** (`confirm`, `alert`, `prompt`): build an in-page dialog when one is needed.
 - **Static export.** `next.config.ts` sets `output: "export"` for `next build` (the site lands in `frontend/out/`, which Docker copies to `/app/dist`). That rules out server features: no Server Actions, route handlers that read the request, rewrites or dynamic routes without `generateStaticParams`. Pages that need a value from the address use `?id=` and `useSearchParams` inside `<Suspense>`. Everything that touches the session is client-rendered, because the token lives in `localStorage`.
 - **Layout:** three columns, left sidebar (Overview and the tools), main view, right panel (details of the chosen tool; closed on the overview). The tools are disabled until a PDF is open.
@@ -32,11 +32,11 @@ Load these before writing any code:
 
 ```
 Makefile                 run | stop | test | build | start | sample | clean
-.env.example             BUCKET_* or R2_* vars (empty means local storage in backend/data)
-backend/                 Go module "tinypdf", go 1.21, stdlib only
+.env.example             example settings; README.md lists every variable the server reads
+backend/                 Go module "tinypdf", go 1.27, stdlib + lib/pq
   main.go                env loader, storage selection, HTTP server on :8080
   cmd/sample/            generates sample PDFs
-  internal/storage/      Storage interface; Bucket (my-r2-bucket service), R2 (S3 API + hand-written SigV4) and Local
+  internal/storage/      Storage interface; Postgres, Local, Memory (guest requests), PerOwner (a namespace per user) and Limited (quota per user)
   internal/pdf/          PDF engine
     object.go parse.go doc.go   objects, parser (xref streams, object streams), document
     form.go                     AcroForm read/fill with appearance streams
@@ -51,6 +51,12 @@ backend/                 Go module "tinypdf", go 1.21, stdlib only
   internal/save/         save.Target: where Save puts a real copy of a file under its name (Bucket: my-r2-bucket root, Off)
   internal/document/     the editable text of a converted PDF (blocks of styled runs), the Exporter interface, and docx.go (Word files)
   internal/api/          REST under /api/pdfs (fields, pages, text, cut, merge, combine, parts, images, history, convert, split, save) and /api/docs (the converted documents: docs.go)
+    limits.go            every limit of the API
+    pace.go              deadlines that move with a transfer: stalled senders and readers are cut
+    clients.go           the caller's address, and the limits counted by it (slots, demo sign-ins)
+    pdfwork.go           signed-in PDF work in a child process that reaches the user's files through the server
+    access.go            the admin role (the only one that may save to the bucket), GET /api/me
+    guest.go             POST /api/guest: a file request run on the files sent with it, nothing kept
     split.go             split: new PDFs from page ranges or every page (the PDF is only read)
     combine.go           combine: a new PDF made of one PDF followed by others (the PDFs are only read)
     manage.go            rename (PATCH: the name is part of the id, so the file moves) and delete of documents
@@ -65,12 +71,12 @@ frontend/                Next.js 16 (App Router) + Tailwind v4, static export; `
   components/tools/      the right-panel body of each tool (convert-panel, split-panel, merge-panel)
   components/ui/         button, input, skeleton, spinner, empty/error state, rail-tip, menu (popover API), dialog (<dialog> showModal)
   components/files-provider.tsx   the list request, read with use() under <Suspense>
+  components/download-button.tsx  Download, for a PDF or a document, with its error
   components/file-error.tsx       the error boundary body of a file's view (gone: close its tab; failed: try again)
-  lib/                   api.ts, auth.ts, tabs.ts (open tabs, localStorage store), tools.ts (tools, formats), files.ts (kinds, hrefs), doc-dom.ts (document <-> DOM), format.ts
+  lib/                   api.ts (FileStore, the server one), guest.ts + guest-db.ts (the guest one, in IndexedDB), auth.ts, tabs.ts (open tabs, localStorage store), tools.ts (tools, formats), files.ts (kinds, hrefs), doc-dom.ts (document <-> DOM), format.ts
 ```
 
-## Local quirks (macOS, Go 1.21)
+## Local quirks
 
-- Build and test with `-ldflags=-linkmode=external`, otherwise binaries fail with "missing LC_UUID".
-- Sign binaries built with `go build -o` using `codesign -f -s -`. The Makefile already does this.
+- `backend/go.mod` asks for Go 1.27.5. An older installed Go (1.21+) downloads that toolchain on first use (`GOTOOLCHAIN=auto`).
 - Inside the sandbox, set `GOCACHE="$TMPDIR/go-build"`.

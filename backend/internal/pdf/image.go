@@ -72,7 +72,7 @@ func (d *Doc) raster(s *Stream) (*image.NRGBA, error) {
 		cs = &colorSpace{kind: "gray"}
 	}
 	comps := map[string]int{"gray": 1, "rgb": 3, "cmyk": 4, "sep": 1, "indexed": 1}[cs.kind]
-	if comps == 0 || w <= 0 || h <= 0 || w*h > 50e6 || (bpc != 1 && bpc != 2 && bpc != 4 && bpc != 8 && bpc != 16) {
+	if comps == 0 || w <= 0 || h <= 0 || w > 50e6 || h > 50e6 || w*h > 50e6 || (bpc != 1 && bpc != 2 && bpc != 4 && bpc != 8 && bpc != 16) {
 		return nil, ErrUnsupportedImage
 	}
 	rowLen := (w*comps*bpc + 7) / 8

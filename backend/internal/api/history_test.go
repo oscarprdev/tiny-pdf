@@ -152,6 +152,26 @@ func TestHistory(t *testing.T) {
 	}
 }
 
+func TestVersionsMadeInTheSameMillisecondStayInOrder(t *testing.T) {
+	store, err := storage.NewLocal(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(store, "", nil)
+	ctx := storage.WithOwner(context.Background(), "")
+	now := time.Now()
+	s.record(ctx, "1-a.pdf", nil, []byte("one"), "upload", now)
+	s.record(ctx, "1-a.pdf", []byte("one"), []byte("two"), "edit", now)
+
+	vers, err := s.versions(ctx, "1-a.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := kinds(vers); got != "upload,edit" {
+		t.Errorf("history = %q, want the upload then the edit", got)
+	}
+}
+
 func TestHistoryMergesQuickEdits(t *testing.T) {
 	store, _ := storage.NewLocal(t.TempDir())
 	srv := httptest.NewServer(New(store, "", nil))

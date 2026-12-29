@@ -3,10 +3,11 @@
 import { FileQuestion } from "lucide-react";
 import Link from "next/link";
 import { Suspense, use, useEffect, useState } from "react";
+import { useSession } from "@/components/auth/session";
 import { buttonClass } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
-import { api, type WordDoc } from "@/lib/api";
+import type { WordDoc } from "@/lib/api";
 import { displayName } from "@/lib/format";
 import { openTab } from "@/lib/tabs";
 import { useActiveDoc } from "@/lib/use-active-file";
@@ -31,10 +32,8 @@ export function DocView() {
 
 function OpenDoc({ id }: { id: string }) {
   // The request starts here, outside the <Suspense>, so the state that holds it survives the wait.
-  const [request] = useState(() => api.doc(id));
-
-  // Opening a document, by link or by address, gives it a tab that outlives this view.
-  useEffect(() => openTab(id), [id]);
+  const { store } = useSession();
+  const [request] = useState(() => store.doc(id));
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -46,7 +45,13 @@ function OpenDoc({ id }: { id: string }) {
 }
 
 function Loaded({ id, request }: { id: string; request: Promise<WordDoc> }) {
-  return <DocEditor id={id} doc={use(request)} />;
+  const doc = use(request);
+
+  // Opening a document, by link or by address, gives it a tab that outlives this view.
+  // Only once it has loaded: an address can name a file that isn't the reader's.
+  useEffect(() => openTab(id), [id]);
+
+  return <DocEditor id={id} doc={doc} />;
 }
 
 function Loading({ name }: { name: string }) {

@@ -1,0 +1,93 @@
+package api
+
+import "time"
+
+// Every limit of the API. What the parser allows a single file is in
+// pdf/limits.go.
+
+// Sizes and counts of requests.
+const (
+	maxUpload     = 25 << 20 // one uploaded PDF
+	maxDocBody    = 16 << 20 // an edited document, as sent by the page
+	maxSplitFiles = 100      // PDFs made by one split
+	maxCombine    = 20       // PDFs added to the first by one request
+	maxNameLength = 200      // characters of a file's new name
+)
+
+// Guests: POST /api/guest.
+const (
+	maxGuestRequest = 64 << 20  // files and body of one request
+	maxGuestMemory  = 128 << 20 // those plus everything the request makes
+	maxGuestImages  = 40 << 20  // pictures written into the pages of one view
+	maxGuestParts   = 10_000    // parts of one request, mostly pictures of a document
+	guestSlots      = 4         // guest requests held at once
+
+	guestSlotsPerClient = 2 // of those, for one address
+)
+
+// The processes guest requests are worked on in.
+const (
+	guestWorkers    = 2                // running at once
+	guestQueueWait  = 30 * time.Second // waiting for one
+	guestTimeout    = 30 * time.Second // working, once one has started
+	maxWorkerMemory = 512 << 20
+	maxWorkerStack  = 64 << 20
+)
+
+// What one guest reply may carry, the result and every changed file, as the
+// server holds it until the guest has read it. A variable, so tests can lower it.
+var maxGuestReply = 64 << 20
+
+// What the multipart framing of a reply may add to that.
+const guestReplyFraming = 4 << 20
+
+// Signed-in request bodies, which are held in memory until the request is done.
+// Only the large ones are counted: autosave and rename send little.
+const (
+	smallBody        = 1 << 20
+	bodySlots        = 12 // large bodies at once
+	bodySlotsPerUser = 2
+)
+
+// The shared demo account: sign-ins handed out in each window.
+const (
+	demoLogins          = 60 // in all
+	demoLoginsPerClient = 5
+	demoLoginWindow     = time.Minute
+)
+
+// The server's connections, for main.
+const (
+	ReadHeaderTimeout = 10 * time.Second
+	IdleTimeout       = 90 * time.Second // longer than a proxy's 60 s, so the proxy is the one that closes
+	ReadTimeout       = 12 * time.Minute // backstops; the paces below are tighter
+	WriteTimeout      = 12 * time.Minute
+	MaxConnections    = 512
+)
+
+// How fast a signed-in body must arrive.
+var bodyPace = pace{idle: 15 * time.Second, grace: 10 * time.Second, minRate: 32 << 10, max: 10 * time.Minute}
+
+// How fast a reply must be read.
+var replyPace = pace{idle: time.Minute, grace: 10 * time.Second, minRate: 32 << 10, max: 12 * time.Minute}
+
+// The processes signed-in PDF work is done in. Each user has one at a time, so
+// none can take them all.
+const (
+	pdfWorkers         = 2                // running at once
+	pdfQueueWait       = 30 * time.Second // waiting for one
+	pdfTimeout         = 60 * time.Second // working, once one has started
+	maxPDFWorkerMemory = 768 << 20
+)
+
+// What a request may write. Variables, so tests can lower them.
+var (
+	maxPDFSize    = 50 << 20  // one PDF, after a merge, a combine or an edit
+	maxSplitTotal = 100 << 20 // all the files of one split
+)
+
+// What each signed-in user may keep, unless USER_QUOTA_MB says otherwise.
+const DefaultUserQuota = 500 << 20
+
+// How fast a body must arrive, so a stalled sender gives its slot back.
+var guestBodyPace = pace{idle: 15 * time.Second, grace: 10 * time.Second, minRate: 64 << 10, max: 5 * time.Minute}

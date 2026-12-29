@@ -1,94 +1,61 @@
 # Deployment Guide
 
-Tiny-pdf can be deployed to Railway with both backend and frontend running together.
+Tiny-pdf deploys to Railway as one service: the Go backend serves the API and the built frontend. It needs a Postgres database and sign-in to be reachable.
 
-## Railway Deployment (Recommended)
+## Before you deploy this version
 
-### Setup
+A server without both `AUTH_URL` and `DATABASE_URL` listens on `127.0.0.1` only, so the deployment can't be reached. Add the database and both variables **before** this version goes out.
 
-1. **Push to GitHub** (if not already):
-   ```bash
-   git push origin main
-   ```
+Files stored by earlier versions (in the bucket, in R2 or on disk) are not moved into the database and no longer show in the app. They are not deleted. See “Files stored by earlier versions” in the README.
 
-2. **Create a Railway project**:
-   - Go to [railway.app](https://railway.app)
-   - Click "New Project" → "Deploy from GitHub repo"
-   - Select your `tiny-pdf` repository
-   - Railway will auto-detect the Dockerfile and build both backend and frontend
+## Railway
 
-3. **Configure environment variables** in Railway dashboard:
+1. **Create the project**: “New Project” → “Deploy from GitHub repo” → your `tiny-pdf` repository. Railway builds the Dockerfile.
 
-   **For local storage** (default, ephemeral):
-   - No extra vars needed. PDFs will be stored in `/tmp/tiny-pdf-data` (lost on redeploy)
+2. **Add Postgres** to the project (“New” → “Database” → “PostgreSQL”).
 
-   **For the my-r2-bucket service** (persistent, recommended):
-   - `BUCKET_URL`: `https://my-r2-bucket-production.up.railway.app`
-   - `BUCKET_API_KEY`: one of the service's `API_KEYS`
-   - `BUCKET_FOLDER` (optional): folder for tiny-pdf's files, default `tiny-pdf`
+3. **Set the variables** on the tiny-pdf service:
 
-   **For Cloudflare R2 directly** (persistent):
-   - `R2_ACCOUNT_ID`: Your Cloudflare account ID
-   - `R2_ACCESS_KEY_ID`: R2 API access key
-   - `R2_SECRET_ACCESS_KEY`: R2 API secret
-   - `R2_BUCKET`: Name of your R2 bucket
-   - `R2_ENDPOINT` (optional): Custom R2 endpoint
+   | Variable | Value |
+   | --- | --- |
+   | `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` (a reference to the database service) |
+   | `AUTH_URL` | `https://tiny-auth-manager.vercel.app` |
+   | `AUTH_APP_ID` | Only if the slug is not `tiny-pdf` |
+   | `DEMO_EMAIL`, `DEMO_PASSWORD` | Optional demo account (`pnpm db:seed-demo` in Auth Manager) |
+   | `BUCKET_URL`, `BUCKET_API_KEY` | Optional, for the admin's Save to the bucket |
 
-4. **Deploy**:
-   - Railway auto-deploys on every push to `main`
-   - Watch the logs in the Railway dashboard
+   The driver asks for SSL (`sslmode=require`). If the database refuses it, the log says so at start; add `?sslmode=disable` to the URL for a server without SSL.
 
-### Sign-in
+   Remove `BUCKET_FOLDER` and any `R2_*` variables: they are no longer read.
 
-Set `AUTH_URL=https://tiny-auth-manager.vercel.app` (and `AUTH_APP_ID=tiny-pdf` if the slug differs) in Railway. Register the app in Auth Manager with `https://tiny-pdf-production.up.railway.app` as an origin. Add `DEMO_EMAIL` and `DEMO_PASSWORD` (the account from `pnpm db:seed-demo` in Auth Manager) to show a “Try demo” toast on the sign-in page. Without `AUTH_URL` the API is open to everyone.
+4. **Set up Auth Manager**: register the app with `https://tiny-pdf-production.up.railway.app` as an origin. For admins, define a role called `admin` for tiny-pdf (under **Roles**) and give it to your user's membership. Don't give it to the demo account.
 
-### Environment Setup
+5. **Deploy**. Railway deploys on every push to `main`. The log should say `listening on :8080 (storage postgres)`. If it says `local development mode`, a variable is missing.
 
-Get your R2 credentials:
-1. Log into Cloudflare dashboard
-2. Go to R2 → API Tokens → Create API token
-3. Copy the credentials into Railway's env vars
+Railway’s proxy gives the client’s address in `X-Real-IP`, which the per-client limits use with nothing to set. See “Client addresses” in the README for how to check that a caller can’t make it up.
 
-## Local Build & Run
+## Local build and run with Docker
+
+With a database and sign-in:
 
 ```bash
-# Build everything
 docker build -t tiny-pdf .
-
-# Run locally
 docker run -p 8080:8080 \
-  -e R2_ACCOUNT_ID=your_account_id \
-  -e R2_ACCESS_KEY_ID=your_access_key \
-  -e R2_SECRET_ACCESS_KEY=your_secret \
-  -e R2_BUCKET=your_bucket \
+  -e DATABASE_URL='postgres://user:password@host:5432/tinypdf?sslmode=disable' \
+  -e AUTH_URL=https://tiny-auth-manager.vercel.app \
   tiny-pdf
+```
 
-# Or with local storage (no R2):
-docker run -p 8080:8080 tiny-pdf
+Without them the server only listens inside the container, so ask it to listen on every interface. **Anyone who can reach the port can then use it without signing in**, and files are lost with the container:
+
+```bash
+docker run -p 127.0.0.1:8080:8080 -e LISTEN_HOST=0.0.0.0 tiny-pdf
 ```
 
 Then open http://localhost:8080
 
-## Traditional VPS Deployment
-
-```bash
-# Build
-docker build -t tiny-pdf .
-
-# Push to registry (e.g., Docker Hub)
-docker push yourusername/tiny-pdf:latest
-
-# On your VPS, pull and run
-docker run -d \
-  -p 80:8080 \
-  -e R2_ACCOUNT_ID=... \
-  yourusername/tiny-pdf:latest
-```
-
 ## Notes
 
-- The frontend is built into the Docker image at `/app/dist`
-- The backend serves both `/api/*` endpoints and static files from `/app/dist`
-- Storage defaults to local disk (`/tmp/tiny-pdf-data`), which is ephemeral on Railway
-- For production, configure the my-r2-bucket service, R2, or mount a persistent volume
-- The app listens on port 8080 (configurable via `PORT` env var)
+- The frontend is built into the image at `/app/dist`; the backend serves it next to `/api`.
+- The app listens on port 8080 (`PORT`).
+- Every file and every version of it is a row in `tinypdf_files`, so watch the database size.

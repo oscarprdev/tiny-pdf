@@ -20,6 +20,12 @@ export const token = () => (typeof localStorage === "undefined" ? "" : (localSto
 const keep = (t: string) => localStorage.setItem(KEY, t);
 export const forget = () => localStorage.removeItem(KEY);
 
+const GUEST = "tinypdf.guest";
+
+/** Whether this browser chose to use the app without signing in. */
+export const guestChoice = () => typeof localStorage !== "undefined" && localStorage.getItem(GUEST) === "1";
+export const setGuestChoice = (on: boolean) => (on ? localStorage.setItem(GUEST, "1") : localStorage.removeItem(GUEST));
+
 const MESSAGES: Record<string, string> = {
   INVALID_EMAIL_OR_PASSWORD: "That email or password isn’t right.",
   EMAIL_NOT_VERIFIED: "Verify your email first. We sent you a link.",

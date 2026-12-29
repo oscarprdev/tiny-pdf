@@ -22,8 +22,6 @@ import (
 // images at docs/<id>/<name>. The id ends in the extension of the format it
 // was converted to, which is also the format it downloads as.
 
-const maxDocBody = 16 << 20 // an edited document, as sent by the page
-
 var validDoc = regexp.MustCompile(`^[0-9]+-[A-Za-z0-9._-]+\.([a-z0-9]+)$`)
 
 func docKey(id string) string            { return "docs/" + id + ".json" }
@@ -85,6 +83,13 @@ func (s *Server) convert(w http.ResponseWriter, r *http.Request, id string) {
 	name := strings.TrimSuffix(displayName(id), ".pdf")
 	docID := fmt.Sprintf("%d-%s.%s", time.Now().UnixMilli(), name, ext)
 	size := int64(len(body))
+	for _, data := range images {
+		size += int64(len(data))
+	}
+	if err := s.room(r.Context(), int(size)); err != nil {
+		storeFail(w, err)
+		return
+	}
 	var stored []string
 	undo := func() {
 		for _, key := range stored {
@@ -95,16 +100,15 @@ func (s *Server) convert(w http.ResponseWriter, r *http.Request, id string) {
 		key := docImageKey(docID, img)
 		if err := s.store.Put(r.Context(), key, data); err != nil {
 			undo()
-			fail(w, http.StatusBadGateway, err.Error())
+			storeFail(w, err)
 			return
 		}
 		stored = append(stored, key)
-		size += int64(len(data))
 	}
 	// The text goes last: the document shows in the list once it is whole.
 	if err := s.store.Put(r.Context(), docKey(docID), body); err != nil {
 		undo()
-		fail(w, http.StatusBadGateway, err.Error())
+		storeFail(w, err)
 		return
 	}
 	reply(w, http.StatusCreated, File{ID: docID, Name: displayName(docID), Size: size, Updated: time.Now()})
@@ -141,6 +145,9 @@ func (s *Server) docs(w http.ResponseWriter, r *http.Request) {
 	case sub == "download" && r.Method == http.MethodGet:
 		s.downloadDoc(w, r, id)
 	case sub == "save" && r.Method == http.MethodPost:
+		if !adminOnly(w, r) {
+			return
+		}
 		if file, contentType, ok := s.exportDoc(w, r, id); ok {
 			s.saveCopy(w, r, displayName(id), contentType, file)
 		}
@@ -156,7 +163,7 @@ func (s *Server) docs(w http.ResponseWriter, r *http.Request) {
 func (s *Server) listDocs(w http.ResponseWriter, r *http.Request) {
 	objs, err := s.store.List(r.Context(), "docs/")
 	if err != nil {
-		fail(w, http.StatusBadGateway, err.Error())
+		storeFail(w, err)
 		return
 	}
 	size := map[string]int64{}
@@ -209,8 +216,6 @@ func (s *Server) saveDoc(w http.ResponseWriter, r *http.Request, id string) {
 		fail(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	old, ok := s.loadDoc(w, r, id) // a save never creates a document
 	if !ok {
 		return
@@ -222,7 +227,7 @@ func (s *Server) saveDoc(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	if err := s.store.Put(r.Context(), docKey(id), body); err != nil {
-		fail(w, http.StatusBadGateway, err.Error())
+		storeFail(w, err)
 		return
 	}
 	reply(w, http.StatusOK, File{ID: id, Name: displayName(id), Size: int64(len(body)), Updated: time.Now()})

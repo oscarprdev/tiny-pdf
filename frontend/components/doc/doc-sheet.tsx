@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, type RefObject } from "react";
-import { api, type WordDoc } from "@/lib/api";
+import { useSession } from "@/components/auth/session";
+import type { WordDoc } from "@/lib/api";
 import { renderBlocks } from "@/lib/doc-dom";
 
 interface Props {
@@ -18,14 +19,15 @@ interface Props {
  * so React never renders over what the user typed.
  */
 export function DocSheet({ id, doc, sheet, onEdit, onLeave }: Props) {
+  const { store } = useSession();
   const attach = useCallback(
     (el: HTMLDivElement | null) => {
       if (!el) return; // sheet keeps the element after it unmounts, so a last save can still read it
       sheet.current = el;
-      renderBlocks(el, doc.blocks ?? [], (name) => api.docImageUrl(id, name));
+      renderBlocks(el, doc.blocks ?? [], (name) => store.docImageUrl(id, name));
       document.execCommand("defaultParagraphSeparator", false, "p"); // Enter makes a <p>, not a <div>
     },
-    [id, doc, sheet],
+    [id, doc, sheet, store],
   );
 
   return (

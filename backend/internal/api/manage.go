@@ -19,8 +19,6 @@ import (
 // file moves it to a new id. The timestamp stays, so the file keeps its
 // place in the list, and everything stored under the old id moves with it.
 
-const maxNameLength = 200
-
 // cleanName makes a name safe for an id: its base name without ext, with
 // every run of other characters turned into a dash.
 func cleanName(raw, ext string) string {
@@ -119,8 +117,6 @@ func (s *Server) rename(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	to := renamedID(id, cleanName(raw, ".pdf"), "pdf")
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	data, ok := s.get(w, r, id)
 	if !ok {
 		return
@@ -129,27 +125,28 @@ func (s *Server) rename(w http.ResponseWriter, r *http.Request, id string) {
 		if !s.moveFree(w, r, to) {
 			return
 		}
-		ctx := r.Context()
+		ctx := storage.Approved(r.Context())
 		if err := s.store.Put(ctx, to, data); err != nil {
-			fail(w, http.StatusBadGateway, err.Error())
+			storeFail(w, err)
 			return
 		}
 		history, _, err := s.copyAll(ctx, historyPrefix(id), historyPrefix(to))
 		if err != nil {
 			s.undo(ctx, append(history, to))
-			fail(w, http.StatusBadGateway, err.Error())
+			storeFail(w, err)
 			return
 		}
 		if err := s.store.Delete(ctx, id); err != nil && !errors.Is(err, storage.ErrNotFound) {
 			s.undo(ctx, append(history, to))
-			fail(w, http.StatusBadGateway, err.Error())
+			storeFail(w, err)
 			return
 		}
 		s.deleteHistory(ctx, id)
+		owner, _ := storage.Owner(ctx)
 		s.upMu.Lock()
 		for k, u := range s.recent {
-			if u.id == id {
-				s.recent[k] = recentUpload{to, u.at}
+			if u.owner == owner && u.id == id {
+				s.recent[k] = recentUpload{owner, to, u.at}
 			}
 		}
 		s.upMu.Unlock()
@@ -167,8 +164,6 @@ func (s *Server) renameDoc(w http.ResponseWriter, r *http.Request, id string) {
 	exp, _ := s.exporterOf(id)
 	ext := exp.Extension()
 	to := renamedID(id, cleanName(raw, "."+ext), ext)
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	body, ok := s.get(w, r, docKey(id))
 	if !ok {
 		return
@@ -178,23 +173,23 @@ func (s *Server) renameDoc(w http.ResponseWriter, r *http.Request, id string) {
 		if !s.moveFree(w, r, docKey(to)) {
 			return
 		}
-		ctx := r.Context()
+		ctx := storage.Approved(r.Context())
 		images, n, err := s.copyAll(ctx, docImageKey(id, ""), docImageKey(to, ""))
 		if err != nil {
 			s.undo(ctx, images)
-			fail(w, http.StatusBadGateway, err.Error())
+			storeFail(w, err)
 			return
 		}
 		size += n
 		// The text goes last, as in convert: the document lists once it is whole.
 		if err := s.store.Put(ctx, docKey(to), body); err != nil {
 			s.undo(ctx, images)
-			fail(w, http.StatusBadGateway, err.Error())
+			storeFail(w, err)
 			return
 		}
 		if err := s.store.Delete(ctx, docKey(id)); err != nil && !errors.Is(err, storage.ErrNotFound) {
 			s.undo(ctx, append(images, docKey(to)))
-			fail(w, http.StatusBadGateway, err.Error())
+			storeFail(w, err)
 			return
 		}
 		s.deleteAll(ctx, docImageKey(id, ""))
@@ -206,7 +201,7 @@ func (s *Server) renameDoc(w http.ResponseWriter, r *http.Request, id string) {
 func (s *Server) moveFree(w http.ResponseWriter, r *http.Request, key string) bool {
 	busy, err := s.taken(r.Context(), key)
 	if err != nil {
-		fail(w, http.StatusBadGateway, err.Error())
+		storeFail(w, err)
 		return false
 	}
 	if busy {
@@ -219,11 +214,9 @@ func (s *Server) moveFree(w http.ResponseWriter, r *http.Request, key string) bo
 // deleteDoc removes a document and its pictures: DELETE /api/docs/{id}. The
 // PDF it came from stays.
 func (s *Server) deleteDoc(w http.ResponseWriter, r *http.Request, id string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	// The text goes first, so the document leaves the list even if a picture stays behind.
 	if err := s.store.Delete(r.Context(), docKey(id)); err != nil && !errors.Is(err, storage.ErrNotFound) {
-		fail(w, http.StatusBadGateway, err.Error())
+		storeFail(w, err)
 		return
 	}
 	s.deleteAll(r.Context(), docImageKey(id, ""))

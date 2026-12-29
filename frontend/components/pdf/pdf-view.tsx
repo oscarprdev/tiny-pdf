@@ -1,12 +1,14 @@
 "use client";
 
-import { Download, FileQuestion } from "lucide-react";
+import { FileQuestion } from "lucide-react";
 import Link from "next/link";
 import { Suspense, use, useEffect, useState } from "react";
+import { useSession } from "@/components/auth/session";
+import { DownloadButton } from "@/components/download-button";
 import { buttonClass } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
-import { api, type Page } from "@/lib/api";
+import type { Page } from "@/lib/api";
 import { displayName } from "@/lib/format";
 import { openTab } from "@/lib/tabs";
 import { useActivePdf } from "@/lib/use-active-file";
@@ -30,11 +32,9 @@ export function PdfView() {
 function OpenPdf({ id }: { id: string }) {
   // The request starts here, outside the <Suspense>: a component that suspends
   // on its first render loses its state, so it could not hold the promise.
-  const [pages] = useState(() => api.pages(id));
+  const { store } = useSession();
+  const [pages] = useState(() => store.pages(id));
   const name = displayName(id);
-
-  // Opening a PDF, by link or by address, gives it a tab that outlives this view.
-  useEffect(() => openTab(id), [id]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -42,22 +42,24 @@ function OpenPdf({ id }: { id: string }) {
         <h1 className="min-w-0 flex-1 truncate text-base font-medium" title={name}>
           {name}
         </h1>
-        <a href={api.downloadUrl(id)} download className={buttonClass()}>
-          <Download aria-hidden="true" />
-          Download
-        </a>
+        <DownloadButton id={id} />
       </header>
       <div className="min-h-0 flex-1 overflow-auto px-6 pb-12">
         <Suspense fallback={<PagesSkeleton />}>
-          <Pages request={pages} />
+          <Pages id={id} request={pages} />
         </Suspense>
       </div>
     </div>
   );
 }
 
-function Pages({ request }: { request: Promise<Page[]> }) {
+function Pages({ id, request }: { id: string; request: Promise<Page[]> }) {
   const pages = use(request);
+
+  // Opening a PDF, by link or by address, gives it a tab that outlives this view.
+  // Only once it has loaded: an address can name a file that isn't the reader's.
+  useEffect(() => openTab(id), [id]);
+
   if (pages.length === 0) {
     return <p className="py-12 text-center text-muted-foreground">This PDF has no pages.</p>;
   }
