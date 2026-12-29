@@ -36,9 +36,6 @@ function OpenPdf({ id }: { id: string }) {
   const [pages] = useState(() => store.pages(id));
   const name = displayName(id);
 
-  // Opening a PDF, by link or by address, gives it a tab that outlives this view.
-  useEffect(() => openTab(id), [id]);
-
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex shrink-0 items-center gap-3 px-6 py-4">
@@ -49,15 +46,19 @@ function OpenPdf({ id }: { id: string }) {
       </header>
       <div className="min-h-0 flex-1 overflow-auto px-6 pb-12">
         <Suspense fallback={<PagesSkeleton />}>
-          <Pages request={pages} />
+          <Pages id={id} request={pages} />
         </Suspense>
       </div>
     </div>
   );
 }
 
-function Pages({ request }: { request: Promise<Page[]> }) {
+function Pages({ id, request }: { id: string; request: Promise<Page[]> }) {
   const pages = use(request);
+
+  // Opening a PDF, by link or by address, gives it a tab that outlives this view.
+  // Only once it has loaded: an address can name a file that isn't the reader's.
+  useEffect(() => openTab(id), [id]);
   if (pages.length === 0) {
     return <p className="py-12 text-center text-muted-foreground">This PDF has no pages.</p>;
   }

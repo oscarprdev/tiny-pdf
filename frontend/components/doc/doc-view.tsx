@@ -35,9 +35,6 @@ function OpenDoc({ id }: { id: string }) {
   const { store } = useSession();
   const [request] = useState(() => store.doc(id));
 
-  // Opening a document, by link or by address, gives it a tab that outlives this view.
-  useEffect(() => openTab(id), [id]);
-
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <Suspense fallback={<Loading name={displayName(id)} />}>
@@ -48,7 +45,13 @@ function OpenDoc({ id }: { id: string }) {
 }
 
 function Loaded({ id, request }: { id: string; request: Promise<WordDoc> }) {
-  return <DocEditor id={id} doc={use(request)} />;
+  const doc = use(request);
+
+  // Opening a document, by link or by address, gives it a tab that outlives this view.
+  // Only once it has loaded: an address can name a file that isn't the reader's.
+  useEffect(() => openTab(id), [id]);
+
+  return <DocEditor id={id} doc={doc} />;
 }
 
 function Loading({ name }: { name: string }) {
