@@ -41,6 +41,31 @@ var maxGuestReply = 64 << 20
 // What the multipart framing of a reply may add to that.
 const guestReplyFraming = 4 << 20
 
+// Signed-in request bodies, which are held in memory until the request is done.
+const (
+	bodySlots        = 6 // at once
+	bodySlotsPerUser = 2
+)
+
+// The shared demo account: sign-ins handed out in each window.
+const (
+	demoLogins          = 60 // in all
+	demoLoginsPerClient = 5
+	demoLoginWindow     = time.Minute
+)
+
+// The server's connections, for main.
+const (
+	ReadHeaderTimeout = 10 * time.Second
+	IdleTimeout       = 90 * time.Second // longer than a proxy's 60 s, so the proxy is the one that closes
+	ReadTimeout       = 12 * time.Minute // backstops; the paces below are tighter
+	WriteTimeout      = 12 * time.Minute
+	MaxConnections    = 512
+)
+
+// How fast a signed-in body must arrive.
+var bodyPace = pace{idle: 15 * time.Second, grace: 10 * time.Second, minRate: 32 << 10, max: 10 * time.Minute}
+
 // How fast a reply must be read.
 var replyPace = pace{idle: time.Minute, grace: 10 * time.Second, minRate: 32 << 10, max: 12 * time.Minute}
 

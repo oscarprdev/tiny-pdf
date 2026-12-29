@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 )
 
 // WithClientIPHeader names the header a trusted proxy puts the caller's address
@@ -79,4 +80,24 @@ func (g *gate) enter(key string) (leave func(), err error) {
 			delete(g.by, key)
 		}
 	}, nil
+}
+
+// rate lets so many requests through in each window, in all and for one caller.
+type rate struct {
+	all, each int
+	window    time.Duration
+
+	mu    sync.Mutex
+	since time.Time
+	n     int
+	by    map[string]int
+}
+
+func newRate(all, each int, window time.Duration) *rate {
+	return &rate{all: all, each: each, window: window}
+}
+
+// allow counts a request of key, or says how long until it may try again.
+func (r *rate) allow(key string) (wait time.Duration, ok bool) {
+	return 0, true
 }

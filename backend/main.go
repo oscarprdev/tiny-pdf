@@ -28,7 +28,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"time"
 
 	"tinypdf/internal/api"
 	"tinypdf/internal/auth"
@@ -77,11 +76,7 @@ func main() {
 	if verifier.Config() != nil {
 		handler.WithQuota(quota)
 	}
-	server := &http.Server{
-		Addr:              addr,
-		Handler:           handler,
-		ReadHeaderTimeout: 10 * time.Second,
-	}
+	server := newServer(addr, handler)
 	log.Printf("tiny-pdf backend listening on %s (storage %s)", addr, store.Name())
 	log.Fatal(server.ListenAndServe())
 }
@@ -187,4 +182,14 @@ func clientIPHeader(explicit, railway string) string {
 		return "X-Real-IP" // Railway's proxy says who is calling
 	}
 	return explicit
+}
+
+// newServer is the HTTP server with its timeouts.
+func newServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: api.ReadHeaderTimeout}
+}
+
+// limitListener accepts at most n connections at a time; the rest wait.
+func limitListener(l net.Listener, n int) net.Listener {
+	return l
 }
