@@ -66,10 +66,6 @@ func (s *Server) combine(w http.ResponseWriter, r *http.Request, id string) {
 			fail(w, http.StatusUnprocessableEntity, "“"+displayName(source)+"”: "+err.Error())
 			return
 		}
-		if s.isGuest && len(out) > maxGuestMemory { // a source can be asked for again and again
-			fail(w, http.StatusRequestEntityTooLarge, guestTooBig)
-			return
-		}
 	}
 
 	out = compact(out)

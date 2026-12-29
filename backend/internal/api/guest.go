@@ -25,8 +25,8 @@ import (
 // A guest's files live in their browser. To work on them, the page sends the
 // files a request needs along with that request, and the server runs it
 // against a store in memory holding only those files (in a process of its own,
-// see guestrun.go), then answers with the result and whatever changed. Nothing is persisted or logged, and the real
-// storage is out of reach.
+// see guestrun.go), then answers with the result and whatever changed. Nothing
+// is persisted or logged, and the real storage is out of reach.
 //
 // POST /api/guest, multipart/form-data:
 //   method, path   the request to run, under /api/pdfs or /api/docs

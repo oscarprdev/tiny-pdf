@@ -128,14 +128,9 @@ func (s *Server) split(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	parts := make([][]byte, len(ranges))
-	made := 0
 	for i, rg := range ranges {
 		if parts[i], err = src.ExtractPages(rg.indexes()); err != nil {
 			fail(w, http.StatusUnprocessableEntity, err.Error())
-			return
-		}
-		if made += len(parts[i]); s.isGuest && made > maxGuestMemory {
-			fail(w, http.StatusRequestEntityTooLarge, guestTooBig)
 			return
 		}
 	}
