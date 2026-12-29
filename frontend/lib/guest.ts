@@ -6,7 +6,7 @@
 import { ApiError, apiError, fileUrl, saveAs, UNREACHABLE, type FileStore, type Page, type StoredFile, type WordDoc } from "./api";
 import { fileKind } from "./files";
 import { displayName } from "./format";
-import { apply, read, scan } from "./guest-db";
+import { apply, read, replace, scan } from "./guest-db";
 
 /** What the backend takes in one guest request (maxGuestRequest), checked here to say so clearly. */
 const MAX_SENT = 64 << 20;
@@ -17,12 +17,14 @@ const DOC_KEY = /^docs\/(\d+-[A-Za-z0-9._-]+\.docx)\.json$/;
 const docKey = (id: string) => `docs/${id}.json`;
 const picturePrefix = (id: string) => `docs/${id}/`;
 
+const missing = () => new ApiError("That file isn’t in this browser.", 404);
+
 /** The stored data of each key. A missing one is a 404, as on the server. */
 function need(keys: string[]) {
   return Promise.all(
     keys.map(async (key): Promise<[string, Blob]> => {
       const entry = await read(key);
-      if (!entry) throw new ApiError("That file isn’t in this browser.", 404);
+      if (!entry) throw missing();
       return [key, entry.data];
     }),
   );
@@ -111,9 +113,12 @@ export const guestStore: FileStore = {
     }
     return JSON.parse(await text.text()) as WordDoc;
   },
-  // One write with nothing read first, so a save started as the page is hidden
-  // or closed has a chance to finish.
-  saveDoc: (id, doc) => apply([[docKey(id), new Blob([JSON.stringify(doc)], { type: "application/json" })]], []),
+  // One transaction, so a save started as the page is hidden or closed has a
+  // chance to finish. A document deleted or renamed meanwhile stays gone.
+  saveDoc: async (id, doc) => {
+    const text = new Blob([JSON.stringify(doc)], { type: "application/json" });
+    if (!(await replace(docKey(id), text))) throw missing();
+  },
   docImageUrl: (id, name) => pictures.get(picturePrefix(id) + name) ?? "",
   rename: async (id, name) => json<StoredFile>(run("PATCH", fileUrl(id), await keysOf(id), JSON.stringify({ name }))),
   remove: async (id) => apply([], await keysOf(id)),

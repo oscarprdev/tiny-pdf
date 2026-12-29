@@ -50,6 +50,18 @@ export const scan = (prefix = "") =>
     return () => keys.result.map((key, i) => [String(key), entries.result[i] as Entry] as const);
   });
 
+/** Replaces the data of a key only if it is there, in one transaction. False when it isn't. */
+export const replace = (key: string, data: Blob) =>
+  transaction("readwrite", (store) => {
+    let found = false;
+    const request = store.getKey(key);
+    request.onsuccess = () => {
+      found = request.result !== undefined;
+      if (found) store.put({ data, updated: new Date().toISOString() } satisfies Entry, key);
+    };
+    return () => found;
+  });
+
 /** Writes and deletes together: either all of it happens or none of it. */
 export const apply = (writes: [string, Blob][], deletes: string[]) =>
   transaction("readwrite", (store) => {
