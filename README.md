@@ -90,6 +90,10 @@ LISTEN_HOST=
 # Megabytes each signed-in user may keep. Empty means 500.
 USER_QUOTA_MB=
 
+# Header with the caller's address, set by a proxy you trust. Empty means
+# X-Real-IP on Railway and the connection's address elsewhere.
+CLIENT_IP_HEADER=
+
 # my-r2-bucket service, only used by the admin's Save.
 BUCKET_URL=
 BUCKET_API_KEY=
@@ -220,6 +224,24 @@ Every `/api/pdfs`, `/api/docs` and `/api/me` request needs a session when sign-i
 | `POST` | `/api/docs/{id}/save` | Admins only (`403`): copy the document as a file to the root of the bucket (same as for a PDF) |
 | `GET` | `/api/docs/{id}/images/{name}` | An image of the document |
 
+### Client addresses
+
+The limits “for one client” are counted by the caller’s address (its `/64` network for IPv6). It is never logged.
+
+| Variable | Meaning |
+| --- | --- |
+| `CLIENT_IP_HEADER` | Header in which a proxy you trust puts the caller’s address. Empty: `X-Real-IP` on Railway (when `RAILWAY_ENVIRONMENT_NAME` is set), else the address of the connection and no header is believed |
+
+Railway documents `X-Real-IP` as the client’s address but does not say that a value the client sends is overwritten, so every per-client limit also has a limit for everyone together. To check it on the deployed app (it needs the demo account):
+
+```sh
+for i in 1 2 3 4 5 6 7; do
+  curl -s -o /dev/null -w '%{http_code}\n' -X POST -H "X-Real-IP: 203.0.113.$i" https://<your-app>/api/demo-login
+done
+```
+
+The last two should answer `429`: all seven were counted as your real address. If none does, a caller can choose its address, and only the limits for everyone hold.
+
 ### Guest requests
 
 `POST /api/guest` takes `multipart/form-data` and no token:
@@ -234,11 +256,14 @@ A request that fails answers its own status and `{"error"}`. Otherwise the answe
 
 ## Limits
 
-- One guest request takes up to 64 MB and may hold 256 MB of files (`413`). Four are held at once, the rest get `503`. An upload is still limited to 25 MB.
+- One guest request takes up to 64 MB, may hold 128 MB of files while it is worked on, and answers with at most 64 MB (`413`). Four are held at once (`503`), two of them for one client (`429`). An upload is still limited to 25 MB.
 - Each guest request is worked on by a short-lived process of its own (the same binary, with an empty environment), two at a time. A request waits up to 30 seconds for a free one (`503`), and the work is stopped after another 30 seconds or past 512 MB of memory (`422`); the server carries on.
-- Worst-case memory for guests is about 2.5 GB: the server holds each of the four requests (up to 64 MB) and its reply (up to 288 MB) until the guest has read it, and the two processes take up to 512 MB each. It can be higher for a moment while a large reply is collected. There is no rate limit per visitor, so a few heavy or stalled requests can keep other guests waiting.
-- A signed-in user’s work on the inside of a PDF (viewing, filling, editing, merging, combining, splitting, converting, checking an upload) runs in a process of its own too, with an empty environment: no database credentials, no user id, no bucket. Two run at a time, one per user. A request waits up to 30 seconds for a free one (`503`), and the work is stopped after 60 seconds or past 768 MB of memory (`422`); the server carries on. These are separate from the guests’ processes. There is no rate limit per user, and the demo account is one user shared by everyone who tries it.
-- One user’s changes run one at a time and never wait for another user’s.
+- A signed-in user’s work on the inside of a PDF (viewing, filling, editing, merging, combining, splitting, converting, checking an upload) runs in a process of its own too, with an empty environment: no database credentials, no user id, no bucket. Two run at a time, one per user. A request waits up to 30 seconds for a free one (`503`), and the work is stopped after 60 seconds or past 768 MB of memory (`422`); the server carries on. These are separate from the guests’ processes. There is no limit on how often a user asks, and the demo account is one user shared by everyone who tries it.
+- One user’s changes run one at a time and never wait for another user’s. The server holds the bodies of at most six signed-in uploads or changes at once, two for one user (`503`).
+- Transfers must keep moving, or the connection is cut. A guest’s request: never silent for 15 seconds, at least 64 KB/s on average after the first 10, and done in 5 minutes. A signed-in upload or change: the same with 32 KB/s and 10 minutes. A reply: never stuck for a minute, at least 32 KB/s, and done in 12 minutes. A proxy in front has limits of its own (Railway wants an upload finished within 5 minutes).
+- The server takes 512 connections at once, gives up on request headers after 10 seconds and on an idle connection after 90, and no request is read or answered for longer than 12 minutes.
+- The demo account is handed out 5 times a minute to one client and 60 times a minute in all (`429` with `Retry-After`).
+- Worst-case memory is about 1.5 GB for guests (four requests of 64 MB with their replies of 64 MB, plus two processes of 512 MB) and 1.7 GB for signed-in work (six bodies of 25 MB, plus two processes of 768 MB), a little more while a reply is being collected. On top of that, signed-in downloads and pages are held while they are read: their time is limited, their number only by the connection limit.
 - A PDF the server writes (merge, combine, an edit) is at most 50 MB, and the files of one split at most 100 MB together (`413`). A file already past that stays readable, renamable and deletable. A split range or a combined PDF can be named only once.
 - With sign-in on, each user keeps up to `USER_QUOTA_MB` (500 MB by default), counting PDFs, documents, pictures and versions. A change that needs more is refused whole (`507`), including its version in the history. Renaming and deleting always work, and nothing is deleted to make room. The check is made by the server process, so several instances sharing a database could let requests arriving at once go past it.
 - Merging appends; the PDFs of a document can be moved or removed as a whole, and splitting makes single pages movable too, but pages cannot be rotated or copied. Bookmarks and named destinations of the added PDF are left behind (its links to its own pages keep working).

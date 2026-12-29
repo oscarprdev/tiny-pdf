@@ -32,6 +32,8 @@ Files stored by earlier versions (in the bucket, in R2 or on disk) are not moved
 
 5. **Deploy**. Railway deploys on every push to `main`. The log should say `listening on :8080 (storage postgres)`. If it says `local development mode`, a variable is missing.
 
+Railway’s proxy gives the client’s address in `X-Real-IP`, which the per-client limits use with nothing to set. See “Client addresses” in the README for how to check that a caller can’t make it up.
+
 ## Local build and run with Docker
 
 With a database and sign-in:
