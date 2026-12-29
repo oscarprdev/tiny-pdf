@@ -145,7 +145,15 @@ func (s *Server) WithGuestRunner(r GuestRunner) *Server {
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	rec := &statusRecorder{ResponseWriter: w, status: 200}
-	s.route(rec, r)
+	// A sender or reader that stalls is cut, see pace.go. The write deadline
+	// replaces what an earlier request may have left on the connection.
+	http.NewResponseController(w).SetWriteDeadline(start.Add(s.replyPace.max))
+	body := s.bodyPace
+	if r.URL.Path == "/api/guest" {
+		body = s.guestPace
+	}
+	pacedRead(w, r, body)
+	s.route(pacedWrite(rec, s.replyPace), r)
 	if strings.HasPrefix(r.URL.Path, "/api/") {
 		log.Printf("%s %s %d %s", r.Method, r.URL.Path, rec.status, time.Since(start).Round(time.Millisecond))
 	}
@@ -198,16 +206,34 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.run(w, r)
 		return
 	}
+	owner, _ := storage.Owner(r.Context())
+	// A body is held until the change is done, so only so many are taken.
+	if s.bodies != nil && r.ContentLength != 0 {
+		leave, err := s.bodies.enter(owner)
+		switch {
+		case errors.Is(err, errCallerFull):
+			fail(w, http.StatusServiceUnavailable, "You already have uploads or changes running. Wait for one to finish.")
+			return
+		case err != nil:
+			fail(w, http.StatusServiceUnavailable, busy)
+			return
+		}
+		defer leave()
+	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxUpload))
-	if err != nil {
+	var tooBig *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooBig):
 		fail(w, http.StatusRequestEntityTooLarge, "file too large (max 25 MB)")
+		return
+	case err != nil:
+		fail(w, http.StatusBadRequest, "the request was cut short")
 		return
 	}
 	if !s.checkSentPDF(w, r, body) {
 		return
 	}
 	r.Body = io.NopCloser(bytes.NewReader(body))
-	owner, _ := storage.Owner(r.Context())
 	done, ok := s.edits.take(r.Context(), owner)
 	if !ok {
 		fail(w, http.StatusServiceUnavailable, busy)
@@ -838,6 +864,12 @@ func (s *Server) demoLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	if !s.demo.Available() {
 		fail(w, http.StatusNotFound, "no demo account")
+		return
+	}
+	// Anyone may ask, and each time Auth Manager is asked too.
+	if wait, ok := s.demoRate.allow(s.client(r)); !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(wait/time.Second)+1))
+		fail(w, http.StatusTooManyRequests, "Too many demo sign-ins. Try again in a minute.")
 		return
 	}
 	token, err := s.demo.SignIn(r.Context(), r.Header.Get("Origin"))

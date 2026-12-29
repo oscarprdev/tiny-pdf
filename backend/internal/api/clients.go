@@ -99,5 +99,17 @@ func newRate(all, each int, window time.Duration) *rate {
 
 // allow counts a request of key, or says how long until it may try again.
 func (r *rate) allow(key string) (wait time.Duration, ok bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := time.Now()
+	if now.Sub(r.since) >= r.window {
+		r.since, r.n, r.by = now, 0, map[string]int{}
+	}
+	if r.n >= r.all || r.by[key] >= r.each {
+		return r.since.Add(r.window).Sub(now), false
+	}
+	// Only what is let through is kept, so by never holds more than all.
+	r.n++
+	r.by[key]++
 	return 0, true
 }

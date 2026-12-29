@@ -28,6 +28,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 
 	"tinypdf/internal/api"
 	"tinypdf/internal/auth"
@@ -77,8 +78,12 @@ func main() {
 		handler.WithQuota(quota)
 	}
 	server := newServer(addr, handler)
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		log.Fatal(err)
+	}
 	log.Printf("tiny-pdf backend listening on %s (storage %s)", addr, store.Name())
-	log.Fatal(server.ListenAndServe())
+	log.Fatal(server.Serve(limitListener(listener, api.MaxConnections)))
 }
 
 // userQuota is the bytes each user may keep, from USER_QUOTA_MB.
@@ -184,12 +189,56 @@ func clientIPHeader(explicit, railway string) string {
 	return explicit
 }
 
-// newServer is the HTTP server with its timeouts.
+// newServer is the HTTP server with its timeouts. A body or a reply also has
+// to keep moving, see api's pace.go.
 func newServer(addr string, handler http.Handler) *http.Server {
-	return &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: api.ReadHeaderTimeout}
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: api.ReadHeaderTimeout,
+		ReadTimeout:       api.ReadTimeout,
+		WriteTimeout:      api.WriteTimeout,
+		IdleTimeout:       api.IdleTimeout,
+	}
 }
 
 // limitListener accepts at most n connections at a time; the rest wait.
 func limitListener(l net.Listener, n int) net.Listener {
-	return l
+	return &limited{Listener: l, slots: make(chan struct{}, n), closed: make(chan struct{})}
+}
+
+type limited struct {
+	net.Listener
+	slots  chan struct{} // one token per open connection
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (l *limited) Accept() (net.Conn, error) {
+	select {
+	case l.slots <- struct{}{}:
+	case <-l.closed:
+		return nil, net.ErrClosed
+	}
+	conn, err := l.Listener.Accept()
+	if err != nil {
+		<-l.slots
+		return nil, err
+	}
+	return &limitedConn{Conn: conn, release: sync.OnceFunc(func() { <-l.slots })}, nil
+}
+
+func (l *limited) Close() error {
+	l.once.Do(func() { close(l.closed) })
+	return l.Listener.Close()
+}
+
+type limitedConn struct {
+	net.Conn
+	release func()
+}
+
+func (c *limitedConn) Close() error {
+	defer c.release()
+	return c.Conn.Close()
 }

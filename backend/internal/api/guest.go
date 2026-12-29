@@ -57,7 +57,6 @@ func (s *Server) guest(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusMethodNotAllowed, "use POST")
 		return
 	}
-	pacedRead(w, r, s.guestPace)
 	// The slot comes first, so the memory held by requests stays bounded.
 	leave, err := s.guests.enter(s.client(r))
 	switch {
@@ -81,8 +80,6 @@ func (s *Server) guest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	res, err := s.guestRunner.Run(r.Context(), r.Header.Get("Content-Type"), body)
-	// A slow reader must not keep the slot either.
-	w = pacedWrite(w, s.replyPace)
 	w.Header().Set("Cache-Control", "no-store")
 	switch {
 	case errors.Is(err, errWorkerBusy):

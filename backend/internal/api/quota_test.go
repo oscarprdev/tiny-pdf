@@ -171,6 +171,7 @@ func TestEachUserHasAStorageQuota(t *testing.T) {
 
 	t.Run("requests at once", func(t *testing.T) {
 		s := New(store, "", signIn(t)).WithQuota(5 * size)
+		s.bodies = newGate(6, 6) // let them all race for the quota
 		ana := as(t, s, fmt.Sprintf("eve-%d", run))
 		var wg sync.WaitGroup
 		for i := range 6 {
