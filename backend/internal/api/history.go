@@ -71,6 +71,9 @@ func (s *Server) versions(ctx context.Context, id string) ([]HistoryVersion, err
 // history existed gets its previous state (before) recorded as the upload.
 // History is best effort: a failure is logged, the save itself stands.
 func (s *Server) record(ctx context.Context, id string, before, after []byte, kind string) {
+	if s.isGuest {
+		return // history is stored files, and nothing of a guest's is stored
+	}
 	vers, err := s.versions(ctx, id)
 	if err != nil {
 		log.Printf("history %s: %v", id, err)
@@ -134,7 +137,7 @@ func (s *Server) historyItem(w http.ResponseWriter, r *http.Request, id, path st
 		}
 	case rest == "pages" && get:
 		if data, ok := s.get(w, r, versionKey(id, ver)); ok {
-			renderPages(w, data, "/api/pdfs/"+id+"/history/"+ver)
+			renderPages(w, data, linkedImages("/api/pdfs/"+id+"/history/"+ver))
 		}
 	case strings.HasPrefix(rest, "images/") && get:
 		if data, ok := s.get(w, r, versionKey(id, ver)); ok {

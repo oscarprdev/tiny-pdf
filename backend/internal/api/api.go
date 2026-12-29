@@ -57,6 +57,9 @@ type Server struct {
 
 	upMu   sync.Mutex // serializes uploads
 	recent map[string]recentUpload
+
+	guestQueue chan struct{} // one token per guest request being worked on
+	isGuest    bool          // the throwaway server of a guest request, see guest.go
 }
 
 // A file sent twice within duplicateWindow (a double click, a retried
@@ -75,7 +78,8 @@ func New(store storage.Storage, staticDir string, verifier auth.Verifier) *Serve
 	if verifier == nil {
 		verifier = auth.Open{}
 	}
-	return (&Server{store: storage.PerOwner(store), staticDir: staticDir, auth: verifier, demo: auth.NoDemo{}, saver: save.Off{}, recent: map[string]recentUpload{}}).WithExporters(document.Docx{})
+	return (&Server{store: storage.PerOwner(store), staticDir: staticDir, auth: verifier, demo: auth.NoDemo{}, saver: save.Off{}, recent: map[string]recentUpload{},
+		guestQueue: make(chan struct{}, guestSlots)}).WithExporters(document.Docx{})
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -88,7 +92,6 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) route(w http.ResponseWriter, r *http.Request) {
-	path := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/pdfs"), "/")
 	if !strings.HasPrefix(r.URL.Path, "/api/") {
 		s.static(w, r)
 		return
@@ -100,6 +103,10 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/api/demo-login" {
 		s.demoLogin(w, r)
+		return
+	}
+	if r.URL.Path == "/api/guest" {
+		s.guest(w, r)
 		return
 	}
 	docs := r.URL.Path == "/api/docs" || strings.HasPrefix(r.URL.Path, "/api/docs/")
@@ -119,10 +126,16 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		s.me(w, r)
 		return
 	}
-	if docs {
+	s.files(w, r)
+}
+
+// files serves /api/pdfs and /api/docs out of the store of s.
+func (s *Server) files(w http.ResponseWriter, r *http.Request) {
+	if under(r.URL.Path, "/api/docs") {
 		s.docs(w, r)
 		return
 	}
+	path := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/pdfs"), "/")
 	id, sub, _ := strings.Cut(path, "/")
 	if id != "" && !validID.MatchString(id) {
 		fail(w, http.StatusBadRequest, "invalid id")
@@ -312,19 +325,33 @@ func (s *Server) fill(w http.ResponseWriter, r *http.Request, id string) {
 
 // pages renders every page as SVG and lists the text edits made so far.
 func (s *Server) pages(w http.ResponseWriter, r *http.Request, id string) {
-	if data, ok := s.get(w, r, id); ok {
-		renderPages(w, data, "/api/pdfs/"+id)
+	data, ok := s.get(w, r, id)
+	if !ok {
+		return
+	}
+	images := linkedImages("/api/pdfs/" + id)
+	if s.isGuest {
+		images = inlineImages
+	}
+	renderPages(w, data, images)
+}
+
+// linkedImages points the pictures of a page at their route under base.
+func linkedImages(base string) func(*pdf.Doc) func(int) string {
+	return func(*pdf.Doc) func(int) string {
+		return func(n int) string { return fmt.Sprintf("%s/images/%d", base, n) }
 	}
 }
 
-// renderPages replies with the pages of data; image URLs start with base.
-func renderPages(w http.ResponseWriter, data []byte, base string) {
+// renderPages replies with the pages of data; images says where each picture
+// of the document is.
+func renderPages(w http.ResponseWriter, data []byte, images func(*pdf.Doc) func(int) string) {
 	doc, err := pdf.Open(data)
 	if err != nil {
 		fail(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	pages, edits := doc.Pages(func(n int) string { return fmt.Sprintf("%s/images/%d", base, n) })
+	pages, edits := doc.Pages(images(doc))
 	w.Header().Set("Cache-Control", "no-store")
 	reply(w, http.StatusOK, map[string]any{"pages": pages, "edits": edits, "parts": doc.Parts()})
 }
@@ -594,7 +621,8 @@ func reply(w http.ResponseWriter, status int, v any) {
 }
 
 func fail(w http.ResponseWriter, status int, msg string) {
-	if status >= 500 {
+	_, guest := w.(*buffer) // nothing about a guest's files is logged
+	if status >= 500 && !guest {
 		log.Printf("error %d: %s", status, msg) // the cause shows in the server logs too
 	}
 	reply(w, status, map[string]string{"error": msg})
@@ -604,6 +632,9 @@ type statusRecorder struct {
 	http.ResponseWriter
 	status int
 }
+
+// Unwrap lets http.ResponseController reach the connection.
+func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
 func (r *statusRecorder) WriteHeader(code int) {
 	r.status = code
