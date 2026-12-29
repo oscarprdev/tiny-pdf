@@ -21,7 +21,9 @@ const (
 	maxGuestImages  = 64 << 20  // pictures written into the pages of one view
 	maxGuestParts   = 10_000    // parts of one request, mostly pictures of a document
 	guestSlots      = 4         // guest requests held at once
-	guestDeadline   = 2 * time.Minute
+
+	guestSlotsPerClient = 2 // of those, for one address
+	guestDeadline       = 2 * time.Minute
 )
 
 // The processes guest requests are worked on in.

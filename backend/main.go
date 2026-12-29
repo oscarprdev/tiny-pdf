@@ -66,6 +66,7 @@ func main() {
 		log.Print("local development mode (AUTH_URL and DATABASE_URL are not both set): only this computer can connect unless LISTEN_HOST says otherwise")
 	}
 	handler := api.New(store, os.Getenv("STATIC_DIR"), verifier).WithDemo(newDemo(verifier)).WithSaver(newSaver()).
+		WithClientIPHeader(clientIPHeader(os.Getenv("CLIENT_IP_HEADER"), os.Getenv("RAILWAY_ENVIRONMENT_NAME"))).
 		WithGuestRunner(api.NewSubprocess(executable, api.GuestWorkerArg)).
 		WithPDFWorker(api.NewPDFSubprocess(executable, api.PDFWorkerArg))
 	quota, err := userQuota(os.Getenv("USER_QUOTA_MB"))
@@ -179,7 +180,11 @@ func loadEnv(paths ...string) {
 	}
 }
 
-// clientIPHeader is the header that carries the caller's address.
+// clientIPHeader is the header that carries the caller's address: the one named
+// by CLIENT_IP_HEADER, else Railway's on Railway. Elsewhere none is believed.
 func clientIPHeader(explicit, railway string) string {
-	return ""
+	if explicit == "" && railway != "" {
+		return "X-Real-IP" // Railway's proxy says who is calling
+	}
+	return explicit
 }

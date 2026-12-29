@@ -59,9 +59,9 @@ type Server struct {
 	upMu   sync.Mutex // guards recent
 	recent map[string]recentUpload
 
-	guestQueue  chan struct{} // one token per guest request being held
-	guestRunner GuestRunner   // where guest requests are worked on
-	isGuest     bool          // the throwaway server of a guest request, see guest.go
+	guests      *gate       // the guest requests being held
+	guestRunner GuestRunner // where guest requests are worked on
+	isGuest     bool        // the throwaway server of a guest request, see guest.go
 
 	guestPace    pace   // how fast a guest must send
 	clientHeader string // where a proxy says who is calling
@@ -84,7 +84,7 @@ func New(store storage.Storage, staticDir string, verifier auth.Verifier) *Serve
 		verifier = auth.Open{}
 	}
 	s := &Server{store: storage.PerOwner(store), staticDir: staticDir, auth: verifier, demo: auth.NoDemo{}, saver: save.Off{}, recent: map[string]recentUpload{},
-		guestQueue: make(chan struct{}, guestSlots), guestPace: guestBodyPace}
+		guests: newGate(guestSlots, guestSlotsPerClient), guestPace: guestBodyPace}
 	s.guestRunner = inProcess{s}
 	s.pdfWorker = inProcessPDF{s}
 	return s.WithExporters(document.Docx{})

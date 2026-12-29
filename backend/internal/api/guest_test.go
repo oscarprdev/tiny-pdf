@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -198,8 +199,8 @@ func TestGuestCannotReachTheServer(t *testing.T) {
 	}
 	// A request and the slots are bounded.
 	asGuest(t, srv.URL, "POST", "/api/pdfs?name=big.pdf", make([]byte, maxGuestRequest), nil, http.StatusRequestEntityTooLarge)
-	for i := 0; i < guestSlots; i++ {
-		s.guestQueue <- struct{}{}
+	for i := range guestSlots {
+		s.guests.enter(fmt.Sprint(i))
 	}
 	asGuest(t, srv.URL, "GET", "/api/pdfs", nil, nil, http.StatusServiceUnavailable)
 }

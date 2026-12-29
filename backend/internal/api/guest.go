@@ -58,20 +58,19 @@ func (s *Server) guest(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusMethodNotAllowed, "use POST")
 		return
 	}
+	pacedRead(w, r, s.guestPace)
 	// The slot comes first, so the memory held by requests stays bounded.
-	select {
-	case s.guestQueue <- struct{}{}:
-		defer func() { <-s.guestQueue }()
-	default:
+	leave, err := s.guests.enter(s.client(r))
+	switch {
+	case errors.Is(err, errCallerFull):
+		fail(w, http.StatusTooManyRequests, "You already have requests running. Wait for one to finish.")
+		return
+	case err != nil:
 		fail(w, http.StatusServiceUnavailable, guestBusy)
 		return
 	}
-	// A slow sender or reader must not keep the slot. Errors only mean the
-	// writer has no deadlines, as in some tests.
-	conn := http.NewResponseController(w)
-	conn.SetReadDeadline(time.Now().Add(guestDeadline))
+	defer leave()
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxGuestRequest))
-	conn.SetReadDeadline(time.Time{})
 	var tooBig *http.MaxBytesError
 	switch {
 	case errors.As(err, &tooBig):
@@ -83,6 +82,8 @@ func (s *Server) guest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	res, err := s.guestRunner.Run(r.Context(), r.Header.Get("Content-Type"), body)
+	// A slow reader must not keep the slot either.
+	conn := http.NewResponseController(w)
 	conn.SetWriteDeadline(time.Now().Add(guestDeadline))
 	w.Header().Set("Cache-Control", "no-store")
 	switch {
