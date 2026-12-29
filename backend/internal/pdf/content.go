@@ -29,7 +29,7 @@ func parseContent(data []byte) []op {
 		start := p.pos
 		o, err := p.parse()
 		if err != nil {
-			if !errors.Is(err, errTooDeep) {
+			if !errors.Is(err, errTooDeep) && !errors.Is(err, errUnterminated) {
 				p.pos = start + 1
 			}
 			continue

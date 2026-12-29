@@ -63,11 +63,11 @@ func (p *parser) parse() (Object, error) {
 	case c == '/':
 		return p.name(), nil
 	case c == '(':
-		return p.literal(), nil
+		return p.literal()
 	case c == '<' && p.pos+1 < len(p.b) && p.b[p.pos+1] == '<':
 		return p.nested(func() (Object, error) { return p.dict() })
 	case c == '<':
-		return p.hex(), nil
+		return p.hex()
 	case c == '[':
 		return p.nested(func() (Object, error) { return p.array() })
 	case c == '+' || c == '-' || c == '.' || isDigit(c):
@@ -132,7 +132,7 @@ func (p *parser) name() Name {
 	return Name(out)
 }
 
-func (p *parser) literal() String {
+func (p *parser) literal() (String, error) {
 	p.pos++ // '('
 	var out []byte
 	depth := 1
@@ -144,7 +144,7 @@ func (p *parser) literal() String {
 			depth++
 		case ')':
 			if depth--; depth == 0 {
-				return out
+				return out, nil
 			}
 		case '\r': // EOL in a string means \n
 			if p.pos < len(p.b) && p.b[p.pos] == '\n' {
@@ -153,7 +153,7 @@ func (p *parser) literal() String {
 			c = '\n'
 		case '\\':
 			if p.pos >= len(p.b) {
-				return out
+				return nil, errUnterminated
 			}
 			e := p.b[p.pos]
 			p.pos++
@@ -190,7 +190,7 @@ func (p *parser) literal() String {
 		}
 		out = append(out, c)
 	}
-	return out
+	return nil, errUnterminated
 }
 
 func unhex(c byte) (byte, bool) {
@@ -205,15 +205,16 @@ func unhex(c byte) (byte, bool) {
 	return 0, false
 }
 
-func (p *parser) hex() String {
+func (p *parser) hex() (String, error) {
 	p.pos++ // '<'
 	var out []byte
 	var cur byte
-	half := false
+	half, closed := false, false
 	for p.pos < len(p.b) {
 		c := p.b[p.pos]
 		p.pos++
 		if c == '>' {
+			closed = true
 			break
 		}
 		v, ok := unhex(c)
@@ -227,10 +228,13 @@ func (p *parser) hex() String {
 		}
 		half = !half
 	}
+	if !closed {
+		return nil, errUnterminated
+	}
 	if half {
 		out = append(out, cur<<4)
 	}
-	return out
+	return out, nil
 }
 
 func (p *parser) array() (Array, error) {

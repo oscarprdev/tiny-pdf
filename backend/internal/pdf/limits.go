@@ -18,3 +18,7 @@ const (
 
 var errTooDeep = errors.New("pdf: objects nested too deeply")
 var errTooBig = errors.New("pdf: stream too large")
+
+// A string that never closes runs to the end of the data. Keeping what was
+// read would cost the rest of the file for every object that opens one.
+var errUnterminated = errors.New("pdf: unterminated string")

@@ -56,3 +56,17 @@ func openSource(t *testing.T, src string) *Doc {
 	}
 	return d
 }
+
+func TestParserRefusesAStringThatNeverCloses(t *testing.T) {
+	for _, src := range []string{"(abc", "(abc\\", "<616263", "[1 (abc"} {
+		p := &parser{b: []byte(src)}
+		if o, err := p.parse(); !errors.Is(err, errUnterminated) {
+			t.Errorf("parse(%q) = %v, %v, want errUnterminated", src, o, err)
+		}
+	}
+	// Content keeps what came before and stops there instead of retrying.
+	ops := parseContent([]byte("q " + strings.Repeat("(", 1<<20)))
+	if len(ops) != 1 || ops[0].name != "q" {
+		t.Fatalf("ops = %d", len(ops))
+	}
+}
