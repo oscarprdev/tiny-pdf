@@ -64,8 +64,9 @@ type Server struct {
 const duplicateWindow = 10 * time.Second
 
 type recentUpload struct {
-	id string
-	at time.Time
+	owner string
+	id    string
+	at    time.Time
 }
 
 // New wires the server to a storage provider and a sign-in check. A nil
@@ -74,7 +75,7 @@ func New(store storage.Storage, staticDir string, verifier auth.Verifier) *Serve
 	if verifier == nil {
 		verifier = auth.Open{}
 	}
-	return (&Server{store: store, staticDir: staticDir, auth: verifier, demo: auth.NoDemo{}, saver: save.Off{}, recent: map[string]recentUpload{}}).WithExporters(document.Docx{})
+	return (&Server{store: storage.PerOwner(store), staticDir: staticDir, auth: verifier, demo: auth.NoDemo{}, saver: save.Off{}, recent: map[string]recentUpload{}}).WithExporters(document.Docx{})
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -106,10 +107,13 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "not found")
 		return
 	}
-	if _, status, msg := auth.Authenticate(s.auth, r); status != 0 {
+	sess, status, msg := auth.Authenticate(s.auth, r)
+	if status != 0 {
 		fail(w, status, msg)
 		return
 	}
+	// From here on, storage only reaches the files of this user.
+	r = r.WithContext(storage.WithOwner(r.Context(), sess.UserID))
 	if docs {
 		s.docs(w, r)
 		return
@@ -191,7 +195,9 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := cleanName(r.URL.Query().Get("name"), ".pdf")
-	sum := sha256.Sum256(append([]byte(name+"\x00"), data...))
+	// The owner is part of the hash: one user is never answered with another's file.
+	owner, _ := storage.Owner(r.Context())
+	sum := sha256.Sum256(append([]byte(owner+"\x00"+name+"\x00"), data...))
 	s.upMu.Lock()
 	defer s.upMu.Unlock()
 	for k, u := range s.recent {
@@ -208,7 +214,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	s.recent[string(sum[:])] = recentUpload{id, time.Now()}
+	s.recent[string(sum[:])] = recentUpload{owner, id, time.Now()}
 	s.record(r.Context(), id, nil, data, "upload")
 	reply(w, http.StatusCreated, File{ID: id, Name: displayName(id), Size: int64(len(data)), Updated: time.Now()})
 }
@@ -236,9 +242,10 @@ func (s *Server) delete(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	s.deleteHistory(r.Context(), id)
+	owner, _ := storage.Owner(r.Context())
 	s.upMu.Lock()
 	for k, u := range s.recent {
-		if u.id == id {
+		if u.owner == owner && u.id == id {
 			delete(s.recent, k) // uploading the same file again is a new file
 		}
 	}

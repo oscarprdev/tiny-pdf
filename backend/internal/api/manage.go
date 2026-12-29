@@ -146,10 +146,11 @@ func (s *Server) rename(w http.ResponseWriter, r *http.Request, id string) {
 			return
 		}
 		s.deleteHistory(ctx, id)
+		owner, _ := storage.Owner(ctx)
 		s.upMu.Lock()
 		for k, u := range s.recent {
-			if u.id == id {
-				s.recent[k] = recentUpload{to, u.at}
+			if u.owner == owner && u.id == id {
+				s.recent[k] = recentUpload{owner, to, u.at}
 			}
 		}
 		s.upMu.Unlock()
