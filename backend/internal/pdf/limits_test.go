@@ -70,3 +70,48 @@ func TestParserRefusesAStringThatNeverCloses(t *testing.T) {
 		t.Fatalf("ops = %d", len(ops))
 	}
 }
+
+// A table that says it has more entries than the file could hold, starting
+// with a character the tokenizer can't step over.
+func TestXrefCountIsNotTrusted(t *testing.T) {
+	for name, table := range map[string]string{
+		"more entries than bytes":  "0 100000\n(\n",
+		"an entry that is no word": "0 5\n(\n" + strings.Repeat(" ", 64),
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := &Doc{data: []byte("%PDF-1.4\nxref\n" + table + "startxref\n9\n%%EOF\n")}
+			d.reset()
+			if _, _, err := d.readXref(9); err == nil {
+				t.Error("readXref took the table")
+			}
+			if len(d.xref) > 0 {
+				t.Errorf("%d entries made out of a %d byte file", len(d.xref), len(d.data))
+			}
+		})
+	}
+}
+
+// The same range over and over costs time without filling the map any further.
+func TestRepeatedFontRangesStopAtALimit(t *testing.T) {
+	t.Run("widths", func(t *testing.T) {
+		d := &Doc{}
+		d.reset()
+		w := Array{0, 65535, 100, 0, 65535, 200, 0, 65535, 300}
+		f := d.loadFont(Dict{"Subtype": Name("Type0"), "DescendantFonts": Array{Dict{"W": w}}})
+		if f.widths[0] == 300 {
+			t.Error("every repeated range was applied")
+		}
+	})
+	t.Run("bfrange", func(t *testing.T) {
+		m, _ := parseCMap([]byte("3 beginbfrange <0000> <FFFF> <0041> <0000> <FFFF> <0061> <0000> <FFFF> <0391> endbfrange"))
+		if m[0] == "\u0391" {
+			t.Error("every repeated range was applied")
+		}
+	})
+	t.Run("long destination", func(t *testing.T) {
+		m, _ := parseCMap([]byte("1 beginbfrange <0000> <00FF> <" + strings.Repeat("0041", 4096) + "> endbfrange"))
+		if len(m[0]) > 512 {
+			t.Errorf("each code keeps %d bytes of text", len(m[0]))
+		}
+	})
+}
