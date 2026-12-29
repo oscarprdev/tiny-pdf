@@ -25,8 +25,8 @@ COPY --from=backend-build /tmp/tiny-pdf /app/tiny-pdf
 # Copy the frontend's static export (the backend serves it)
 COPY --from=frontend-build /app/out /app/dist
 
-# PDFs stored on disk at runtime (in Railway's ephemeral filesystem)
-# or configure R2 via env vars
+# Files are kept in Postgres (DATABASE_URL). This folder is only used without
+# one, and the server then listens on 127.0.0.1 unless LISTEN_HOST says otherwise.
 ENV DATA_DIR=/tmp/tiny-pdf-data
 ENV STATIC_DIR=/app/dist
 RUN mkdir -p $DATA_DIR
