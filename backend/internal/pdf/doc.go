@@ -141,16 +141,24 @@ func (d *Doc) readXref(off int) (Dict, bool, error) {
 			if err != nil {
 				return nil, false, err
 			}
+			// Every entry takes bytes of the file, so a larger count is a lie.
+			if count < 0 || count > len(p.b)-p.pos {
+				return nil, false, errBadXref
+			}
 			for i := 0; i < count; i++ {
 				p.skipWS()
-				if p.pos >= len(p.b) {
-					return nil, false, errors.New("pdf: xref table cut short")
+				offset := p.token()
+				p.skipWS()
+				generation := p.token()
+				p.skipWS()
+				kind := p.token()
+				// No word where one belongs: the parser would not move on.
+				if offset == "" || generation == "" || kind == "" {
+					return nil, false, errBadXref
 				}
-				o, _ := strconv.Atoi(p.token())
-				p.skipWS()
-				g, _ := strconv.Atoi(p.token())
-				p.skipWS()
-				if p.token() == "n" {
+				o, _ := strconv.Atoi(offset)
+				g, _ := strconv.Atoi(generation)
+				if kind == "n" {
 					d.setEntry(start+i, xrefEntry{typ: 1, off: o, gen: g})
 				} else {
 					d.setEntry(start+i, xrefEntry{})

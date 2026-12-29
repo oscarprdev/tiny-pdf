@@ -78,9 +78,12 @@ func (d *Doc) loadFont(o Object) *font {
 			f.defWidth = float64(v)
 		}
 		w := d.array(cid["W"])
-		for i := 0; i+1 < len(w); {
+		left := maxFontEntries
+		for i := 0; i+1 < len(w) && left > 0; {
 			first, _ := d.int(w[i])
 			if arr := d.array(w[i+1]); arr != nil {
+				arr = arr[:min(len(arr), left)]
+				left -= len(arr)
 				for j, v := range arr {
 					f.widths[uint32(first+j)] = d.num(v)
 				}
@@ -91,7 +94,7 @@ func (d *Doc) loadFont(o Object) *font {
 				break
 			}
 			last, _ := d.int(w[i+1])
-			for c := first; c <= last && c-first < 65536 && len(f.widths) < maxFontGlyphs; c++ {
+			for c := first; c <= last && left > 0; c, left = c+1, left-1 {
 				f.widths[uint32(c)] = d.num(w[i+2])
 			}
 			i += 3
@@ -314,6 +317,7 @@ func cleanText(s string) string {
 func parseCMap(data []byte) (map[uint32]string, int) {
 	m := map[uint32]string{}
 	codeLen := 0
+	left := maxFontEntries // codes the ranges may still set
 	p := &parser{b: data}
 	var stack []Object
 	for {
@@ -359,10 +363,11 @@ func parseCMap(data []byte) (map[uint32]string, int) {
 					continue
 				}
 				a, b := codeOf(lo), codeOf(hi)
-				for c := a; c <= b && c-a < 65536 && len(m) < maxFontGlyphs; c++ {
+				for c := a; c <= b && c-a < 65536 && left > 0; c++ {
+					left--
 					switch dst := stack[i+2].(type) {
 					case String:
-						if len(dst) == 0 {
+						if len(dst) == 0 || len(dst) > maxMappedText {
 							continue
 						}
 						v := append(String(nil), dst...)
@@ -376,7 +381,7 @@ func parseCMap(data []byte) (map[uint32]string, int) {
 						m[c] = utf16Text(v)
 					case Array:
 						if int(c-a) < len(dst) {
-							if s, ok := dst[c-a].(String); ok {
+							if s, ok := dst[c-a].(String); ok && len(s) <= maxMappedText {
 								m[c] = utf16Text(s)
 							}
 						}
