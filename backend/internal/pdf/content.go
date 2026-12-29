@@ -121,6 +121,12 @@ func (d *Doc) pages() []page {
 				seen[r] = true
 			}
 			tiny := depth == 0 && node["TinyParts"] == true
+			if r, ok := node["Kids"].(Ref); ok { // nodes can share a list too
+				if seen[r] {
+					return
+				}
+				seen[r] = true
+			}
 			for i, k := range kids {
 				if tiny {
 					part = i
