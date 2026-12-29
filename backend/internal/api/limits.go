@@ -51,3 +51,6 @@ var (
 
 // What each signed-in user may keep, unless USER_QUOTA_MB says otherwise.
 const DefaultUserQuota = 500 << 20
+
+// How fast a body must arrive, so a stalled sender gives its slot back.
+var guestBodyPace = pace{idle: 15 * time.Second, grace: 10 * time.Second, minRate: 64 << 10, max: 5 * time.Minute}

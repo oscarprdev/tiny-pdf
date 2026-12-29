@@ -178,3 +178,8 @@ func loadEnv(paths ...string) {
 		f.Close()
 	}
 }
+
+// clientIPHeader is the header that carries the caller's address.
+func clientIPHeader(explicit, railway string) string {
+	return ""
+}

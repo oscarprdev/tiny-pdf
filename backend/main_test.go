@@ -37,3 +37,16 @@ func TestUserQuota(t *testing.T) {
 		}
 	}
 }
+
+func TestClientIPHeader(t *testing.T) {
+	for _, tt := range []struct{ explicit, railway, want string }{
+		{"", "", ""}, // off Railway nothing a caller sends is believed
+		{"", "production", "X-Real-IP"},
+		{"Fly-Client-IP", "production", "Fly-Client-IP"},
+		{"Fly-Client-IP", "", "Fly-Client-IP"},
+	} {
+		if got := clientIPHeader(tt.explicit, tt.railway); got != tt.want {
+			t.Errorf("clientIPHeader(%q, %q) = %q, want %q", tt.explicit, tt.railway, got, tt.want)
+		}
+	}
+}
