@@ -21,6 +21,11 @@ func TestMain(m *testing.M) {
 		switch os.Args[1] {
 		case GuestWorkerArg:
 			os.Exit(GuestWorker(os.Stdin, os.Stdout))
+		case PDFWorkerArg:
+			os.Exit(RunPDFWorker(os.Stdin, os.Stdout))
+		case "pdf-env", "pdf-hangs", "pdf-half-done":
+			misbehave(os.Args[1])
+			os.Exit(0)
 		case "worker-hangs":
 			time.Sleep(time.Minute)
 			os.Exit(0)
