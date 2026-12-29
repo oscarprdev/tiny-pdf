@@ -127,7 +127,7 @@ Each card has a **⋯** menu in its corner (on hover or focus): **Edit** gives t
 
 ### A PDF
 
-The main view becomes the PDF: its pages, drawn by the backend as SVG with real text you can select and copy, and a **Download** button. Each PDF you open gets a **tab** above the main view, next to **Overview**. Leaving a PDF keeps its tab, so one click takes you back to it; the × on a tab closes it. The open tabs are kept in the browser between visits (and dropped when you sign out).
+The main view becomes the PDF: its pages, drawn by the backend as SVG with real text you can select and copy, and a **Download** button. Each PDF you open gets a **tab** above the main view, next to **Overview**. Leaving a PDF keeps its tab, so one click takes you back to it; the × on a tab closes it. The open tabs are kept in the browser between visits. Signing in or out, or switching to or from guest mode, reloads the app (in every browser tab) and drops them.
 
 The address is `/pdf?id=<id>`, so an open PDF can be reloaded or bookmarked. An id only opens for the user it belongs to.
 

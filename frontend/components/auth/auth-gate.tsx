@@ -1,13 +1,13 @@
 "use client";
 
 import { TriangleAlert } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { use, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { use, useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Button } from "@/components/ui/button";
-import { api, BACKEND_VERSION, errorText, NO_ACCESS, serverStore, SIGNED_OUT, type Access } from "@/lib/api";
-import { currentUser, guestChoice, setGuestChoice, signOut as endSession, type AuthConfig, type User } from "@/lib/auth";
+import { api, BACKEND_VERSION, errorText, NO_ACCESS, pageToken, serverStore, type Access } from "@/lib/api";
+import { currentUser, guestChoice, setGuestChoice, signOut as endSession, token, type AuthConfig, type User } from "@/lib/auth";
 import { guestStore } from "@/lib/guest";
+import { leave } from "@/lib/leave";
 import { clearTabs } from "@/lib/tabs";
 import { BootScreen } from "./boot-screen";
 import { Login } from "./login";
@@ -16,7 +16,7 @@ import { SessionContext } from "./session";
 type Boot =
   | { kind: "error"; message: string }
   | { kind: "open"; outdated: boolean } // the backend needs no sign-in
-  | { kind: "auth"; config: AuthConfig; demo: boolean; user: User | null; access: Access; outdated: boolean };
+  | { kind: "auth"; config: AuthConfig; demo: boolean; user: User | null; guest: boolean; access: Access; outdated: boolean };
 
 // One request to the backend and Auth Manager per page load. It never
 // rejects: a failure is a Boot of its own kind, so the gate can show it.
@@ -33,7 +33,7 @@ async function fetchBoot(): Promise<Boot> {
     // ended while the page was closed, or a guest who signed in, leaves none.
     if (user ? guestChoice() : !guestChoice()) clearTabs();
     if (user) setGuestChoice(false); // a session that still works wins
-    return { kind: "auth", config: health.auth, demo: health.demo, user, access: await accessOf(user), outdated };
+    return { kind: "auth", config: health.auth, demo: health.demo, user, guest: !user && guestChoice(), access: await accessOf(user), outdated };
   } catch (e) {
     return { kind: "error", message: errorText(e) };
   }
@@ -57,23 +57,22 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
 function Gate({ children }: { children: ReactNode }) {
   const result = use(boot());
-  const router = useRouter();
-  const [user, setUser] = useState<User | null>(result.kind === "auth" ? result.user : null);
-  const [access, setAccess] = useState<Access>(result.kind === "auth" ? result.access : NO_ACCESS);
-  const [guest, setGuest] = useState(() => result.kind === "auth" && !result.user && guestChoice());
 
-  // A request the backend refused because the session ended: back to sign-in.
-  // Whoever comes next starts at the overview, not on this user's file.
+  // Who is using the app is settled when the page loads. Another tab signing in
+  // or out, or a page brought back by the back button, starts over.
   useEffect(() => {
-    const ended = () => {
-      clearTabs();
-      setUser(null);
-      setAccess(NO_ACCESS);
-      router.replace("/");
+    if (result.kind !== "auth") return;
+    const check = () => {
+      if (token() !== (result.user ? pageToken : "") || guestChoice() !== result.guest) leave();
     };
-    window.addEventListener(SIGNED_OUT, ended);
-    return () => window.removeEventListener(SIGNED_OUT, ended);
-  }, [router]);
+    check();
+    window.addEventListener("storage", check);
+    window.addEventListener("pageshow", check);
+    return () => {
+      window.removeEventListener("storage", check);
+      window.removeEventListener("pageshow", check);
+    };
+  }, [result]);
 
   if (result.kind === "error") {
     return (
@@ -88,28 +87,24 @@ function Gate({ children }: { children: ReactNode }) {
     );
   }
 
+  const user = result.kind === "auth" ? result.user : null;
+  const guest = result.kind === "auth" && result.guest;
+  const access = result.kind === "auth" ? result.access : NO_ACCESS;
   // Entering or leaving guest mode starts over: another set of files.
   const switchGuest = (on: boolean) => {
-    clearTabs();
     setGuestChoice(on);
-    setGuest(on);
+    leave();
   };
 
   if (result.kind === "auth" && !user && !guest) {
-    const signedIn = async () => {
-      const next = await currentUser(result.config);
-      setAccess(await accessOf(next));
-      setUser(next);
-    };
+    // The address stays, so someone who opened a file's link lands on it.
+    const signedIn = async () => window.location.reload();
     return <Login config={result.config} demo={result.demo} onDone={signedIn} onGuest={() => switchGuest(true)} />;
   }
 
   const signOut = async () => {
     if (result.kind === "auth") await endSession(result.config);
-    clearTabs();
-    setUser(null);
-    setAccess(NO_ACCESS);
-    router.replace("/");
+    leave();
   };
   const session = {
     user,
@@ -118,16 +113,8 @@ function Gate({ children }: { children: ReactNode }) {
     outdated: result.outdated,
     admin: access.admin,
     canSave: access.save,
-    signIn: () => {
-      switchGuest(false);
-      router.replace("/"); // under the sign-in screen, away from the guest's file
-    },
+    signIn: () => switchGuest(false),
     signOut,
   };
-  // The key remounts the app for each identity, so no list or view of one is shown to another.
-  return (
-    <SessionContext key={guest ? "guest" : (user?.email ?? "open")} value={session}>
-      {children}
-    </SessionContext>
-  );
+  return <SessionContext value={session}>{children}</SessionContext>;
 }

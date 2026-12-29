@@ -7,6 +7,7 @@ const EMPTY: readonly string[] = [];
 
 let tabs: readonly string[] | null = null;
 const listeners = new Set<() => void>();
+let discarded = false; // the page is being left: nothing may name a file in them again
 
 function load(): readonly string[] {
   if (tabs) return tabs;
@@ -20,6 +21,7 @@ function load(): readonly string[] {
 }
 
 function set(next: readonly string[]) {
+  if (discarded) return;
   tabs = next;
   try {
     localStorage.setItem(KEY, JSON.stringify(next));
@@ -56,3 +58,9 @@ export function closeTab(id: string): string | null {
 }
 
 export const clearTabs = () => set(EMPTY);
+
+/** Empties the tabs for good, even if work still running on this page asks for one. */
+export function discardTabs() {
+  clearTabs();
+  discarded = true;
+}

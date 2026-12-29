@@ -1,5 +1,6 @@
 import { forget, token, type AuthConfig } from "./auth";
 import { fileKind } from "./files";
+import { leave } from "./leave";
 
 export interface StoredFile {
   id: string;
@@ -43,9 +44,6 @@ export interface Access {
 
 export const NO_ACCESS: Access = { admin: false, save: false };
 
-/** Fired when the backend turns a request down because the session is gone. */
-export const SIGNED_OUT = "tinypdf:signed-out";
-
 /** API version this UI needs; must match Version in backend/internal/api. */
 export const BACKEND_VERSION = 17;
 
@@ -72,19 +70,24 @@ export async function apiError(res: Response) {
   return new ApiError(body.error ?? `${res.status} ${res.statusText}`, res.status);
 }
 
+/**
+ * The token this page was opened with, and the only one it ever sends: work
+ * still running after a sign-out can't go on in the account that comes next.
+ */
+export const pageToken = typeof window === "undefined" ? "" : token();
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
-  const t = token();
-  if (t) headers.set("Authorization", `Bearer ${t}`);
+  if (pageToken) headers.set("Authorization", `Bearer ${pageToken}`);
   let res: Response;
   try {
     res = await fetch(`/api${path}`, { ...init, headers });
   } catch {
     throw new Error(UNREACHABLE);
   }
-  if (res.status === 401 && t) {
-    forget();
-    window.dispatchEvent(new Event(SIGNED_OUT));
+  if (res.status === 401 && pageToken) {
+    if (token() === pageToken) forget(); // never another tab's newer one
+    leave();
   }
   if (!res.ok) throw await apiError(res);
   return res.status === 204 ? (undefined as T) : res.json();
@@ -92,10 +95,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 /** Adds the session token to a URL the browser loads itself (download, image), where no header can be set. */
 export function withToken(url: string): string {
-  const t = token();
-  if (!t) return url;
+  if (!pageToken) return url;
   const [path, hash = ""] = url.split("#");
-  return `${path}${path.includes("?") ? "&" : "?"}token=${encodeURIComponent(t)}${hash && `#${hash}`}`;
+  return `${path}${path.includes("?") ? "&" : "?"}token=${encodeURIComponent(pageToken)}${hash && `#${hash}`}`;
 }
 
 /** The page images are loaded by the browser too, so their URLs carry the token. */
