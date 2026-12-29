@@ -307,8 +307,6 @@ func diff(before, after []byte) []Change {
 // restore makes a version the current file. The state it replaces stays in
 // the history, so a restore can itself be undone.
 func (s *Server) restore(w http.ResponseWriter, r *http.Request, id, ver string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	data, ok := s.get(w, r, versionKey(id, ver))
 	if !ok {
 		return

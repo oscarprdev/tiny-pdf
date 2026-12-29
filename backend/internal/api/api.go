@@ -28,6 +28,8 @@ import (
 
 const maxUpload = 25 << 20 // 25 MB
 
+const busy = "The server is busy with other files. Try again in a moment."
+
 // Version is bumped whenever the frontend needs new endpoints, so the UI
 // can tell when it is talking to an older backend that is still running.
 const Version = 17
@@ -53,9 +55,9 @@ type Server struct {
 	demo      auth.Demo                    // the shared demo account, if any
 	exporters map[string]document.Exporter // the formats a PDF converts to, by extension
 	saver     save.Target                  // where Save puts a copy of a file
-	mu        sync.Mutex                   // serializes read-modify-write of PDFs
+	edits     turns                        // each user's changes run one at a time
 
-	upMu   sync.Mutex // serializes uploads
+	upMu   sync.Mutex // guards recent
 	recent map[string]recentUpload
 
 	guestQueue  chan struct{} // one token per guest request being held
@@ -136,7 +138,55 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		s.me(w, r)
 		return
 	}
+	s.serve(w, r)
+}
+
+// serve runs a request on the caller's files. A change waits its turn behind
+// the caller's other changes, never behind another user's. The body is read,
+// and a PDF sent in it checked, before waiting, so a slow sender or a bad file
+// holds nothing up.
+func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		s.files(w, r)
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxUpload))
+	if err != nil {
+		fail(w, http.StatusRequestEntityTooLarge, "file too large (max 25 MB)")
+		return
+	}
+	if !checkSentPDF(w, r, body) {
+		return
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	owner, _ := storage.Owner(r.Context())
+	done, ok := s.edits.take(r.Context(), owner)
+	if !ok {
+		fail(w, http.StatusServiceUnavailable, busy)
+		return
+	}
+	defer done()
 	s.files(w, r)
+}
+
+// checkSentPDF opens the PDF an upload or a merge sends as its body.
+func checkSentPDF(w http.ResponseWriter, r *http.Request, body []byte) bool {
+	if r.Method != http.MethodPost {
+		return true
+	}
+	path, prefix := strings.Trim(r.URL.Path, "/"), ""
+	switch {
+	case path == "api/pdfs":
+	case strings.HasPrefix(path, "api/pdfs/") && strings.HasSuffix(path, "/merge") && r.URL.Query().Get("source") == "":
+		prefix = "the PDF to add: "
+	default:
+		return true
+	}
+	if _, err := pdf.Open(body); err != nil {
+		fail(w, http.StatusUnprocessableEntity, prefix+err.Error())
+		return false
+	}
+	return true
 }
 
 // files serves /api/pdfs and /api/docs out of the store of s.
@@ -221,22 +271,19 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusRequestEntityTooLarge, "file too large (max 25 MB)")
 		return
 	}
-	if _, err := pdf.Open(data); err != nil {
-		fail(w, http.StatusUnprocessableEntity, err.Error())
-		return
-	}
 	name := cleanName(r.URL.Query().Get("name"), ".pdf")
 	// The owner is part of the hash: one user is never answered with another's file.
 	owner, _ := storage.Owner(r.Context())
 	sum := sha256.Sum256(append([]byte(owner+"\x00"+name+"\x00"), data...))
 	s.upMu.Lock()
-	defer s.upMu.Unlock()
 	for k, u := range s.recent {
 		if time.Since(u.at) > duplicateWindow {
 			delete(s.recent, k)
 		}
 	}
-	if u, ok := s.recent[string(sum[:])]; ok {
+	u, again := s.recent[string(sum[:])]
+	s.upMu.Unlock()
+	if again {
 		reply(w, http.StatusCreated, File{ID: u.id, Name: displayName(u.id), Size: int64(len(data)), Updated: u.at})
 		return
 	}
@@ -245,7 +292,9 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadGateway, err.Error())
 		return
 	}
+	s.upMu.Lock()
 	s.recent[string(sum[:])] = recentUpload{owner, id, time.Now()}
+	s.upMu.Unlock()
 	s.record(r.Context(), id, nil, data, "upload")
 	reply(w, http.StatusCreated, File{ID: id, Name: displayName(id), Size: int64(len(data)), Updated: time.Now()})
 }
@@ -304,8 +353,6 @@ func (s *Server) fill(w http.ResponseWriter, r *http.Request, id string) {
 		fail(w, http.StatusBadRequest, "body must be a JSON object of field name to value")
 		return
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	data, ok := s.get(w, r, id)
 	if !ok {
 		return
@@ -373,8 +420,6 @@ func (s *Server) text(w http.ResponseWriter, r *http.Request, id string) {
 		fail(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	data, ok := s.get(w, r, id)
 	if !ok {
 		return
@@ -432,8 +477,6 @@ func (s *Server) merge(w http.ResponseWriter, r *http.Request, id string) {
 			return
 		}
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	data, ok := s.get(w, r, id)
 	if !ok {
 		return
@@ -501,8 +544,6 @@ func (s *Server) part(w http.ResponseWriter, r *http.Request, id, path string) {
 // change applies a change to the structure of a PDF and stores the result
 // as a new version of kind.
 func (s *Server) change(w http.ResponseWriter, r *http.Request, id, kind string, apply func(*pdf.Doc) ([]byte, error)) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	data, ok := s.get(w, r, id)
 	if !ok {
 		return

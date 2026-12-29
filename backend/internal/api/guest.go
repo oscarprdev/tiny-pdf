@@ -48,7 +48,7 @@ const (
 
 const (
 	guestTooBig = "That’s more than can be worked on without an account. Try smaller files."
-	guestBusy   = "The server is busy with other files. Try again in a moment."
+	guestBusy   = busy
 	guestBroken = "This file couldn’t be processed."
 )
 
@@ -163,7 +163,7 @@ func (s *Server) runGuest(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusUnprocessableEntity, guestBroken)
 		}
 	}()
-	s.files(w, r)
+	s.serve(w, r)
 }
 
 func under(path, base string) bool { return path == base || strings.HasPrefix(path, base+"/") }

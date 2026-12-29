@@ -119,8 +119,6 @@ func (s *Server) rename(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	to := renamedID(id, cleanName(raw, ".pdf"), "pdf")
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	data, ok := s.get(w, r, id)
 	if !ok {
 		return
@@ -168,8 +166,6 @@ func (s *Server) renameDoc(w http.ResponseWriter, r *http.Request, id string) {
 	exp, _ := s.exporterOf(id)
 	ext := exp.Extension()
 	to := renamedID(id, cleanName(raw, "."+ext), ext)
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	body, ok := s.get(w, r, docKey(id))
 	if !ok {
 		return
@@ -220,8 +216,6 @@ func (s *Server) moveFree(w http.ResponseWriter, r *http.Request, key string) bo
 // deleteDoc removes a document and its pictures: DELETE /api/docs/{id}. The
 // PDF it came from stays.
 func (s *Server) deleteDoc(w http.ResponseWriter, r *http.Request, id string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	// The text goes first, so the document leaves the list even if a picture stays behind.
 	if err := s.store.Delete(r.Context(), docKey(id)); err != nil && !errors.Is(err, storage.ErrNotFound) {
 		fail(w, http.StatusBadGateway, err.Error())

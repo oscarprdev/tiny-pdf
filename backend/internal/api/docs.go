@@ -212,8 +212,6 @@ func (s *Server) saveDoc(w http.ResponseWriter, r *http.Request, id string) {
 		fail(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	old, ok := s.loadDoc(w, r, id) // a save never creates a document
 	if !ok {
 		return
