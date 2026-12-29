@@ -86,6 +86,10 @@ func writeContent(ops []op) []byte {
 	return b.Bytes()
 }
 
+// maxPageNodes is how many nodes of a page tree are walked. Documents stay far
+// below it.
+const maxPageNodes = 1 << 17
+
 // page is a leaf of the page tree with its inherited attributes resolved.
 type page struct {
 	ref       Ref
@@ -99,10 +103,14 @@ type page struct {
 
 func (d *Doc) pages() []page {
 	var out []page
+	visits := 0 // nodes walked, at most maxPageNodes
 	part := 0
 	seen := map[Ref]bool{} // branches walked: one listed twice could double at every level
 	var walk func(o Object, inherited Dict, depth int)
 	walk = func(o Object, inherited Dict, depth int) {
+		if visits++; visits > maxPageNodes {
+			return
+		}
 		node := d.dict(o)
 		if node == nil || depth > 64 {
 			return
