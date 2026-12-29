@@ -111,11 +111,9 @@ export const guestStore: FileStore = {
     }
     return JSON.parse(await text.text()) as WordDoc;
   },
-  saveDoc: async (id, doc) => {
-    const [[key, text]] = await need([docKey(id)]); // a save never creates a document
-    const { source } = JSON.parse(await text.text()) as WordDoc;
-    await apply([[key, new Blob([JSON.stringify({ source, blocks: doc.blocks })], { type: "application/json" })]], []);
-  },
+  // One write with nothing read first, so a save started as the page is hidden
+  // or closed has a chance to finish.
+  saveDoc: (id, doc) => apply([[docKey(id), new Blob([JSON.stringify(doc)], { type: "application/json" })]], []),
   docImageUrl: (id, name) => pictures.get(picturePrefix(id) + name) ?? "",
   rename: async (id, name) => json<StoredFile>(run("PATCH", fileUrl(id), await keysOf(id), JSON.stringify({ name }))),
   remove: async (id) => apply([], await keysOf(id)),
