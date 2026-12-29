@@ -112,7 +112,7 @@ func newSaver() save.Target {
 // else a local folder. A bucket is never where files are kept.
 func newStorage(databaseURL string) (storage.Storage, error) {
 	if databaseURL == "" {
-		log.Print("DATABASE_URL is not set, storing files on disk (see .env.example)")
+		log.Print("DATABASE_URL is not set, storing files on disk (see README.md)")
 		return storage.NewLocal(env("DATA_DIR", "data"))
 	}
 	return storage.OpenPostgres(context.Background(), databaseURL)

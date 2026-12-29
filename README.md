@@ -73,9 +73,9 @@ Nothing is deleted or moved. With Postgres, the app no longer lists what earlier
 - Cloudflare R2 directly: at the root of the R2 bucket.
 - Local disk: in `backend/data/`. Without `DATABASE_URL` and without `AUTH_URL`, those files still show.
 
-### Example env file
+### Environment file
 
-`.env.example` should have these lines, and no `BUCKET_FOLDER` or `R2_*` lines:
+The backend also reads a `.env` file on start. These are the lines for storage:
 
 ```sh
 # Postgres for users' files. Empty means local disk, and the server then only

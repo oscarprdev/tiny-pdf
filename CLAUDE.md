@@ -32,7 +32,7 @@ Load these before writing any code:
 
 ```
 Makefile                 run | stop | test | build | start | sample | clean
-.env.example             DATABASE_URL, AUTH_URL, BUCKET_* (empty means local storage in backend/data)
+.env.example             example settings; README.md lists every variable the server reads
 backend/                 Go module "tinypdf", go 1.21, stdlib + lib/pq
   main.go                env loader, storage selection, HTTP server on :8080
   cmd/sample/            generates sample PDFs
