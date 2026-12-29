@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"tinypdf/internal/auth"
 	"tinypdf/internal/pdf"
 	"tinypdf/internal/save"
 	"tinypdf/internal/storage"
@@ -31,17 +32,24 @@ func (f *fakeSaver) Save(_ context.Context, name, contentType string, data []byt
 	return nil
 }
 
+// adminVerifier lets everyone in as an admin, so no token is needed.
+type adminVerifier struct{ auth.Open }
+
+func (adminVerifier) Verify(context.Context, string) (*auth.Session, error) {
+	return &auth.Session{Role: "admin"}, nil
+}
+
 func TestSaveCopiesAFileToTheBucket(t *testing.T) {
 	store, _ := storage.NewLocal(t.TempDir())
 	saver := &fakeSaver{files: map[string][]byte{}, types: map[string]string{}}
-	srv := httptest.NewServer(New(store, "", nil).WithSaver(saver))
+	srv := httptest.NewServer(New(store, "", adminVerifier{}).WithSaver(saver))
 	defer srv.Close()
 	c := client{t, srv.URL}
 
-	var health struct{ Save bool }
-	json.Unmarshal(c.call(http.MethodGet, "/api/health", nil, http.StatusOK), &health)
-	if !health.Save {
-		t.Fatal("health does not say saving works")
+	var me struct{ Save bool }
+	json.Unmarshal(c.call(http.MethodGet, "/api/me", nil, http.StatusOK), &me)
+	if !me.Save {
+		t.Fatal("me does not say saving works")
 	}
 
 	original := pdf.Sample(false)
@@ -79,14 +87,14 @@ func TestSaveCopiesAFileToTheBucket(t *testing.T) {
 
 func TestSaveSaysWhenTheBucketIsNotSetUp(t *testing.T) {
 	store, _ := storage.NewLocal(t.TempDir())
-	srv := httptest.NewServer(New(store, "", nil))
+	srv := httptest.NewServer(New(store, "", adminVerifier{}))
 	defer srv.Close()
 	c := client{t, srv.URL}
 
-	var health struct{ Save bool }
-	json.Unmarshal(c.call(http.MethodGet, "/api/health", nil, http.StatusOK), &health)
-	if health.Save {
-		t.Fatal("health says saving works")
+	var me struct{ Save bool }
+	json.Unmarshal(c.call(http.MethodGet, "/api/me", nil, http.StatusOK), &me)
+	if me.Save {
+		t.Fatal("me says saving works")
 	}
 	var up File
 	json.Unmarshal(c.call(http.MethodPost, "/api/pdfs?name=Form.pdf", pdf.Sample(false), http.StatusCreated), &up)

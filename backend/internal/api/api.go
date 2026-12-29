@@ -30,7 +30,7 @@ const maxUpload = 25 << 20 // 25 MB
 
 // Version is bumped whenever the frontend needs new endpoints, so the UI
 // can tell when it is talking to an older backend that is still running.
-const Version = 16
+const Version = 17
 
 var (
 	validID = regexp.MustCompile(`^[0-9]+-[A-Za-z0-9._-]+\.pdf$`)
@@ -95,7 +95,7 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/api/health" {
 		// auth is null when no sign-in is needed; otherwise where the UI signs in.
-		reply(w, http.StatusOK, map[string]any{"version": Version, "storage": s.store.Name(), "auth": s.auth.Config(), "demo": s.demo.Available(), "save": s.saver.Available()})
+		reply(w, http.StatusOK, map[string]any{"version": Version, "storage": s.store.Name(), "auth": s.auth.Config(), "demo": s.demo.Available()})
 		return
 	}
 	if r.URL.Path == "/api/demo-login" {
@@ -103,7 +103,8 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	docs := r.URL.Path == "/api/docs" || strings.HasPrefix(r.URL.Path, "/api/docs/")
-	if !docs && !strings.HasPrefix(r.URL.Path, "/api/pdfs") {
+	me := r.URL.Path == "/api/me"
+	if !docs && !me && !strings.HasPrefix(r.URL.Path, "/api/pdfs") {
 		fail(w, http.StatusNotFound, "not found")
 		return
 	}
@@ -113,7 +114,11 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// From here on, storage only reaches the files of this user.
-	r = r.WithContext(storage.WithOwner(r.Context(), sess.UserID))
+	r = r.WithContext(withSession(storage.WithOwner(r.Context(), sess.UserID), sess))
+	if me {
+		s.me(w, r)
+		return
+	}
 	if docs {
 		s.docs(w, r)
 		return
@@ -137,6 +142,9 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 	case sub == "split" && r.Method == http.MethodPost:
 		s.split(w, r, id)
 	case sub == "save" && r.Method == http.MethodPost:
+		if !adminOnly(w, r) {
+			return
+		}
 		if data, ok := s.get(w, r, id); ok {
 			s.saveCopy(w, r, displayName(id), "application/pdf", data)
 		}

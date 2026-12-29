@@ -141,6 +141,9 @@ func (s *Server) docs(w http.ResponseWriter, r *http.Request) {
 	case sub == "download" && r.Method == http.MethodGet:
 		s.downloadDoc(w, r, id)
 	case sub == "save" && r.Method == http.MethodPost:
+		if !adminOnly(w, r) {
+			return
+		}
 		if file, contentType, ok := s.exportDoc(w, r, id); ok {
 			s.saveCopy(w, r, displayName(id), contentType, file)
 		}
