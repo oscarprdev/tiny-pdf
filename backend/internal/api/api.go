@@ -64,6 +64,7 @@ type Server struct {
 	isGuest     bool        // the throwaway server of a guest request, see guest.go
 
 	guestPace    pace   // how fast a guest must send
+	replyPace    pace   // how fast a reply must be read
 	clientHeader string // where a proxy says who is calling
 }
 
@@ -84,7 +85,7 @@ func New(store storage.Storage, staticDir string, verifier auth.Verifier) *Serve
 		verifier = auth.Open{}
 	}
 	s := &Server{store: storage.PerOwner(store), staticDir: staticDir, auth: verifier, demo: auth.NoDemo{}, saver: save.Off{}, recent: map[string]recentUpload{},
-		guests: newGate(guestSlots, guestSlotsPerClient), guestPace: guestBodyPace}
+		guests: newGate(guestSlots, guestSlotsPerClient), guestPace: guestBodyPace, replyPace: replyPace}
 	s.guestRunner = inProcess{s}
 	s.pdfWorker = inProcessPDF{s}
 	return s.WithExporters(document.Docx{})

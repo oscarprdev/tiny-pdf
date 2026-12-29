@@ -53,17 +53,25 @@ func answer(conn net.Conn, within time.Duration) (int, error) {
 	return res.StatusCode, nil
 }
 
-func guestUpload(pad int) (body []byte, contentType string) {
-	var b bytes.Buffer
-	form := multipart.NewWriter(&b)
-	form.WriteField("method", "POST")
-	form.WriteField("path", "/api/pdfs?name=a.pdf")
+// writeGuestForm writes the body of a guest request into b and gives its type.
+func writeGuestForm(b *bytes.Buffer, method, path string, body []byte, pad ...[]byte) string {
+	form := multipart.NewWriter(b)
+	form.WriteField("method", method)
+	form.WriteField("path", path)
 	part, _ := form.CreateFormFile("body", "blob")
-	part.Write(pdf.Sample(false))
-	part, _ = form.CreateFormFile("file:docs/pad.json", "blob")
-	part.Write(make([]byte, pad))
+	part.Write(body)
+	for i, data := range pad {
+		part, _ = form.CreateFormFile(fmt.Sprintf("file:docs/pad%d.json", i), "blob")
+		part.Write(data)
+	}
 	form.Close()
-	return b.Bytes(), form.FormDataContentType()
+	return form.FormDataContentType()
+}
+
+func guestUpload(pad int) ([]byte, string) {
+	var b bytes.Buffer
+	kind := writeGuestForm(&b, "POST", "/api/pdfs?name=a.pdf", pdf.Sample(false), make([]byte, pad))
+	return b.Bytes(), kind
 }
 
 func TestAGuestWhoStallsOrTricklesIsCut(t *testing.T) {

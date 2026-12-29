@@ -33,8 +33,14 @@ const (
 	guestTimeout    = 30 * time.Second // working, once one has started
 	maxWorkerMemory = 512 << 20
 	maxWorkerStack  = 64 << 20
-	maxGuestReply   = maxGuestMemory + 32<<20
 )
+
+// What the server holds of one guest reply, and what its multipart framing may
+// add on top. A variable, so tests can lower it.
+var maxGuestReply = maxGuestMemory + 32<<20
+
+// How fast a reply must be read.
+var replyPace = pace{idle: time.Minute, grace: 10 * time.Second, minRate: 32 << 10, max: 12 * time.Minute}
 
 // The processes signed-in PDF work is done in. Each user has one at a time, so
 // none can take them all.

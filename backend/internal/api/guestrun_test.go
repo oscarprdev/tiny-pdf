@@ -37,6 +37,9 @@ func TestMain(m *testing.M) {
 				time.Sleep(time.Millisecond)
 			}
 			os.Exit(0)
+		case "worker-floods":
+			writeGuestReply(os.Stdout, GuestReply{Status: http.StatusOK, Body: make([]byte, 8<<20)})
+			os.Exit(0)
 		case "worker-env":
 			writeGuestReply(os.Stdout, GuestReply{Status: http.StatusOK, Body: []byte(strings.Join(os.Environ(), "\n"))})
 			os.Exit(0)

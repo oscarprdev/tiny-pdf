@@ -64,13 +64,14 @@ type Subprocess struct {
 	path    string
 	args    []string
 	workers chan struct{}
+	reply   int // the most of an answer that is held
 	wait    time.Duration
 	timeout time.Duration
 }
 
 // NewSubprocess runs the program at path, which must call GuestWorker.
 func NewSubprocess(path string, args ...string) *Subprocess {
-	return &Subprocess{path: path, args: args, workers: make(chan struct{}, guestWorkers), wait: guestQueueWait, timeout: guestTimeout}
+	return &Subprocess{path: path, args: args, workers: make(chan struct{}, guestWorkers), reply: maxGuestReply, wait: guestQueueWait, timeout: guestTimeout}
 }
 
 // Run waits for a free worker, sends it the request and reads its answer. The
