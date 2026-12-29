@@ -42,3 +42,12 @@ const (
 	pdfTimeout         = 60 * time.Second // working, once one has started
 	maxPDFWorkerMemory = 768 << 20
 )
+
+// What a request may write. Variables, so tests can lower them.
+var (
+	maxPDFSize    = 50 << 20  // one PDF, after a merge, a combine or an edit
+	maxSplitTotal = 100 << 20 // all the files of one split
+)
+
+// What each signed-in user may keep, unless USER_QUOTA_MB says otherwise.
+const DefaultUserQuota = 500 << 20

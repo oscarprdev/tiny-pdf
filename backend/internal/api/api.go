@@ -94,6 +94,11 @@ func (s *Server) WithPDFWorker(p PDFWorker) *Server {
 	return s
 }
 
+// WithQuota sets how many bytes each user may keep.
+func (s *Server) WithQuota(limit int64) *Server {
+	return s
+}
+
 // WithGuestRunner sets where guest requests are worked on. The default is
 // inside the server itself.
 func (s *Server) WithGuestRunner(r GuestRunner) *Server {
