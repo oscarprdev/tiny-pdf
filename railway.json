@@ -5,6 +5,7 @@
   },
   "deploy": {
     "startCommand": "/app/tiny-pdf",
+    "healthcheckPath": "/api/health",
     "restartPolicyMaxRetries": 5,
     "restartPolicyWindowMs": 60000
   },
