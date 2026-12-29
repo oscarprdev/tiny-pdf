@@ -1,6 +1,6 @@
-// Package storage defines where PDFs live. Each backend (my-r2-bucket
-// service, R2, local disk)
-// implements Storage, and the server receives one through its constructor.
+// Package storage defines where the files of the app live. Each provider
+// (Postgres, local disk) implements Storage, and the server receives one
+// through its constructor.
 package storage
 
 import (

@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-// Local stores files in a folder on disk. Used when R2 is not configured.
+// Local stores files in a folder on disk. Used when there is no database.
 // Keys may contain "/", which become subfolders.
 type Local struct {
 	dir string
