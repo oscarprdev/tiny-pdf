@@ -75,8 +75,9 @@ func (d *Doc) fields() []*field {
 		in.da = string(s)
 	}
 	var out []*field
+	visited := map[Ref]bool{}
 	for _, f := range d.array(af["Fields"]) {
-		d.walk(f, "", in, &out, 0)
+		d.walk(f, "", in, &out, visited, 0)
 	}
 	seen := map[string]bool{}
 	uniq := out[:0]
@@ -89,12 +90,18 @@ func (d *Doc) fields() []*field {
 	return uniq
 }
 
-func (d *Doc) walk(o Object, parent string, in inherited, out *[]*field, depth int) {
+func (d *Doc) walk(o Object, parent string, in inherited, out *[]*field, visited map[Ref]bool, depth int) {
 	dict := d.dict(o)
 	if dict == nil || depth > 32 {
 		return
 	}
 	ref, isRef := o.(Ref)
+	if isRef && visited[ref] {
+		return // listed twice: a field that lists itself would double at every level
+	}
+	if isRef {
+		visited[ref] = true
+	}
 	name := parent
 	if t, ok := d.Resolve(dict["T"]).(String); ok {
 		if name != "" {
@@ -129,7 +136,7 @@ func (d *Doc) walk(o Object, parent string, in inherited, out *[]*field, depth i
 			continue
 		}
 		if _, isField := kd["T"]; isField {
-			d.walk(k, name, in, out, depth+1)
+			d.walk(k, name, in, out, visited, depth+1)
 			continue
 		}
 		kr, kok := k.(Ref)

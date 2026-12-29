@@ -9,8 +9,9 @@ import (
 
 // parser reads PDF objects from a byte slice.
 type parser struct {
-	b   []byte
-	pos int
+	b     []byte
+	pos   int
+	depth int // arrays and dictionaries being read
 }
 
 func isWhite(c byte) bool {
@@ -64,11 +65,11 @@ func (p *parser) parse() (Object, error) {
 	case c == '(':
 		return p.literal(), nil
 	case c == '<' && p.pos+1 < len(p.b) && p.b[p.pos+1] == '<':
-		return p.dict()
+		return p.nested(func() (Object, error) { return p.dict() })
 	case c == '<':
 		return p.hex(), nil
 	case c == '[':
-		return p.array()
+		return p.nested(func() (Object, error) { return p.array() })
 	case c == '+' || c == '-' || c == '.' || isDigit(c):
 		return p.numberOrRef(), nil
 	}
@@ -84,6 +85,19 @@ func (p *parser) parse() (Object, error) {
 	default:
 		return keyword(tok), nil
 	}
+}
+
+// nested reads an array or dictionary, unless too many are already open. On
+// errTooDeep the position stays past what was read, so callers that skip over
+// bad input still move forward.
+func (p *parser) nested(read func() (Object, error)) (Object, error) {
+	if p.depth >= maxNesting {
+		p.pos++
+		return nil, errTooDeep
+	}
+	p.depth++
+	defer func() { p.depth-- }()
+	return read()
 }
 
 func (p *parser) int() (int, error) {

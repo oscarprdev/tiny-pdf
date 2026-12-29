@@ -1,0 +1,20 @@
+package pdf
+
+import "errors"
+
+// Bounds on what a file can make the parser do. Uploads come from anyone, and
+// running out of stack or memory ends the whole process, so these stop a
+// crafted file well before that. Real PDFs stay far below them.
+const (
+	maxNesting    = 256       // arrays and dictionaries inside each other
+	maxLoading    = 64        // objects that need another object to be read first
+	maxObjectNum  = 8_388_607 // the largest object number the PDF specification asks readers to take
+	maxInflated   = 128 << 20 // bytes one stream may inflate to
+	maxContent    = 128 << 20 // bytes of content one page may have
+	maxObjStms    = 256 << 20 // bytes of object streams a document keeps decoded
+	maxFormDraws  = 5000      // form XObjects drawn on one page
+	maxFontGlyphs = 1 << 20   // entries of a font's maps
+)
+
+var errTooDeep = errors.New("pdf: objects nested too deeply")
+var errTooBig = errors.New("pdf: stream too large")

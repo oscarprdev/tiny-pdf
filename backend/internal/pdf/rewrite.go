@@ -14,13 +14,14 @@ func Updates(data []byte) int { return bytes.Count(data, []byte("%%EOF")) }
 // streams that were replaced) is garbage.
 func (d *Doc) reachable() map[int]bool {
 	seen := map[int]bool{}
+	var queue []int // found, not looked into yet: a chain of references can be any length
 	var walk func(o Object)
 	walk = func(o Object) {
 		switch v := o.(type) {
 		case Ref:
 			if !seen[v.Num] {
 				seen[v.Num] = true
-				walk(d.object(v.Num))
+				queue = append(queue, v.Num)
 			}
 		case Array:
 			for _, e := range v {
@@ -36,6 +37,11 @@ func (d *Doc) reachable() map[int]bool {
 	}
 	walk(d.trailer["Root"])
 	walk(d.trailer["Info"])
+	for len(queue) > 0 {
+		n := queue[len(queue)-1]
+		queue = queue[:len(queue)-1]
+		walk(d.object(n))
+	}
 	return seen
 }
 

@@ -123,6 +123,7 @@ type renderer struct {
 	marks    []int // open marked-content sequences (TinyEdit id or 0)
 	lastID   int   // highest edit id used on the page, replaced edits included
 	depth    int
+	forms    int // form XObjects drawn, see maxFormDraws
 }
 
 const textScale = 100.0 // SVG font-size; the matrix scales it back
@@ -639,9 +640,10 @@ func (r *renderer) xobject(o Object, res Dict, gs *gstate) {
 }
 
 func (r *renderer) form(s *Stream, m matrix, res Dict, gs *gstate) {
-	if r.depth > 8 {
+	if r.depth > 8 || r.forms >= maxFormDraws {
 		return
 	}
+	r.forms++
 	data, err := r.d.decode(s)
 	if err != nil {
 		return

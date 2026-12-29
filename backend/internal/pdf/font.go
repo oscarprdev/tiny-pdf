@@ -1,6 +1,7 @@
 package pdf
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -90,7 +91,7 @@ func (d *Doc) loadFont(o Object) *font {
 				break
 			}
 			last, _ := d.int(w[i+1])
-			for c := first; c <= last && c-first < 65536; c++ {
+			for c := first; c <= last && c-first < 65536 && len(f.widths) < maxFontGlyphs; c++ {
 				f.widths[uint32(c)] = d.num(w[i+2])
 			}
 			i += 3
@@ -323,7 +324,9 @@ func parseCMap(data []byte) (map[uint32]string, int) {
 		start := p.pos
 		o, err := p.parse()
 		if err != nil {
-			p.pos = start + 1
+			if !errors.Is(err, errTooDeep) {
+				p.pos = start + 1
+			}
 			continue
 		}
 		kw, isKw := o.(keyword)
@@ -356,7 +359,7 @@ func parseCMap(data []byte) (map[uint32]string, int) {
 					continue
 				}
 				a, b := codeOf(lo), codeOf(hi)
-				for c := a; c <= b && c-a < 65536; c++ {
+				for c := a; c <= b && c-a < 65536 && len(m) < maxFontGlyphs; c++ {
 					switch dst := stack[i+2].(type) {
 					case String:
 						if len(dst) == 0 {
