@@ -78,7 +78,8 @@ func TestGuestJobsRunInAProcessOfTheirOwn(t *testing.T) {
 
 func TestWaitingForAWorkerDoesNotCountAgainstTheJob(t *testing.T) {
 	p := NewSubprocess(os.Args[0], "worker-env")
-	p.wait, p.timeout = 10*time.Millisecond, time.Second
+	// Room for a slow start: a -race binary also sleeps a second on exit.
+	p.wait, p.timeout = 10*time.Millisecond, 3*time.Second
 	for i := 0; i < guestWorkers; i++ {
 		p.workers <- struct{}{}
 	}
