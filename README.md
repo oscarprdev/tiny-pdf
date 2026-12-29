@@ -42,6 +42,7 @@ Files (PDFs, converted documents and their pictures, versions) are kept in **Pos
 | `DATA_DIR` | Folder used without `DATABASE_URL`, default `data` |
 | `PORT` | Backend port, default `8080` |
 | `LISTEN_HOST` | Address to listen on. See below |
+| `USER_QUOTA_MB` | What each signed-in user may keep, in megabytes, default `500`. Anything but a whole number above zero stops the server at start. Ignored without sign-in |
 
 ### Which address the server listens on
 
@@ -85,6 +86,9 @@ DATABASE_URL=
 # Address to listen on. Empty: every interface when AUTH_URL and DATABASE_URL
 # are both set, else 127.0.0.1.
 LISTEN_HOST=
+
+# Megabytes each signed-in user may keep. Empty means 500.
+USER_QUOTA_MB=
 
 # my-r2-bucket service, only used by the admin's Save.
 BUCKET_URL=
@@ -233,8 +237,10 @@ A request that fails answers its own status and `{"error"}`. Otherwise the answe
 - One guest request takes up to 64 MB and may hold 256 MB of files (`413`). Four are held at once, the rest get `503`. An upload is still limited to 25 MB.
 - Each guest request is worked on by a short-lived process of its own (the same binary, with an empty environment), two at a time. A request waits up to 30 seconds for a free one (`503`), and the work is stopped after another 30 seconds or past 512 MB of memory (`422`); the server carries on.
 - Worst-case memory for guests is about 2.5 GB: the server holds each of the four requests (up to 64 MB) and its reply (up to 288 MB) until the guest has read it, and the two processes take up to 512 MB each. It can be higher for a moment while a large reply is collected. There is no rate limit per visitor, so a few heavy or stalled requests can keep other guests waiting.
-- Work for signed-in users, which includes the public demo account and any account someone creates for themselves, runs inside the server process with no memory or time limit, as it did before guest mode. A crafted PDF, or a split or merge repeated on a large one, can exhaust the server. Only set up the demo account, and leave sign-up open, if you accept that.
-- There is no storage quota per user: whoever can create an account can fill the database.
+- A signed-in user’s work on the inside of a PDF (viewing, filling, editing, merging, combining, splitting, converting, checking an upload) runs in a process of its own too, with an empty environment: no database credentials, no user id, no bucket. Two run at a time, one per user. A request waits up to 30 seconds for a free one (`503`), and the work is stopped after 60 seconds or past 768 MB of memory (`422`); the server carries on. These are separate from the guests’ processes. There is no rate limit per user, and the demo account is one user shared by everyone who tries it.
+- One user’s changes run one at a time and never wait for another user’s.
+- A PDF the server writes (merge, combine, an edit) is at most 50 MB, and the files of one split at most 100 MB together (`413`). A file already past that stays readable, renamable and deletable. A split range or a combined PDF can be named only once.
+- With sign-in on, each user keeps up to `USER_QUOTA_MB` (500 MB by default), counting PDFs, documents, pictures and versions. A change that needs more is refused whole (`507`), including its version in the history. Renaming and deleting always work, and nothing is deleted to make room. The check is made by the server process, so several instances sharing a database could let requests arriving at once go past it.
 - Merging appends; the PDFs of a document can be moved or removed as a whole, and splitting makes single pages movable too, but pages cannot be rotated or copied. Bookmarks and named destinations of the added PDF are left behind (its links to its own pages keep working).
 - Encrypted PDFs are rejected. Only FlateDecode streams are decoded, which covers the structural streams of nearly every form.
 - Pure XFA forms (no AcroForm fields) have nothing to fill. Hybrid forms get their XFA dropped on the first edit so viewers show the AcroForm values.

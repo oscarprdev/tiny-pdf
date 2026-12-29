@@ -36,7 +36,7 @@ Makefile                 run | stop | test | build | start | sample | clean
 backend/                 Go module "tinypdf", go 1.27, stdlib + lib/pq
   main.go                env loader, storage selection, HTTP server on :8080
   cmd/sample/            generates sample PDFs
-  internal/storage/      Storage interface; Postgres, Local, Memory (guest requests) and PerOwner (a namespace per user)
+  internal/storage/      Storage interface; Postgres, Local, Memory (guest requests), PerOwner (a namespace per user) and Limited (quota per user)
   internal/pdf/          PDF engine
     object.go parse.go doc.go   objects, parser (xref streams, object streams), document
     form.go                     AcroForm read/fill with appearance streams
@@ -51,6 +51,8 @@ backend/                 Go module "tinypdf", go 1.27, stdlib + lib/pq
   internal/save/         save.Target: where Save puts a real copy of a file under its name (Bucket: my-r2-bucket root, Off)
   internal/document/     the editable text of a converted PDF (blocks of styled runs), the Exporter interface, and docx.go (Word files)
   internal/api/          REST under /api/pdfs (fields, pages, text, cut, merge, combine, parts, images, history, convert, split, save) and /api/docs (the converted documents: docs.go)
+    limits.go            every limit of the API
+    pdfwork.go           signed-in PDF work in a child process that reaches the user's files through the server
     access.go            the admin role (the only one that may save to the bucket), GET /api/me
     guest.go             POST /api/guest: a file request run on the files sent with it, nothing kept
     split.go             split: new PDFs from page ranges or every page (the PDF is only read)
