@@ -33,7 +33,7 @@ Load these before writing any code:
 ```
 Makefile                 run | stop | test | build | start | sample | clean
 .env.example             example settings; README.md lists every variable the server reads
-backend/                 Go module "tinypdf", go 1.21, stdlib + lib/pq
+backend/                 Go module "tinypdf", go 1.27, stdlib + lib/pq
   main.go                env loader, storage selection, HTTP server on :8080
   cmd/sample/            generates sample PDFs
   internal/storage/      Storage interface; Postgres, Local, Memory (guest requests) and PerOwner (a namespace per user)
@@ -72,8 +72,7 @@ frontend/                Next.js 16 (App Router) + Tailwind v4, static export; `
   lib/                   api.ts (FileStore, the server one), guest.ts + guest-db.ts (the guest one, in IndexedDB), auth.ts, tabs.ts (open tabs, localStorage store), tools.ts (tools, formats), files.ts (kinds, hrefs), doc-dom.ts (document <-> DOM), format.ts
 ```
 
-## Local quirks (macOS, Go 1.21)
+## Local quirks
 
-- Build and test with `-ldflags=-linkmode=external`, otherwise binaries fail with "missing LC_UUID".
-- Sign binaries built with `go build -o` using `codesign -f -s -`. The Makefile already does this.
+- `backend/go.mod` asks for Go 1.27.5. An older installed Go (1.21+) downloads that toolchain on first use (`GOTOOLCHAIN=auto`).
 - Inside the sandbox, set `GOCACHE="$TMPDIR/go-build"`.

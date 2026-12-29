@@ -1,21 +1,11 @@
 .PHONY: run stop backend frontend install test build start sample clean help
 
-# Go < 1.22 links binaries that recent macOS refuses to load (missing
-# LC_UUID). The system linker avoids that and is harmless on newer Go.
-# Go < 1.22 also stamps the build ID after the linker signed the binary,
-# which breaks the signature, so re-sign it (ad hoc) after go build.
-SIGN := true
-ifeq ($(shell uname),Darwin)
-GO_FLAGS := -ldflags=-linkmode=external
-SIGN := codesign -f -s -
-endif
-
 BIN := $(CURDIR)/backend/bin/tiny-pdf
 
 # Stops any earlier tiny-pdf, builds the current code and runs both servers.
 # If either server exits (for example a port is taken), the other stops too.
 run: frontend/node_modules stop ## Start backend (:8080) and frontend (:5173) together
-	cd backend && go build $(GO_FLAGS) -o bin/tiny-pdf . && $(SIGN) bin/tiny-pdf
+	cd backend && go build -o bin/tiny-pdf .
 	@for port in 8080 5173; do \
 		if lsof -nP -iTCP:$$port -sTCP:LISTEN >/dev/null 2>&1; then \
 			echo "Port $$port is used by another program:"; lsof -nP -iTCP:$$port -sTCP:LISTEN; exit 1; \
@@ -38,7 +28,7 @@ stop: ## Stop a tiny-pdf started earlier with make run
 	done
 
 backend: ## Start only the Go API on :8080
-	cd backend && go run $(GO_FLAGS) .
+	cd backend && go run .
 
 frontend: frontend/node_modules ## Start only the Next.js dev server on :5173
 	cd frontend && npm run dev
@@ -50,18 +40,18 @@ frontend/node_modules: frontend/package.json
 	@touch $@
 
 test: frontend/node_modules ## Run backend tests and the frontend type check
-	cd backend && go vet ./... && go test $(GO_FLAGS) ./...
+	cd backend && go vet ./... && go test ./...
 	cd frontend && npm run typecheck
 
 build: frontend/node_modules ## Build the frontend (static export in frontend/out) and the backend binary
 	cd frontend && npm run build
-	cd backend && go build $(GO_FLAGS) -o bin/tiny-pdf . && $(SIGN) bin/tiny-pdf
+	cd backend && go build -o bin/tiny-pdf .
 
 start: build ## Run one process serving the API and the built frontend on :8080
 	cd backend && STATIC_DIR=../frontend/out ./bin/tiny-pdf
 
 sample: ## Write sample-form.pdf, a small fillable PDF to try the app with
-	cd backend && go run $(GO_FLAGS) ./cmd/sample ../sample-form.pdf
+	cd backend && go run ./cmd/sample ../sample-form.pdf
 
 clean: ## Remove build output
 	rm -rf backend/bin frontend/out frontend/.next

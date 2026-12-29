@@ -8,7 +8,7 @@ COPY frontend .
 RUN npm run build
 
 # Build backend
-FROM golang:1.21-alpine AS backend-build
+FROM golang:1.27.5-alpine AS backend-build
 RUN apk add --no-cache build-base
 WORKDIR /app
 COPY backend ./

@@ -7,7 +7,7 @@ A tiny PDF platform. Upload PDFs, find them in a grid, open one to read it and d
 
 ## Quick start
 
-Requirements: Go 1.21+, Node 20.9+.
+Requirements: Go and Node 20.9+. `backend/go.mod` asks for Go 1.27.5; an installed Go 1.21 or later downloads it by itself on first use.
 
 ```sh
 make run      # backend on :8080, frontend on http://localhost:5173
