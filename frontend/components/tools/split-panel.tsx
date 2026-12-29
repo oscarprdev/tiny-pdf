@@ -3,11 +3,12 @@
 import { Check, FileText } from "lucide-react";
 import Link from "next/link";
 import { useActionState, useId, useState } from "react";
+import { useSession } from "@/components/auth/session";
 import { useRefreshFiles } from "@/components/files-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { api, errorText, type StoredFile } from "@/lib/api";
+import { errorText, type StoredFile } from "@/lib/api";
 import { pdfHref } from "@/lib/files";
 import { displayName, formatSize } from "@/lib/format";
 import { SPLIT_MODES, type SplitMode } from "@/lib/tools";
@@ -20,12 +21,13 @@ type Result = { status: "idle" } | { status: "done"; files: StoredFile[] } | { s
  */
 export function SplitPanel({ pdfId }: { pdfId: string }) {
   const refresh = useRefreshFiles();
+  const { store } = useSession();
   const [mode, setMode] = useState<SplitMode>("pages");
   const rangesId = useId();
   const hintId = useId();
   const [result, split, pending] = useActionState(async (_: Result, form: FormData): Promise<Result> => {
     try {
-      const files = await api.split(pdfId, mode === "pages" ? { mode } : { mode, ranges: String(form.get("ranges") ?? "") });
+      const files = await store.split(pdfId, mode === "pages" ? { mode } : { mode, ranges: String(form.get("ranges") ?? "") });
       refresh();
       return { status: "done", files };
     } catch (e) {

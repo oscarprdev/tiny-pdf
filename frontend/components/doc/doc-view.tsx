@@ -3,10 +3,11 @@
 import { FileQuestion } from "lucide-react";
 import Link from "next/link";
 import { Suspense, use, useEffect, useState } from "react";
+import { useSession } from "@/components/auth/session";
 import { buttonClass } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
-import { api, type WordDoc } from "@/lib/api";
+import type { WordDoc } from "@/lib/api";
 import { displayName } from "@/lib/format";
 import { openTab } from "@/lib/tabs";
 import { useActiveDoc } from "@/lib/use-active-file";
@@ -31,7 +32,8 @@ export function DocView() {
 
 function OpenDoc({ id }: { id: string }) {
   // The request starts here, outside the <Suspense>, so the state that holds it survives the wait.
-  const [request] = useState(() => api.doc(id));
+  const { store } = useSession();
+  const [request] = useState(() => store.doc(id));
 
   // Opening a document, by link or by address, gives it a tab that outlives this view.
   useEffect(() => openTab(id), [id]);

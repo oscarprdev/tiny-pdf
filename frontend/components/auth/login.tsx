@@ -12,9 +12,10 @@ interface Props {
   config: AuthConfig;
   demo: boolean; // the backend offers a shared demo account
   onDone: () => Promise<void>; // the user is signed in
+  onGuest: () => void; // use the app without signing in
 }
 
-export function Login({ config, demo, onDone }: Props) {
+export function Login({ config, demo, onDone, onGuest }: Props) {
   const [creating, setCreating] = useState(false);
 
   return (
@@ -23,6 +24,12 @@ export function Login({ config, demo, onDone }: Props) {
         <p className="text-lg font-semibold">tiny-pdf</p>
         {/* A new form for each mode, so an error of one never shows in the other. */}
         <AccountForm key={creating ? "create" : "sign-in"} config={config} creating={creating} onDone={onDone} onSwitch={() => setCreating(!creating)} />
+        <div className="flex flex-col gap-1">
+          <Button variant="ghost" onClick={onGuest}>
+            Continue as guest
+          </Button>
+          <p className="text-center text-xs text-muted-foreground">Guest files stay in this browser.</p>
+        </div>
       </div>
       {demo && <DemoToast onDone={onDone} />}
     </main>
@@ -36,7 +43,7 @@ interface FormState {
   email?: string;
 }
 
-function AccountForm({ config, creating, onDone, onSwitch }: Omit<Props, "demo"> & { creating: boolean; onSwitch: () => void }) {
+function AccountForm({ config, creating, onDone, onSwitch }: Pick<Props, "config" | "onDone"> & { creating: boolean; onSwitch: () => void }) {
   const [state, action, pending] = useActionState(async (_: FormState, form: FormData): Promise<FormState> => {
     // The fields are cleared when an action ends, so they are handed back for the form to show again.
     const name = String(form.get("name") ?? "").trim();
@@ -128,7 +135,7 @@ function Field({ label, name, ...props }: { label: string; name: string } & Reac
   );
 }
 
-function DemoToast({ onDone }: { onDone: () => Promise<void> }) {
+function DemoToast({ onDone }: Pick<Props, "onDone">) {
   const [open, setOpen] = useState(true);
   const [error, setError] = useState("");
   const [pending, start] = useTransition();

@@ -1,7 +1,8 @@
 "use client";
 
 import { createContext, use, useState, useTransition, type ReactNode } from "react";
-import { api, type StoredFile } from "@/lib/api";
+import { useSession } from "@/components/auth/session";
+import type { FileStore, StoredFile } from "@/lib/api";
 
 interface Files {
   list: Promise<StoredFile[]>;
@@ -16,14 +17,15 @@ const FilesContext = createContext<Files | null>(null);
  * the old list stays on screen until the new one arrives.
  */
 export function FilesProvider({ children }: { children: ReactNode }) {
-  const [list, setList] = useState(startList);
+  const { store } = useSession();
+  const [list, setList] = useState(() => startList(store));
   const [, startTransition] = useTransition();
-  const refresh = () => startTransition(() => setList(startList()));
+  const refresh = () => startTransition(() => setList(startList(store)));
   return <FilesContext value={{ list, refresh }}>{children}</FilesContext>;
 }
 
-function startList() {
-  const request = api.list();
+function startList(store: FileStore) {
+  const request = store.list();
   request.catch(() => undefined); // a failure shows where the list is read; this only keeps it from being reported twice
   return request;
 }

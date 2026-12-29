@@ -3,11 +3,12 @@
 import { FileText } from "lucide-react";
 import Link from "next/link";
 import { Suspense, useActionState, useState } from "react";
+import { useSession } from "@/components/auth/session";
 import { useFiles, useRefreshFiles } from "@/components/files-provider";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
-import { api, errorText, type StoredFile } from "@/lib/api";
+import { errorText, type StoredFile } from "@/lib/api";
 import { fileKind, pdfHref } from "@/lib/files";
 import { displayName, formatSize } from "@/lib/format";
 
@@ -22,10 +23,11 @@ type Result = { status: "idle" } | { status: "done"; file: StoredFile } | { stat
  */
 export function MergePanel({ pdfId }: { pdfId: string }) {
   const refresh = useRefreshFiles();
+  const { store } = useSession();
   const [picked, setPicked] = useState<string[]>([]);
   const [result, merge, pending] = useActionState(async (): Promise<Result> => {
     try {
-      const file = await api.combine(pdfId, picked);
+      const file = await store.combine(pdfId, picked);
       setPicked([]);
       refresh();
       return { status: "done", file };

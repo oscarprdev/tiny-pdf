@@ -1,10 +1,9 @@
 "use client";
 
-import { Download } from "lucide-react";
-import { useCallback, useRef, useTransition } from "react";
+import { useCallback, useRef } from "react";
+import { DownloadButton } from "@/components/download-button";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
-import { api, type WordDoc } from "@/lib/api";
+import type { WordDoc } from "@/lib/api";
 import { readBlocks } from "@/lib/doc-dom";
 import { displayName } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -25,13 +24,6 @@ export function DocEditor({ id, doc }: { id: string; doc: WordDoc }) {
   const sheet = useRef<HTMLDivElement | null>(null);
   const read = useCallback(() => (sheet.current ? readBlocks(sheet.current) : null), []);
   const { state, error, touch, flush } = useAutosave(id, doc.source, read);
-  const [downloading, startDownload] = useTransition();
-
-  // The file is written from what is stored, so the edits are saved first.
-  const download = () =>
-    startDownload(async () => {
-      if (await flush()) window.location.assign(api.docDownloadUrl(id));
-    });
 
   return (
     <>
@@ -45,10 +37,8 @@ export function DocEditor({ id, doc }: { id: string; doc: WordDoc }) {
             Try again
           </Button>
         )}
-        <Button onClick={download} disabled={downloading}>
-          {downloading ? <Spinner /> : <Download aria-hidden="true" />}
-          Download
-        </Button>
+        {/* The file is written from what is stored, so the edits are saved first. */}
+        <DownloadButton id={id} before={flush} />
       </DocHeader>
       <DocToolbar sheet={sheet} onEdit={touch} />
       <div className="min-h-0 flex-1 overflow-auto px-6 pb-12">

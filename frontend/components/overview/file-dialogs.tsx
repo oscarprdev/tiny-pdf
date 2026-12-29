@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState, useTransition, type FormEvent } from "react";
+import { useSession } from "@/components/auth/session";
 import { useRefreshFiles } from "@/components/files-provider";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogActions } from "@/components/ui/dialog";
@@ -24,6 +25,7 @@ function splitName(name: string): [string, string] {
 /** Edit: a new name for the file. Its tab follows it. */
 export function RenameDialog({ file, onClose }: Props) {
   const refresh = useRefreshFiles();
+  const { store } = useSession();
   const [base, ext] = splitName(file.name);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState("");
@@ -37,7 +39,7 @@ export function RenameDialog({ file, onClose }: Props) {
     if (name === base) return onClose();
     startTransition(async () => {
       try {
-        const renamed = await api.rename(file.id, name + ext);
+        const renamed = await store.rename(file.id, name + ext);
         renameTab(file.id, renamed.id);
         refresh();
         onClose();
@@ -93,13 +95,14 @@ export function RenameDialog({ file, onClose }: Props) {
 /** Delete: asks first, as there is no way back. Its tab closes with it. */
 export function DeleteDialog({ file, onClose }: Props) {
   const refresh = useRefreshFiles();
+  const { store } = useSession();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState("");
 
   const confirm = () =>
     startTransition(async () => {
       try {
-        await api.remove(file.id);
+        await store.remove(file.id);
         closeTab(file.id);
         refresh();
         onClose();
