@@ -63,7 +63,9 @@ func TestASlowEditBlocksNobodyElse(t *testing.T) {
 	store := &stall{Storage: testStore(t), reading: make(chan struct{}), release: make(chan struct{})}
 	s := New(store, "", signIn(t))
 	ana, ben := as(t, s, "ana-locks"), as(t, s, "ben-locks")
-	anas, bens := uploaded(t, ana), uploaded(t, ben)
+	anas := uploaded(t, ana)
+	time.Sleep(2 * time.Millisecond) // distinct ids: the stall matches on the id alone
+	bens := uploaded(t, ben)
 
 	store.key = anas
 	done := make(chan struct{})
