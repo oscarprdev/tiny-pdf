@@ -29,7 +29,8 @@ const GuestWorkerArg = "guest-worker"
 
 const (
 	guestWorkers      = 2                // worker processes running at once
-	guestTimeout      = 30 * time.Second // waiting for a worker and working
+	guestQueueWait    = 30 * time.Second // waiting for a worker
+	guestTimeout      = 30 * time.Second // working, once one has started
 	maxWorkerMemory   = 512 << 20
 	maxWorkerStack    = 64 << 20
 	maxGuestReply     = maxGuestMemory + 32<<20
@@ -70,25 +71,30 @@ type Subprocess struct {
 	path    string
 	args    []string
 	workers chan struct{}
+	wait    time.Duration
 	timeout time.Duration
 }
 
 // NewSubprocess runs the program at path, which must call GuestWorker.
 func NewSubprocess(path string, args ...string) *Subprocess {
-	return &Subprocess{path: path, args: args, workers: make(chan struct{}, guestWorkers), timeout: guestTimeout}
+	return &Subprocess{path: path, args: args, workers: make(chan struct{}, guestWorkers), wait: guestQueueWait, timeout: guestTimeout}
 }
 
-// Run sends the request to a worker and reads its answer. The worker is killed
-// when it takes too long or ctx ends.
+// Run waits for a free worker, sends it the request and reads its answer. The
+// worker is killed when it takes too long or ctx ends.
 func (p *Subprocess) Run(ctx context.Context, contentType string, body []byte) (GuestReply, error) {
-	ctx, cancel := context.WithTimeout(ctx, p.timeout)
-	defer cancel()
+	wait := time.NewTimer(p.wait)
+	defer wait.Stop()
 	select {
 	case p.workers <- struct{}{}:
 		defer func() { <-p.workers }()
+	case <-wait.C:
+		return GuestReply{}, errGuestBusy
 	case <-ctx.Done():
 		return GuestReply{}, errGuestBusy
 	}
+	ctx, cancel := context.WithTimeout(ctx, p.timeout)
+	defer cancel()
 	cmd := exec.CommandContext(ctx, p.path, p.args...)
 	cmd.Env = []string{} // empty, as nil would pass the server's own on
 	cmd.Stdin = io.MultiReader(strings.NewReader(contentType+"\n"), bytes.NewReader(body))

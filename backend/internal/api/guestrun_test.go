@@ -75,3 +75,21 @@ func TestGuestJobsRunInAProcessOfTheirOwn(t *testing.T) {
 	s.guestRunner = worker
 	upload(http.StatusOK)
 }
+
+func TestWaitingForAWorkerDoesNotCountAgainstTheJob(t *testing.T) {
+	p := NewSubprocess(os.Args[0], "worker-env")
+	p.wait, p.timeout = 10*time.Millisecond, time.Second
+	for i := 0; i < guestWorkers; i++ {
+		p.workers <- struct{}{}
+	}
+	if _, err := p.Run(context.Background(), "", nil); !errors.Is(err, errGuestBusy) {
+		t.Fatalf("no free worker: %v", err)
+	}
+
+	// The job waits longer than it may run, and still runs.
+	p.wait = 10 * time.Second
+	time.AfterFunc(p.timeout+100*time.Millisecond, func() { <-p.workers })
+	if _, err := p.Run(context.Background(), "", nil); err != nil {
+		t.Fatalf("after waiting: %v", err)
+	}
+}
