@@ -22,8 +22,6 @@ import (
 // images at docs/<id>/<name>. The id ends in the extension of the format it
 // was converted to, which is also the format it downloads as.
 
-const maxDocBody = 16 << 20 // an edited document, as sent by the page
-
 var validDoc = regexp.MustCompile(`^[0-9]+-[A-Za-z0-9._-]+\.([a-z0-9]+)$`)
 
 func docKey(id string) string            { return "docs/" + id + ".json" }

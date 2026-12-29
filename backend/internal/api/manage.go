@@ -19,8 +19,6 @@ import (
 // file moves it to a new id. The timestamp stays, so the file keeps its
 // place in the list, and everything stored under the old id moves with it.
 
-const maxNameLength = 200
-
 // cleanName makes a name safe for an id: its base name without ext, with
 // every run of other characters turned into a dash.
 func cleanName(raw, ext string) string {

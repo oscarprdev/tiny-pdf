@@ -15,8 +15,6 @@ import (
 // Splitting makes new PDFs from some pages of one: a PDF for each page, or
 // one for each range of pages asked for. The PDF itself is only read.
 
-const maxSplitFiles = 100 // PDFs made by one split
-
 // pageRange is a run of pages, counted from 1, both ends included.
 type pageRange struct{ from, to int }
 

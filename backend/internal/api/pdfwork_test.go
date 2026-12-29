@@ -45,7 +45,7 @@ func TestSignedInPDFWorkRunsInALimitedProcess(t *testing.T) {
 	if len(fields) == 0 || fields[0].Value != "Linus" {
 		t.Fatalf("fields after the edit = %+v", fields)
 	}
-	if got := kinds(ana.history(id)); len(got) != 2 {
+	if got := kinds(ana.history(id)); got != "edit,upload" {
 		t.Fatalf("history = %v, want the upload and the edit", got)
 	}
 

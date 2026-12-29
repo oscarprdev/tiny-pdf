@@ -38,15 +38,6 @@ import (
 // file made or changed, and "deleted" (a JSON array of the keys gone).
 
 const (
-	maxGuestRequest = 64 << 20  // files and body of one request
-	maxGuestMemory  = 256 << 20 // those plus everything the request makes
-	maxGuestImages  = 64 << 20  // pictures written into the pages of one view
-	maxGuestParts   = 10_000    // parts of one request, mostly pictures of a document
-	guestSlots      = 4         // guest requests held at once
-	guestDeadline   = 2 * time.Minute
-)
-
-const (
 	guestTooBig = "That’s more than can be worked on without an account. Try smaller files."
 	guestBusy   = busy
 	guestBroken = "This file couldn’t be processed."
@@ -95,11 +86,11 @@ func (s *Server) guest(w http.ResponseWriter, r *http.Request) {
 	conn.SetWriteDeadline(time.Now().Add(guestDeadline))
 	w.Header().Set("Cache-Control", "no-store")
 	switch {
-	case errors.Is(err, errGuestBusy):
+	case errors.Is(err, errWorkerBusy):
 		fail(w, http.StatusServiceUnavailable, guestBusy)
-	case errors.Is(err, errGuestTimeout):
+	case errors.Is(err, errWorkerTimeout):
 		fail(w, http.StatusUnprocessableEntity, "This file took too long to work on.")
-	case errors.Is(err, errGuestTooComplex):
+	case errors.Is(err, errWorkerMemory):
 		fail(w, http.StatusUnprocessableEntity, "This file is too complex to work on without an account.")
 	case err != nil:
 		fail(w, http.StatusUnprocessableEntity, guestBroken)
@@ -140,6 +131,7 @@ func guestJob(ctx context.Context, w *buffer, contentType string, body []byte, e
 	// admin mark on the request.
 	throwaway := &Server{store: storage.PerOwner(mem), auth: auth.Open{}, exporters: exporters, saver: save.Off{},
 		recent: map[string]recentUpload{}, isGuest: true}
+	throwaway.pdfWorker = inProcessPDF{throwaway} // this is the worker already
 	res := &buffer{header: http.Header{}, status: http.StatusOK}
 	throwaway.runGuest(res, inner)
 

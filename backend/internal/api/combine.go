@@ -13,8 +13,6 @@ import (
 // Combining makes a new PDF out of one PDF followed by others. Every PDF
 // involved is only read; /merge is the one that changes a PDF in place.
 
-const maxCombine = 20 // PDFs added to the first by one request
-
 // combine makes a new PDF: POST /api/pdfs/{id}/combine with
 // {"sources": ["<id>", ...]}. The new PDF has the pages of {id} followed by
 // those of each source, in the order given, and is named after {id}. It

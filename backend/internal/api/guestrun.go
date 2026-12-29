@@ -27,21 +27,14 @@ import (
 // request, see GuestWorker.
 const GuestWorkerArg = "guest-worker"
 
-const (
-	guestWorkers      = 2                // worker processes running at once
-	guestQueueWait    = 30 * time.Second // waiting for a worker
-	guestTimeout      = 30 * time.Second // working, once one has started
-	maxWorkerMemory   = 512 << 20
-	maxWorkerStack    = 64 << 20
-	maxGuestReply     = maxGuestMemory + 32<<20
-	exitTooMuchMemory = 3
-)
+// The exit code of a worker that took more memory than it may.
+const exitTooMuchMemory = 3
 
 var (
-	errGuestBusy       = errors.New("no worker is free")
-	errGuestTimeout    = errors.New("the request took too long")
-	errGuestTooComplex = errors.New("the request needs too much to work on")
-	errGuestFailed     = errors.New("the request could not be worked on")
+	errWorkerBusy    = errors.New("no worker is free")
+	errWorkerTimeout = errors.New("the request took too long")
+	errWorkerMemory  = errors.New("the request needs too much to work on")
+	errWorkerFailed  = errors.New("the request could not be worked on")
 )
 
 // GuestReply is the answer to a guest request.
@@ -89,9 +82,9 @@ func (p *Subprocess) Run(ctx context.Context, contentType string, body []byte) (
 	case p.workers <- struct{}{}:
 		defer func() { <-p.workers }()
 	case <-wait.C:
-		return GuestReply{}, errGuestBusy
+		return GuestReply{}, errWorkerBusy
 	case <-ctx.Done():
-		return GuestReply{}, errGuestBusy
+		return GuestReply{}, errWorkerBusy
 	}
 	ctx, cancel := context.WithTimeout(ctx, p.timeout)
 	defer cancel()
@@ -106,12 +99,12 @@ func (p *Subprocess) Run(ctx context.Context, contentType string, body []byte) (
 	var exit *exec.ExitError
 	switch {
 	case ctx.Err() != nil:
-		return GuestReply{}, errGuestTimeout
+		return GuestReply{}, errWorkerTimeout
 	case out.over || errors.As(err, &exit): // out of memory or stack, or killed
-		return GuestReply{}, errGuestTooComplex
+		return GuestReply{}, errWorkerMemory
 	case err != nil:
 		log.Printf("guest worker: %v", err) // it did not start: nothing about the file
-		return GuestReply{}, errGuestFailed
+		return GuestReply{}, errWorkerFailed
 	}
 	return readGuestReply(&out.buf)
 }
@@ -126,7 +119,7 @@ type capped struct {
 func (c *capped) Write(p []byte) (int, error) {
 	if c.buf.Len()+len(p) > c.limit {
 		c.over = true
-		return 0, errGuestTooComplex
+		return 0, errWorkerMemory
 	}
 	return c.buf.Write(p)
 }
@@ -149,7 +142,7 @@ func readGuestReply(b *bytes.Buffer) (GuestReply, error) {
 	line, err := b.ReadBytes('\n')
 	var h replyHeader
 	if err != nil || json.Unmarshal(line, &h) != nil || h.Status < 200 || h.Status > 599 {
-		return GuestReply{}, errGuestFailed
+		return GuestReply{}, errWorkerFailed
 	}
 	return GuestReply{h.Status, h.Type, b.Bytes()}, nil
 }
@@ -158,9 +151,7 @@ func readGuestReply(b *bytes.Buffer) (GuestReply, error) {
 // in (its content type on the first line, then its body), writes the answer to
 // out and returns the exit code. Using more memory than allowed ends it.
 func GuestWorker(in io.Reader, out io.Writer) int {
-	debug.SetMaxStack(maxWorkerStack)
-	debug.SetMemoryLimit(maxWorkerMemory / 4 * 3) // collect harder before the end
-	go watchMemory(maxWorkerMemory)
+	limitWorker(maxWorkerMemory)
 
 	r := bufio.NewReader(in)
 	contentType, err := r.ReadString('\n')
@@ -177,6 +168,13 @@ func GuestWorker(in io.Reader, out io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// limitWorker bounds the stack and memory of this worker process.
+func limitWorker(memory int64) {
+	debug.SetMaxStack(maxWorkerStack)
+	debug.SetMemoryLimit(memory / 4 * 3) // collect harder before the end
+	go watchMemory(uint64(memory))
 }
 
 // watchMemory ends the process when it holds more than limit bytes.

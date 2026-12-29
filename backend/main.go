@@ -33,10 +33,15 @@ import (
 )
 
 func main() {
-	// Started by the server itself to work on one guest request. This comes
-	// before anything reads settings: a worker gets none.
-	if len(os.Args) > 1 && os.Args[1] == api.GuestWorkerArg {
-		os.Exit(api.GuestWorker(os.Stdin, os.Stdout))
+	// Started by the server itself to work on one request with a PDF in it. This
+	// comes before anything reads settings: a worker gets none.
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case api.GuestWorkerArg:
+			os.Exit(api.GuestWorker(os.Stdin, os.Stdout))
+		case api.PDFWorkerArg:
+			os.Exit(api.RunPDFWorker(os.Stdin, os.Stdout))
+		}
 	}
 
 	loadEnv("../.env", ".env")
@@ -59,7 +64,8 @@ func main() {
 	server := &http.Server{
 		Addr: addr,
 		Handler: api.New(store, os.Getenv("STATIC_DIR"), verifier).WithDemo(newDemo(verifier)).WithSaver(newSaver()).
-			WithGuestRunner(api.NewSubprocess(executable, api.GuestWorkerArg)),
+			WithGuestRunner(api.NewSubprocess(executable, api.GuestWorkerArg)).
+			WithPDFWorker(api.NewPDFSubprocess(executable, api.PDFWorkerArg)),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	log.Printf("tiny-pdf backend listening on %s (storage %s)", addr, store.Name())

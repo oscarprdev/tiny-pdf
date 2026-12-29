@@ -1,0 +1,44 @@
+package api
+
+import "time"
+
+// Every limit of the API. What the parser allows a single file is in
+// pdf/limits.go.
+
+// Sizes and counts of requests.
+const (
+	maxUpload     = 25 << 20 // one uploaded PDF
+	maxDocBody    = 16 << 20 // an edited document, as sent by the page
+	maxSplitFiles = 100      // PDFs made by one split
+	maxCombine    = 20       // PDFs added to the first by one request
+	maxNameLength = 200      // characters of a file's new name
+)
+
+// Guests: POST /api/guest.
+const (
+	maxGuestRequest = 64 << 20  // files and body of one request
+	maxGuestMemory  = 256 << 20 // those plus everything the request makes
+	maxGuestImages  = 64 << 20  // pictures written into the pages of one view
+	maxGuestParts   = 10_000    // parts of one request, mostly pictures of a document
+	guestSlots      = 4         // guest requests held at once
+	guestDeadline   = 2 * time.Minute
+)
+
+// The processes guest requests are worked on in.
+const (
+	guestWorkers    = 2                // running at once
+	guestQueueWait  = 30 * time.Second // waiting for one
+	guestTimeout    = 30 * time.Second // working, once one has started
+	maxWorkerMemory = 512 << 20
+	maxWorkerStack  = 64 << 20
+	maxGuestReply   = maxGuestMemory + 32<<20
+)
+
+// The processes signed-in PDF work is done in. Each user has one at a time, so
+// none can take them all.
+const (
+	pdfWorkers         = 2                // running at once
+	pdfQueueWait       = 30 * time.Second // waiting for one
+	pdfTimeout         = 60 * time.Second // working, once one has started
+	maxPDFWorkerMemory = 768 << 20
+)

@@ -26,8 +26,6 @@ import (
 	"tinypdf/internal/storage"
 )
 
-const maxUpload = 25 << 20 // 25 MB
-
 const busy = "The server is busy with other files. Try again in a moment."
 
 // Version is bumped whenever the frontend needs new endpoints, so the UI
@@ -56,6 +54,7 @@ type Server struct {
 	exporters map[string]document.Exporter // the formats a PDF converts to, by extension
 	saver     save.Target                  // where Save puts a copy of a file
 	edits     turns                        // each user's changes run one at a time
+	pdfWorker PDFWorker                    // where signed-in PDF work is done
 
 	upMu   sync.Mutex // guards recent
 	recent map[string]recentUpload
@@ -84,7 +83,15 @@ func New(store storage.Storage, staticDir string, verifier auth.Verifier) *Serve
 	s := &Server{store: storage.PerOwner(store), staticDir: staticDir, auth: verifier, demo: auth.NoDemo{}, saver: save.Off{}, recent: map[string]recentUpload{},
 		guestQueue: make(chan struct{}, guestSlots)}
 	s.guestRunner = inProcess{s}
+	s.pdfWorker = inProcessPDF{s}
 	return s.WithExporters(document.Docx{})
+}
+
+// WithPDFWorker sets where the requests that open a signed-in user's PDF are
+// worked on. The default is inside the server itself.
+func (s *Server) WithPDFWorker(p PDFWorker) *Server {
+	s.pdfWorker = p
+	return s
 }
 
 // WithGuestRunner sets where guest requests are worked on. The default is
@@ -147,7 +154,7 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 // holds nothing up.
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
-		s.files(w, r)
+		s.run(w, r)
 		return
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxUpload))
@@ -155,7 +162,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusRequestEntityTooLarge, "file too large (max 25 MB)")
 		return
 	}
-	if !checkSentPDF(w, r, body) {
+	if !s.checkSentPDF(w, r, body) {
 		return
 	}
 	r.Body = io.NopCloser(bytes.NewReader(body))
@@ -166,11 +173,37 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer done()
+	s.run(w, r)
+}
+
+// run answers a request, in a worker when it has to open a PDF.
+func (s *Server) run(w http.ResponseWriter, r *http.Request) {
+	if opensPDF(r.URL.Path) {
+		s.pdfWorker.Work(w, r, s.store)
+		return
+	}
 	s.files(w, r)
 }
 
+// opensPDF tells whether a request has a PDF to work on. The others only move
+// bytes around. It reads the path as files does.
+func opensPDF(path string) bool {
+	if under(path, "/api/docs") {
+		return false
+	}
+	_, sub, _ := strings.Cut(strings.Trim(strings.TrimPrefix(path, "/api/pdfs"), "/"), "/")
+	parts := strings.Split(sub, "/")
+	switch parts[0] {
+	case "fields", "pages", "text", "cut", "merge", "combine", "split", "convert", "parts", "images":
+		return true
+	case "history": // history/{version}/pages, images/{n} and changes
+		return len(parts) > 2 && parts[2] != "restore"
+	}
+	return false
+}
+
 // checkSentPDF opens the PDF an upload or a merge sends as its body.
-func checkSentPDF(w http.ResponseWriter, r *http.Request, body []byte) bool {
+func (s *Server) checkSentPDF(w http.ResponseWriter, r *http.Request, body []byte) bool {
 	if r.Method != http.MethodPost {
 		return true
 	}
@@ -182,8 +215,8 @@ func checkSentPDF(w http.ResponseWriter, r *http.Request, body []byte) bool {
 	default:
 		return true
 	}
-	if _, err := pdf.Open(body); err != nil {
-		fail(w, http.StatusUnprocessableEntity, prefix+err.Error())
+	if err := s.pdfWorker.Check(r.Context(), body); err != nil {
+		failWork(w, prefix, err)
 		return false
 	}
 	return true

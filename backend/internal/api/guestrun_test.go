@@ -66,11 +66,11 @@ func TestGuestJobsRunInAProcessOfTheirOwn(t *testing.T) {
 
 	hangs := NewSubprocess(os.Args[0], "worker-hangs")
 	hangs.timeout = 200 * time.Millisecond
-	if _, err := hangs.Run(context.Background(), "", nil); !errors.Is(err, errGuestTimeout) {
+	if _, err := hangs.Run(context.Background(), "", nil); !errors.Is(err, errWorkerTimeout) {
 		t.Fatalf("hanging worker: %v", err)
 	}
 	hogs := NewSubprocess(os.Args[0], "worker-hogs")
-	if _, err := hogs.Run(context.Background(), "", nil); !errors.Is(err, errGuestTooComplex) {
+	if _, err := hogs.Run(context.Background(), "", nil); !errors.Is(err, errWorkerMemory) {
 		t.Fatalf("worker over its memory: %v", err)
 	}
 
@@ -88,7 +88,7 @@ func TestWaitingForAWorkerDoesNotCountAgainstTheJob(t *testing.T) {
 	for i := 0; i < guestWorkers; i++ {
 		p.workers <- struct{}{}
 	}
-	if _, err := p.Run(context.Background(), "", nil); !errors.Is(err, errGuestBusy) {
+	if _, err := p.Run(context.Background(), "", nil); !errors.Is(err, errWorkerBusy) {
 		t.Fatalf("no free worker: %v", err)
 	}
 
