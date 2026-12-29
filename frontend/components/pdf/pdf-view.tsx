@@ -59,6 +59,7 @@ function Pages({ id, request }: { id: string; request: Promise<Page[]> }) {
   // Opening a PDF, by link or by address, gives it a tab that outlives this view.
   // Only once it has loaded: an address can name a file that isn't the reader's.
   useEffect(() => openTab(id), [id]);
+
   if (pages.length === 0) {
     return <p className="py-12 text-center text-muted-foreground">This PDF has no pages.</p>;
   }

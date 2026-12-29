@@ -65,7 +65,7 @@ export function FileCard({ file }: { file: StoredFile }) {
         ]}
       />
       {action === "edit" && <RenameDialog file={file} onClose={close} />}
-      {action === "save" && admin && <SaveDialog file={file} onClose={close} />}
+      {action === "save" && <SaveDialog file={file} onClose={close} />}
       {action === "delete" && <DeleteDialog file={file} onClose={close} />}
     </div>
   );
