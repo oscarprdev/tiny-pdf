@@ -17,6 +17,8 @@ make sample   # optional: writes sample-form.pdf to try it with
 
 `make run` stops an earlier tiny-pdf and builds the current code first, so the API always matches the UI. If the UI says the backend is an older version, a server from before is still running: run `make stop`, then `make run`.
 
+The dev server listens on `127.0.0.1` only: it forwards `/api` to the backend, so another computer that reached it would reach the API too.
+
 `make help` lists the other targets (`test`, `build`, `start`, ...).
 
 ## Who can do what

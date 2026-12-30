@@ -2,7 +2,7 @@
   "name": "tiny-pdf-frontend",
   "private": true,
   "scripts": {
-    "dev": "next dev --port 5173",
+    "dev": "next dev --port 5173 --hostname 127.0.0.1",
     "build": "next build",
     "typecheck": "tsc --noEmit"
   },
