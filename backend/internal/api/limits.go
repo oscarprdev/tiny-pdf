@@ -19,6 +19,13 @@ const (
 	maxNameLength = 200      // characters of a file's new name
 )
 
+// Watermarks. What a picture may measure is in pdf/watermark.go.
+const (
+	maxWatermarkPages = 500     // of the PDF to mark
+	maxWatermarkText  = 100     // characters
+	maxWatermarkImage = 2 << 20 // bytes of the picture
+)
+
 // Guests: POST /api/guest.
 const (
 	maxGuestRequest = 64 << 20  // files and body of one request

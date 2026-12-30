@@ -1,6 +1,6 @@
 # tiny-pdf
 
-A tiny PDF platform. Upload PDFs, find them in a grid, open one to read it and download it, convert it to Word, Excel, PowerPoint, HTML or pictures (and those to PDF), organize its pages, split it into new PDFs, merge PDFs into a new one, and protect one with a password.
+A tiny PDF platform. Upload PDFs, find them in a grid, open one to read it and download it, convert it to Word, Excel, PowerPoint, HTML or pictures (and those to PDF), organize its pages, split it into new PDFs, merge PDFs into a new one, protect one with a password, and watermark its pages.
 
 - `frontend/`: Next.js (App Router, React 19) with Tailwind and lucide icons, built as a static export. Dark mode only.
 - `backend/`: Go standard library, plus `github.com/lib/pq` for Postgres. Keeps files in Postgres, or in `backend/data/` when `DATABASE_URL` is not set.
@@ -26,7 +26,7 @@ The dev server listens on `127.0.0.1` only: it forwards `/api` to the backend, s
 | | Guest (not signed in) | Signed-in user | Admin |
 | --- | --- | --- | --- |
 | Upload, open, download, rename, delete | Yes | Yes | Yes |
-| Convert a PDF to Word, organize, split, merge, protect, edit documents | Yes | Yes | Yes |
+| Convert a PDF to Word, organize, split, merge, protect, watermark, edit documents | Yes | Yes | Yes |
 | Every other conversion, from and to PDF | No | Yes | Yes |
 | Where the files are | In their browser (IndexedDB) | Postgres, only their own | Postgres, only their own |
 | Save a copy to the bucket | No | No | Yes |
@@ -123,7 +123,7 @@ The screen has three columns:
 
 | Where | What it is for |
 | --- | --- |
-| **Sidebar** (left) | **Overview**, and the **Tools** (Convert, Organize, Split, Merge, Protect). The tools are greyed out until a PDF is open |
+| **Sidebar** (left) | **Overview**, and the **Tools** (Convert, Organize, Split, Merge, Protect, Watermark). The tools are greyed out until a PDF is open |
 | **Main view** | The overview, or the PDF that is open |
 | **Details** (right) | The options of the chosen tool. Closed on the overview and until a tool is chosen |
 
@@ -207,6 +207,16 @@ With a PDF open, **Protect** in the sidebar opens the right panel. It makes a **
 - The app shows the new PDF as protected, without its pages: it can be downloaded, renamed and deleted. Removing protection is not offered.
 - The file is rewritten, so a digital signature it had no longer validates in the copy.
 
+### Watermark
+
+With a PDF open, **Watermark** in the sidebar makes a **new PDF** (`report-watermarked.pdf`) with a mark on every page; the PDF is never changed, and guests can use it too. Choose a line of text or a picture, one of nine places, its size (of the page’s width), opacity and rotation. A mark that would not fit on a page is made smaller. It is placed on the page as it is shown, turned or cropped.
+
+- **Text** is one line of up to 100 characters in gray Helvetica, kept as text. What that font can’t write (Greek, Cyrillic, CJK, Arabic, emoji and so on) is drawn by your browser and added as a picture instead, which can’t be searched or selected.
+- **Pictures** are PNG or JPEG, up to 2 MB, 4096 pixels a side and 4 megapixels. Transparency is kept. A JPEG saved in more than about 100 passes is refused.
+- **Limits:** PDFs of up to 500 pages, and the new one stays within 50 MB. Encrypted PDFs are refused, and so are those with a part that can’t be read, which the new file would lose.
+- **In the new PDF**, comments and form fields are drawn over the mark, as over the rest of the page. Digital signatures do not verify, accessibility tags are lost, XFA is dropped, and the text that was on the pages can no longer be changed with the text-edit API.
+- **Watermarking again** adds a mark over the ones already there.
+
 ## How it works
 
 1. An upload is stored as `<timestamp>-<name>.pdf`. A conversion is stored as `docs/<timestamp>-<name>.docx.json` (the text as blocks of styled runs) with its pictures in `docs/<id>/`, and the `.docx` file is written from it on download. Any other format is stored as it is, at `files/<timestamp>-<name>.<ext>`, without versions.
@@ -256,6 +266,7 @@ Every `/api/pdfs`, `/api/docs`, `/api/files`, `/api/tools` and `/api/me` request
 | `DELETE` | `/api/pdfs/{id}/parts/{n}` | Remove the n-th PDF of a merged document |
 | `GET` | `/api/pdfs/{id}/images/{n}` | An image embedded in the PDF |
 | `POST` | `/api/pdfs/{id}/tools/organize` | Make a new PDF of the pages in the order given: `{"pages": [{"page": 3}, {"page": 1, "rotate": 90}]}` (from 1, turned clockwise; up to 500). The PDF is not touched |
+| `POST` | `/api/pdfs/{id}/tools/watermark` | Make a watermarked copy: `{"text"}` or `{"image"}` (a PNG or JPEG in base64), and optionally `position` (`top-left` … `center` … `bottom-right`), `size`, `opacity` and `rotation`. The PDF is not touched |
 | `POST` | `/api/pdfs/{id}/split` | Make new PDFs from pages: `{"mode": "pages"}` or `{"mode": "ranges", "ranges": "1-3, 5"}`. Replies with the new files; the PDF is not touched |
 | `POST` | `/api/pdfs/{id}/tools/protect` | Make an encrypted copy: `{"openPassword", "ownerPassword", "blockPrinting", "blockChanges"}`, each optional, but at least a password to open or something to block, and blocking needs an owner password that differs. Replies with the new file; needs qpdf (`501` without it) |
 | `POST` | `/api/pdfs/{id}/convert?to=docx` | Create a document from the PDF (a new file, the PDF is not touched) |

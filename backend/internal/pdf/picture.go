@@ -11,7 +11,6 @@ import (
 	"image/draw"
 	_ "image/jpeg" // for image.DecodeConfig
 	"image/png"
-	"io"
 )
 
 var (
@@ -54,15 +53,14 @@ func FromPicture(data []byte) ([]byte, error) {
 		if w*h > maxJPEGPixels {
 			return nil, ErrPictureTooLarge
 		}
-		var adobe bool
-		orientation, adobe = jpegMarks(data)
+		orientation = exifOrientation(data)
 		space := "/ColorSpace /DeviceRGB"
 		switch cfg.ColorModel {
 		case color.GrayModel:
 			space = "/ColorSpace /DeviceGray"
 		case color.CMYKModel:
 			space = "/ColorSpace /DeviceCMYK"
-			if adobe { // which writes ink the other way round
+			if fromAdobe(data) { // which writes ink the other way round
 				space += " /Decode [1 0 1 0 1 0 1 0]"
 			}
 		}
@@ -151,10 +149,8 @@ func packPixels(img image.Image) ([]byte, error) {
 	return out.Bytes(), err
 }
 
-// jpegMarks reads what a JPEG says next to its pixels: its EXIF orientation (1
-// when it says none), and whether Adobe wrote it.
-func jpegMarks(data []byte) (orientation int, adobe bool) {
-	orientation = 1
+// fromAdobe tells whether Adobe wrote a JPEG, which it says before the pixels.
+func fromAdobe(data []byte) bool {
 	for i := 2; i+4 <= len(data) && data[i] == 0xff; {
 		marker, size := data[i+1], int(binary.BigEndian.Uint16(data[i+2:]))
 		if marker == 0xff { // padding
@@ -164,49 +160,10 @@ func jpegMarks(data []byte) (orientation int, adobe bool) {
 		if marker == 0xda || size < 2 || i+2+size > len(data) { // the pixels start
 			break
 		}
-		segment := data[i+4 : i+2+size]
-		if exif, ok := bytes.CutPrefix(segment, []byte("Exif\x00\x00")); ok && marker == 0xe1 {
-			if n := exifOrientation(exif); n > 0 {
-				orientation = n
-			}
+		if marker == 0xee && bytes.HasPrefix(data[i+4:i+2+size], []byte("Adobe")) {
+			return true
 		}
-		adobe = adobe || marker == 0xee && bytes.HasPrefix(segment, []byte("Adobe"))
 		i += 2 + size
 	}
-	return orientation, adobe
-}
-
-// exifOrientation is what the first directory of an EXIF block says of the
-// orientation, or 0.
-func exifOrientation(exif []byte) int {
-	var order binary.ByteOrder = binary.LittleEndian
-	if bytes.HasPrefix(exif, []byte("MM")) {
-		order = binary.BigEndian
-	}
-	r := bytes.NewReader(exif)
-	var head struct {
-		Order, Magic uint16
-		Directory    uint32
-	}
-	var count uint16
-	if binary.Read(r, order, &head) != nil {
-		return 0
-	}
-	if _, err := r.Seek(int64(head.Directory), io.SeekStart); err != nil || binary.Read(r, order, &count) != nil {
-		return 0
-	}
-	for range count {
-		var entry struct {
-			Tag, Type uint16
-			Count     uint32
-			Value, _  uint16
-		}
-		if binary.Read(r, order, &entry) != nil {
-			return 0
-		}
-		if entry.Tag == 0x0112 && entry.Type == 3 && entry.Value >= 1 && entry.Value <= 8 {
-			return int(entry.Value)
-		}
-	}
-	return 0
+	return false
 }
