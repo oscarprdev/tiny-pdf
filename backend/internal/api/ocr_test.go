@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -15,6 +16,7 @@ import (
 
 	"tinypdf/internal/native"
 	"tinypdf/internal/native/nativetest"
+	"tinypdf/internal/pdf"
 )
 
 // fakeOCR answers the runs of pdftoppm with a picture, and those of Tesseract
@@ -192,8 +194,7 @@ func TestOCRSkipsPagesThatHaveText(t *testing.T) {
 	c, _ := compressServer(t, runner, "bea-ocr")
 	// The sample form, then a scan added to it.
 	id := uploaded(t, c)
-	scan := uploadPDF(t, c, scanPDF(1, letter))
-	c.call("POST", "/api/pdfs/"+id+"/merge?source="+scan, nil, http.StatusOK)
+	c.call("POST", "/api/pdfs/"+id+"/merge?name=scan.pdf", scanPDF(1, letter), http.StatusOK)
 
 	out := askOCR(t, c, id, nil, http.StatusCreated)
 	if counts(out) != "2 pages: 1 recognized, 1 skipped, 0 empty" {
@@ -402,6 +403,43 @@ func looks(t *testing.T, s *native.Sandbox, data []byte) []byte {
 	return res.Files["page.png"]
 }
 
+// mustRead stops the test, saying which step came up empty, unless Tesseract
+// reads something in the picture of the scan.
+func mustRead(t *testing.T, s *native.Sandbox, scan []byte) {
+	t.Helper()
+	res, err := s.Run(t.Context(), native.PDFToPPM{}, native.Job{
+		Args: []string{"-r", "300", "-cropbox", "-gray", "-png", "-singlefile", "in/a.pdf", "out/page"}, Files: map[string][]byte{"a.pdf": scan},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	picture, err := png.Decode(bytes.NewReader(res.Files["page.png"]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dark := 0
+	for y := range picture.Bounds().Dy() {
+		for x := range picture.Bounds().Dx() {
+			if v, _, _, _ := picture.At(x, y).RGBA(); v < 0x8000 {
+				dark++
+			}
+		}
+	}
+	if dark < 1000 {
+		t.Fatalf("the picture of the scan is blank: %d dark pixels of %v. pdftoppm said %q", dark, picture.Bounds(), res.Stderr)
+	}
+	read, err := s.Run(t.Context(), native.Tesseract{}, native.Job{
+		Args: []string{"in/page.png", "out/page", "-l", "eng", "--dpi", "300", "-c", "textonly_pdf=1", "pdf", "txt"}, Files: map[string][]byte{"page.png": res.Files["page.png"]},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	layer, err := pdf.Open(read.Files["page.pdf"])
+	if err != nil || len(layer.PagesWithoutText()) > 0 {
+		t.Fatalf("no text in the layer (%v). Tesseract read %q and wrote %.3000q, and said %q", err, read.Files["page.txt"], read.Files["page.pdf"], read.Stderr)
+	}
+}
+
 var (
 	svgPage = regexp.MustCompile(`<g transform="matrix\(([^)]*)\)">`)
 	svgText = regexp.MustCompile(`<text[^>]* transform="matrix\(([^)]*)\)"[^>]*>([^<]*)</text>`)
@@ -451,6 +489,7 @@ func TestOCRWithTesseract(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			scan := scanOf(t, sandbox, source, tt.entries, tt.place)
 			id := uploadPDF(t, c, scan)
+			mustRead(t, sandbox, scan)
 			out := askOCR(t, c, id, map[string]any{"languages": tt.languages}, http.StatusCreated)
 			if len(out.Files) != 1 || counts(out) != "1 pages: 1 recognized, 0 skipped, 0 empty" {
 				t.Fatalf("files = %+v, %s", out.Files, counts(out))
@@ -488,7 +527,9 @@ func TestOCRWithTesseract(t *testing.T) {
 func TestOCRTextStaysOutOfSightInSlides(t *testing.T) {
 	sandbox := nativetest.Sandbox(t, native.PDFToPPM{}, native.Tesseract{}, native.LibreOffice{})
 	c, _ := compressServer(t, sandbox, "kit-ocr")
-	id := uploadPDF(t, c, scanOf(t, sandbox, printed("The quick brown fox jumps"), "/MediaBox [0 0 612 792]", "612 0 0 792 0 0"))
+	scan := scanOf(t, sandbox, printed("The quick brown fox jumps"), "/MediaBox [0 0 612 792]", "612 0 0 792 0 0")
+	mustRead(t, sandbox, scan)
+	id := uploadPDF(t, c, scan)
 	out := askOCR(t, c, id, nil, http.StatusCreated)
 	var made struct{ Files []File }
 	json.Unmarshal(c.call("POST", "/api/pdfs/"+out.Files[0].ID+"/convert?to=pptx", nil, http.StatusCreated), &made)
