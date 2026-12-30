@@ -28,6 +28,7 @@ const (
 
 	maxCertificate         = 256 << 10 // a .p12 file
 	maxCertificatePassword = 512       // bytes
+	maxTrailingSpaces      = 2         // of the name of a certificate
 )
 
 // Guests: POST /api/guest.

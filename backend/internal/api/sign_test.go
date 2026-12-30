@@ -62,6 +62,7 @@ type signer struct {
 	err     error  // how; by default the program exits with 1
 	stderr  string
 	listing string // of the certificates in the file
+	name    string // the only one rename finds, when set
 	out     []byte // what pdfsig writes, instead of a signature on what it got
 	status  string // of the new signature
 	cert    string
@@ -88,6 +89,9 @@ func (f *signer) Run(_ context.Context, tool native.Tool, job native.Job) (nativ
 			err = &native.ExitError{Tool: tool.Name(), Code: 1}
 		}
 		return native.Result{Stderr: []byte(f.stderr), Files: map[string][]byte{"a.pdf": []byte("%PDF-half")}}, err
+	}
+	if step == "rename" && f.name != "" && job.Args[4] != f.name {
+		return native.Result{}, &native.ExitError{Tool: tool.Name(), Code: 255}
 	}
 	db := map[string][]byte{"cert9.db": []byte("db"), "key4.db": []byte("keys")}
 	switch step {
@@ -204,6 +208,33 @@ func TestSignFindsTheCertificateWithTheKey(t *testing.T) {
 			case tt.rename == nil && i >= 0:
 				t.Errorf("renamed: %q", fake.jobs[i].Args)
 			case tt.rename != nil && (i < 0 || fake.jobs[i].Args[4] != tt.rename[0]):
+				t.Errorf("ran %v", fake.ran)
+			}
+		})
+	}
+}
+
+// “certutil -L” pads a name with spaces, so those it ends in are lost in it.
+func TestSignFindsANameThatEndsInSpaces(t *testing.T) {
+	for name, tt := range map[string]struct {
+		spaces, renames, status int
+	}{
+		"none": {0, 1, http.StatusCreated},
+		"one":  {1, 2, http.StatusCreated},
+		"two":  {2, 3, http.StatusCreated},
+		"more": {3, 3, http.StatusUnprocessableEntity},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := &signer{name: "me" + strings.Repeat(" ", tt.spaces)}
+			c := signServer(t, fake, "sid-spaces")
+			c.call("POST", "/api/pdfs/"+uploaded(t, c)+"/tools/sign", myCertificate, tt.status)
+			renames := 0
+			for _, step := range fake.ran {
+				if step == "rename" {
+					renames++
+				}
+			}
+			if renames != tt.renames {
 				t.Errorf("ran %v", fake.ran)
 			}
 		})
@@ -396,7 +427,7 @@ func TestSignWithPDFSig(t *testing.T) {
 		check(t, made.Files[0].ID, "intact true")
 	})
 	t.Run("odd names and passwords", func(t *testing.T) {
-		for name, password := range map[string]string{"Ana: -x": "", "--empty-password": " contraseña € ", " lead": "a b"} {
+		for name, password := range map[string]string{"Ana: -x": "", "--empty-password": " contraseña € ", " lead": "a b", "trail ": "c"} {
 			other := identityNamed(t, sandbox, name, password, "CN=Ana Signer", "-v", "12", "-k", "rsa", "-g", "2048")
 			made, _ := sign(t, id, signOptions{Certificate: other.p12, Password: password})
 			check(t, made, "intact false")

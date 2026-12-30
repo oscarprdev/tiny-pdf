@@ -190,14 +190,18 @@ func signingDatabase(ctx context.Context, runner native.Runner, opts signOptions
 	if strings.Contains(name, ":") && !strings.HasPrefix(name, token) {
 		name = token + name
 	}
-	res, err = runner.Run(ctx, native.Certutil{}, native.Job{
-		Args:  []string{"--rename", "-d", "sql:out", "-n", name, "--new-n", signerName},
-		Files: changing(db),
-	})
-	if errors.Is(err, native.ErrFailed) {
-		return nil, Refuse("The name of the certificate in this file can’t be used here.")
+	// The listing pads names with spaces, so any a name ends in are tried.
+	for range maxTrailingSpaces + 1 {
+		res, err = runner.Run(ctx, native.Certutil{}, native.Job{
+			Args:  []string{"--rename", "-d", "sql:out", "-n", name, "--new-n", signerName},
+			Files: changing(db),
+		})
+		if !errors.Is(err, native.ErrFailed) {
+			return res.Files, err
+		}
+		name += " "
 	}
-	return res.Files, err
+	return nil, Refuse("The name of the certificate in this file can’t be used here.")
 }
 
 // A line of “certutil -L”: the name of a certificate, then how far it is trusted
