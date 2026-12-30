@@ -26,16 +26,23 @@ img { max-width: 100%%; height: auto; }
 `
 
 // HTML writes a document as one web page that needs no other file: the pictures
-// are inside it. One that can't be read is left out, as in a Word file.
-func HTML(d *Document, title string, images ImageSource) []byte {
+// are inside it. One that can't be read is left out, as in a Word file. A page of
+// more than limit bytes is ErrTooLarge: a picture is in it as often as it shows.
+func HTML(d *Document, title string, images ImageSource, limit int) ([]byte, error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, htmlHead, html.EscapeString(title))
 	for _, blk := range d.Blocks {
+		if b.Len() > limit {
+			return nil, ErrTooLarge
+		}
 		switch blk.Kind {
 		case Image:
 			data, err := images(blk.Image)
 			if err != nil || len(data) == 0 {
 				continue
+			}
+			if b.Len()+base64.StdEncoding.EncodedLen(len(data)) > limit {
+				return nil, ErrTooLarge
 			}
 			kind := "png"
 			if strings.HasSuffix(blk.Image, ".jpg") {
@@ -52,7 +59,10 @@ func HTML(d *Document, title string, images ImageSource) []byte {
 		}
 	}
 	b.WriteString("</body>\n</html>\n")
-	return []byte(b.String())
+	if b.Len() > limit {
+		return nil, ErrTooLarge
+	}
+	return []byte(b.String()), nil
 }
 
 func writeHTMLRun(b *strings.Builder, r Run) {

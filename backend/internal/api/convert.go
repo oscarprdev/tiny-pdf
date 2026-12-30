@@ -31,12 +31,18 @@ func toHTML(_ context.Context, in *ToolInput) (*ToolResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	page := document.HTML(content, in.Base(), func(name string) ([]byte, error) {
+	page, err := document.HTML(content, in.Base(), func(name string) ([]byte, error) {
 		if data, ok := images[name]; ok {
 			return data, nil
 		}
 		return nil, storage.ErrNotFound
-	})
+	}, maxPDFSize)
+	if errors.Is(err, document.ErrTooLarge) {
+		return nil, Refuse("This page would take more than %d MB with its pictures. Split the PDF first.", maxPDFSize>>20)
+	}
+	if err != nil {
+		return nil, err
+	}
 	return &ToolResult{Ext: "html", Files: []NewFile{{in.Base(), page}}}, nil
 }
 
