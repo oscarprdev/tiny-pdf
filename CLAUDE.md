@@ -46,6 +46,8 @@ backend/                 Go module "tinypdf", go 1.27, stdlib + lib/pq
     rewrite.go                  full rewrite to compact incremental updates
     merge.go parts.go           append another PDF; list, split, move, remove the PDFs of a document
     cut.go                      move a piece of a page: white patch + clipped copy of the page content
+    signatures.go               the signature fields and whether their byte ranges can be trusted
+    stamp.go                    draw a picture on a page as an incremental update (drawn signatures)
     extract_pages.go            take pages out as a new, standalone PDF (the Split tool)
     extract.go                  text and images as a flowing document: lines, paragraphs and headings are guessed from positions
   internal/save/         save.Target: where Save puts a real copy of a file under its name (Bucket: my-r2-bucket root, Off)
