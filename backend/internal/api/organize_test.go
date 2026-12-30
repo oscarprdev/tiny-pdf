@@ -116,7 +116,7 @@ func TestOrganizeSaysWhatItCannotDo(t *testing.T) {
 		{"too many pages asked for", src.ID, wanted(many...), http.StatusUnprocessableEntity, "up to 500"},
 		{"too many pages to read", long.ID, wanted(pageWanted{Page: 1}), http.StatusUnprocessableEntity, "501 pages"},
 		{"a page that can't be read", unreadable.ID, wanted(pageWanted{Page: 1}), http.StatusUnprocessableEntity, "Part of this PDF can’t be read, so pages can’t be left out of it."},
-		{"too much to copy", heavy.ID, wanted(many[:100]...), http.StatusUnprocessableEntity, "That’s too much to copy. Keep fewer copies."},
+		{"too much to copy", heavy.ID, wanted(many[:100]...), http.StatusUnprocessableEntity, "That’s too much to copy. Keep fewer pages or copies."},
 		{"an unknown option", src.ID, []byte(`{"order": [1]}`), http.StatusBadRequest, "invalid options"},
 	}
 	for _, tt := range tests {

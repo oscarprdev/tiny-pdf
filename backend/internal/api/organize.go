@@ -56,7 +56,7 @@ func organize(_ context.Context, in *ToolInput) (*ToolResult, error) {
 	case errors.Is(err, pdf.ErrInseparable):
 		return nil, Refuse("Part of this PDF can’t be read, so pages can’t be left out of it.")
 	case errors.Is(err, pdf.ErrTooMuchToRepeat):
-		return nil, Refuse("That’s too much to copy. Keep fewer copies.")
+		return nil, Refuse("That’s too much to copy. Keep fewer pages or copies.")
 	case err != nil:
 		return nil, err
 	}
