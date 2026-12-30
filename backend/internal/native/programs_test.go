@@ -6,18 +6,21 @@ import (
 	"archive/zip"
 	"bytes"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"tinypdf/internal/native"
 	"tinypdf/internal/native/nativetest"
@@ -84,12 +87,32 @@ func TestLibreOfficeConverts(t *testing.T) {
 	if got := text(t, back); !strings.Contains(got, "Hello") {
 		t.Errorf("text = %q", got)
 	}
-	if left, _ := filepath.Glob("/tmp/OSL_PIPE_*"); len(left) > 0 && runtime.GOOS == "linux" {
-		t.Errorf("sockets left behind: %q", left)
+	if runtime.GOOS == "linux" {
+		checkSockets(t)
 	}
 	xlsx := file(t, run(t, s, native.LibreOffice{}, convert("a.csv", "xlsx", []byte("one,two\n1,2\n"))), "a.xlsx")
 	if !bytes.HasPrefix(xlsx, []byte("PK")) {
 		t.Errorf("xlsx = %.20q", xlsx)
+	}
+}
+
+// checkSockets looks for sockets nobody removed. The tests of other packages
+// have some of their own at the same time, which go when their run is over, and
+// those of a run outside the sandbox (nativetest.Unshut) may stay.
+func checkSockets(t *testing.T) {
+	t.Helper()
+	left, _ := filepath.Glob("/tmp/OSL_PIPE_*")
+	for end := time.Now().Add(30 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		left = slices.DeleteFunc(left, func(name string) bool {
+			_, err := os.Stat(name)
+			return err != nil || strings.HasPrefix(name, fmt.Sprintf("/tmp/OSL_PIPE_%d_", nativetest.Nobody))
+		})
+		if len(left) == 0 {
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatalf("sockets left behind: %q", left)
+		}
 	}
 }
 

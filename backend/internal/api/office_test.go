@@ -133,11 +133,11 @@ func TestADocumentGetsNothingFromTheNetwork(t *testing.T) {
 	}
 	for ext, data := range officeDocs(srv.URL) {
 		nativetest.Unshut(t, "a."+ext, data)
-		outside := take()
-		if len(outside) == 0 {
-			t.Errorf("%s asks for nothing outside, so this proves nothing", ext)
+		// Outside, LibreOffice does go and ask for what a web page links to. What
+		// an Office file links to it leaves alone, also when told to trust it.
+		if outside := take(); ext == "html" && len(outside) == 0 {
+			t.Error("a page asks for nothing outside, so this proves nothing")
 		}
-		fmt.Printf("outside, %s asked for %q\n", ext, outside)
 		checkNothingGotIn(t, sandbox, ext, data)
 		if inside := take(); len(inside) != 0 {
 			t.Errorf("%s asked for %q", ext, inside)
@@ -175,10 +175,8 @@ func TestADocumentGetsNoLocalFile(t *testing.T) {
 		}
 		for ext, data := range officeDocs("file://" + dir) {
 			out := nativetest.Unshut(t, "a."+ext, data)
-			seen := len(out) > 0 && (strings.Contains(saysIn(t, out), secretText) || showsMagenta(t, sandbox, out))
-			fmt.Printf("outside, %s got something from %s: %t\n", ext, parent, seen)
-			if !seen {
-				t.Errorf("%s gets nothing outside, so this proves nothing", ext)
+			if ext == "html" && !showsMagenta(t, sandbox, out) {
+				t.Error("a page gets no picture outside, so this proves nothing")
 			}
 			t.Run(strings.TrimPrefix(parent, "/")+"/"+ext, func(t *testing.T) { checkNothingGotIn(t, sandbox, ext, data) })
 		}
@@ -277,7 +275,7 @@ func TestSlidesKeepTheTextAndThePicture(t *testing.T) {
 		t.Fatal(err)
 	}
 	parts := zipped(t, res.Files[0].Data)
-	for slide, want := range map[int][]string{1: {"Año", "nuevo", "línea", "Paper", "1,234.50"}, 2: {"Second"}} {
+	for slide, want := range map[int][]string{1: {"<a:t>Año nuevo</a:t>", "<a:t>Una línea de texto.</a:t>", "Paper clips", "1,234.50"}, 2: {"Second page"}} {
 		xml := string(parts[fmt.Sprintf("ppt/slides/slide%d.xml", slide)])
 		for _, text := range want {
 			if !strings.Contains(xml, text) {
@@ -285,7 +283,6 @@ func TestSlidesKeepTheTextAndThePicture(t *testing.T) {
 			}
 		}
 	}
-	fmt.Printf("slide 1: %.3000s\n", parts["ppt/slides/slide1.xml"])
 	if !strings.Contains(string(parts["ppt/slides/slide3.xml"]), "<p:pic>") {
 		t.Error("the picture is not one")
 	}
