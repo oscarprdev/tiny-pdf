@@ -151,7 +151,7 @@ With a PDF open, **Convert** in the sidebar opens the right panel: pick a format
 | **Excel** `.xlsx` | Text in cells, a sheet for each page. The cells are guessed from where the text is, so text that wraps inside a cell takes several rows. Numbers become numbers only when they can be read one way: `1.234` stays text. No pictures |
 | **PowerPoint** `.pptx` | A slide for each page, with its pictures and with text that can be edited, a box for each line |
 | **HTML** `.html` | The same as Word, in one file with its pictures inside |
-| **JPG**, **PNG** | A picture of each page at 150 dpi (less for very large pages). Several pages come in a `.zip` |
+| **JPG**, **PNG** | A picture of each page at 150 dpi. One very large page lowers that for all of them, so that no side passes 5000 pixels. Several pages come in a `.zip` |
 
 | To PDF | What to expect |
 | --- | --- |
@@ -164,7 +164,7 @@ A PDF only says where each piece of text goes, so Word and HTML guess the paragr
 - **Who:** PDF to Word is open to everyone. The rest needs a signed-in user, or an app without sign-in.
 - **Safety:** nothing a file links to is loaded, from the network or the server, and macros never run: a file that has them is refused. So are files with a password.
 - **Not taken:** `.doc`, `.xls`, `.ppt`, files with macros (`.docm`, `.xlsm`, `.pptm`), and WebP, HEIC, TIFF and GIF pictures.
-- **Limits:** 25 MB for a sent file and 50 MB for a result; 500 pages, or 100 to make slides or pictures; an Office file up to 250 MB unpacked; a JPG up to 100 megapixels and a PNG up to 40. Office files get 2 minutes, pictures of pages 3 and slides 4.
+- **Limits:** 25 MB for a sent file and 50 MB for a result; 500 pages, or 100 to make slides or pictures; an Office file up to 250 MB unpacked; a JPG up to 100 megapixels, and a PNG up to 40 and 30,000 pixels on a side. In HTML, a picture counts each time it shows. Office files get 2 minutes, pictures of pages 3 and slides 4.
 - **Programs:** slides, Office files and HTML need LibreOffice, and pictures of pages need Poppler. Without one, those formats show as not available.
 
 ### A document
