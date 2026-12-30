@@ -690,3 +690,36 @@ func TestOrganizeLimitsOnlyRepeatedAnnotations(t *testing.T) {
 		t.Errorf("shared lists: %v", err)
 	}
 }
+
+// The references of a signature point at parts of the document, the catalog
+// among them. Copying the signature takes none of those parts along.
+func TestOrganizeDoesNotFollowSignatureReferences(t *testing.T) {
+	targets := map[string]string{"the catalog": "1 0 R", "the page tree": "2 0 R", "a page left out": "4 0 R"}
+	// A catalog should say what it is, but readers take one that doesn't.
+	for kind, typ := range map[string]string{"typed": "/Type /Catalog ", "untyped": ""} {
+		for name, target := range targets {
+			t.Run(kind+" catalog, data is "+name, func(t *testing.T) {
+				src := buildPDF("",
+					"<< "+typ+"/Pages 2 0 R /AcroForm << /Fields [5 0 R] >> /Outlines 9 0 R >>",
+					"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+					"<< /Type /Page /Parent 2 0 R /Annots [6 0 R] >>",
+					"<< /Type /Page /Parent 2 0 R /Contents 8 0 R >>",
+					"<< /FT /Sig /T (signature) /V 7 0 R /Kids [6 0 R] >>",
+					"<< /Type /Annot /Subtype /Widget /Parent 5 0 R /Rect [0 0 1 1] >>",
+					"<< /Type /Sig /Reference [<< /Type /SigRef /TransformMethod /FieldMDP /Data "+target+" >>] >>",
+					streamObj("", "BT (REMOVED-CONTENT) Tj ET"),
+					"<< /First 10 0 R /Last 10 0 R >>",
+					"<< /Title (REMOVED-BOOKMARK) /Parent 9 0 R /Dest [4 0 R /Fit] >>",
+				)
+				out := organize(t, src, pick(0)...)
+				if at := bytes.Index(out, []byte("REMOVED")); at >= 0 {
+					t.Errorf("%q is still in the file", out[at:min(at+24, len(out))])
+				}
+				got := mustOpen(t, out)
+				if fields := got.array(got.acroForm()["Fields"]); got.PageCount() != 1 || len(fields) != 1 {
+					t.Errorf("%d pages, %d fields", got.PageCount(), len(fields))
+				}
+			})
+		}
+	}
+}

@@ -184,6 +184,10 @@ func (o *organizer) skip(num int) bool {
 	if o.dropped[num] {
 		return true
 	}
+	// The catalog by its number too, as not every one says what it is.
+	if root, ok := o.d.trailer["Root"].(Ref); ok && root.Num == num {
+		return true
+	}
 	dict := o.d.dict(Ref{Num: num})
 	switch o.d.name(dict["Type"]) {
 	case "Page", "Pages", "Catalog", "StructTreeRoot", "StructElem", "Outlines", "Annot":
