@@ -85,8 +85,8 @@ func hasMagenta(img image.Image) bool {
 	return false
 }
 
-// wanted is what officeDocs asks for at base.
-func wanted(t *testing.T) map[string][]byte {
+// askedFor is what officeDocs asks for at base.
+func askedFor(t *testing.T) map[string][]byte {
 	t.Helper()
 	book, err := document.Xlsx([]document.Sheet{{Name: "Page", Rows: [][]string{{secretText}}}})
 	if err != nil {
@@ -114,7 +114,7 @@ func TestOfficeFilesKeepTheirTextAndPictures(t *testing.T) {
 
 func TestADocumentGetsNothingFromTheNetwork(t *testing.T) {
 	sandbox := nativetest.Sandbox(t, native.LibreOffice{}, native.PDFToPPM{})
-	there := wanted(t)
+	there := askedFor(t)
 	var mu sync.Mutex
 	var asked []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -168,7 +168,7 @@ func TestADocumentGetsNoLocalFile(t *testing.T) {
 		}
 		t.Cleanup(func() { os.RemoveAll(dir) })
 		os.Chmod(dir, 0o755)
-		for name, data := range wanted(t) {
+		for name, data := range askedFor(t) {
 			if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
 				t.Fatal(err)
 			}
