@@ -1,4 +1,5 @@
+import { LayoutGrid } from "lucide-react";
 import type { Tool } from "@/lib/tools";
+import { OrganizePanel } from "./organize-panel";
 
-// The organize feature fills this in.
-export const tool: Tool | null = null;
+export const tool: Tool | null = { id: "organize", label: "Organize", icon: LayoutGrid, Panel: OrganizePanel, backend: "organize" };
