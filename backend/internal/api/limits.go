@@ -24,6 +24,9 @@ const (
 	maxDrawing     = 1 << 20 // the PNG of a drawn signature
 	maxDrawingSide = 2400    // its width and height in pixels
 	maxSignatures  = 50      // checked in one PDF
+
+	maxCertificate         = 256 << 10 // a .p12 file
+	maxCertificatePassword = 512       // bytes
 )
 
 // Guests: POST /api/guest.

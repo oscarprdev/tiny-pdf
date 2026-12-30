@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"maps"
+	"strings"
 	"testing"
 
 	"tinypdf/internal/native"
@@ -36,17 +37,27 @@ func outFiles(files map[string][]byte) map[string][]byte {
 // for a year unless more, certutil options, say otherwise.
 func identity(t *testing.T, s *native.Sandbox, subject string, more ...string) person {
 	t.Helper()
+	return identityNamed(t, s, "me", p12Password, subject, more...)
+}
+
+// identityNamed is identity with the name the certificate goes by in the file,
+// and the password of the file.
+func identityNamed(t *testing.T, s *native.Sandbox, name, password, subject string, more ...string) person {
+	t.Helper()
 	db := ran(t, s, native.Certutil{}, native.Job{Args: []string{"-N", "-d", "sql:out", "--empty-password"}})
 	in := outFiles(db)
 	in["noise"] = bytes.Repeat([]byte("not random at all, just a test. "), 64)
 	if len(more) == 0 {
 		more = []string{"-v", "12", "-k", "rsa", "-g", "2048"}
 	}
-	args := []string{"-S", "-x", "-n", "me", "-s", subject, "-t", "CTu,CTu,CTu", "-Z", "SHA256", "-z", "in/noise", "-d", "sql:out"}
+	args := []string{"-S", "-x", "-n", name, "-s", subject, "-t", "CTu,CTu,CTu", "-Z", "SHA256", "-z", "in/noise", "-d", "sql:out"}
 	db = ran(t, s, native.Certutil{}, native.Job{Args: append(args, more...), Files: in})
+	if strings.Contains(name, ":") {
+		name = "NSS Certificate DB:" + name // or it is read as the name of a token
+	}
 	made := ran(t, s, native.PK12Util{}, native.Job{
-		Args: []string{"-o", "out/id.p12", "-n", "me", "-d", "sql:out", "-w", "secret/password"}, Files: outFiles(db),
-		Secrets: map[string][]byte{"password": []byte(p12Password + "\n")},
+		Args: []string{"-o", "out/id.p12", "-n", name, "-d", "sql:out", "-w", "secret/password"}, Files: outFiles(db),
+		Secrets: map[string][]byte{"password": []byte(password + "\n")},
 	})
 	return person{made["id.p12"]}
 }

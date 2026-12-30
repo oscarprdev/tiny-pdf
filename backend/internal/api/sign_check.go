@@ -57,6 +57,17 @@ func signCheck(ctx context.Context, in *ToolInput) (*ToolResult, error) {
 	return &ToolResult{Info: report}, nil
 }
 
+// signatureCount is how many signatures a document has.
+func signatureCount(doc *pdf.Doc) int {
+	n := 0
+	for _, s := range doc.Signatures() {
+		if s.Signed {
+			n++
+		}
+	}
+	return n
+}
+
 // emptyDatabase makes the certificate database pdfsig asks for.
 func emptyDatabase(ctx context.Context, runner native.Runner) (map[string][]byte, error) {
 	res, err := runner.Run(ctx, native.Certutil{}, native.Job{Args: []string{"-N", "-d", "sql:out", "--empty-password"}})
@@ -66,14 +77,7 @@ func emptyDatabase(ctx context.Context, runner native.Runner) (map[string][]byte
 // checkSignatures runs pdfsig on data, which doc is, with a database that
 // trusts nobody.
 func checkSignatures(ctx context.Context, runner native.Runner, data []byte, doc *pdf.Doc) (signatureCheck, error) {
-	fields := doc.Signatures()
-	signed := 0
-	for _, f := range fields {
-		if f.Signed {
-			signed++
-		}
-	}
-	if signed > maxSignatures {
+	if signatureCount(doc) > maxSignatures {
 		return signatureCheck{}, Refuse("This PDF has more than %d signatures, which is more than can be checked.", maxSignatures)
 	}
 	files, err := emptyDatabase(ctx, runner)
@@ -91,7 +95,7 @@ func checkSignatures(ctx context.Context, runner native.Runner, data []byte, doc
 	if err != nil && !errors.As(err, &exit) {
 		return signatureCheck{}, err
 	}
-	report, ok := readSignatures(fields, res.Stdout, doc.LineBreakInNames())
+	report, ok := readSignatures(doc.Signatures(), res.Stdout, doc.LineBreakInNames())
 	if !ok {
 		return signatureCheck{}, Refuse("The signatures of this PDF can’t be read reliably.")
 	}
