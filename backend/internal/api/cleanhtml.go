@@ -2,7 +2,12 @@ package api
 
 import (
 	"bytes"
+	"context"
+	"encoding/base64"
+	"errors"
 	"html"
+	"image"
+	_ "image/gif" // for image.DecodeConfig, with the two pdf reads
 	"regexp"
 	"slices"
 	"strings"
@@ -37,34 +42,52 @@ var hiddenTags = []string{"script", "style", "title", "iframe", "noframes", "tem
 var pageAttributes = strings.Fields(`style class id align valign width height colspan rowspan span border cellpadding cellspacing
 	bgcolor color face size start type dir lang nowrap`)
 
+// readAttribute are those that are read: the others go no further.
+var readAttribute = append(strings.Fields("href src alt"), pageAttributes...)
+
 var (
-	pagePicture = regexp.MustCompile(`^data:image/(png|jpeg|jpg|gif);base64,[A-Za-z0-9+/=\s]+$`)
+	pagePicture = regexp.MustCompile(`(?i)^data:image/[a-z+-]+;base64,`)
 	pageLink    = regexp.MustCompile(`(?i)^(https?://|mailto:|#)`)
 	cssComment  = regexp.MustCompile(`(?s)/\*.*?(\*/|$)`)
-	cssOutside  = regexp.MustCompile(`(?i)[a-z-]*(url|image|image-set|src|element|expression)\s*\(|@import|@namespace|-moz-binding|behavior`)
+	// Without what may come before a word: looking for that again and again takes
+	// long in a long style.
+	cssOutside = regexp.MustCompile(`(?i)(url|image|image-set|src|element|expression)\s*\(|@import|@namespace|-moz-binding|behavior`)
+	// A style may be inside a comment of the page. A backslash can spell any word
+	// in another way, and no style needs one.
+	cssMarks = strings.NewReplacer("<!--", " ", "-->", " ", `\`, "", "<", "")
 )
 
 // cleanCSS takes out of a style whatever can name another file.
 func cleanCSS(css string) string {
-	css = cssComment.ReplaceAllString(css, " ")
-	// A backslash can spell any word in another way, and no style needs one.
-	css = strings.NewReplacer(`\`, "", "<", "").Replace(css)
+	css = cssComment.ReplaceAllString(cssMarks.Replace(css), " ")
 	return cssOutside.ReplaceAllStringFunc(css, func(found string) string {
 		if strings.HasSuffix(found, "(") {
-			return "x("
+			return "_("
 		}
-		return "x"
+		return "_"
 	})
 }
 
 type attribute struct{ name, value string }
 
-// cleanHTML writes a page anew.
-func cleanHTML(page string) []byte {
+// How long a page may be once it is written anew.
+const maxCleanPage = 40 << 20
+
+var errLongPage = errors.New("the page is too long")
+
+// cleanHTML writes a page anew. It goes through it once, so a long page takes no
+// more than its length.
+func cleanHTML(ctx context.Context, page string) ([]byte, error) {
 	var styles, body strings.Builder
 	bodyTag := "<body>"
 	low := lowerASCII(page)
 	for i := 0; i < len(page); {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if body.Len()+styles.Len() > maxCleanPage {
+			return nil, errLongPage
+		}
 		if page[i] != '<' {
 			end := len(page)
 			if n := strings.IndexByte(page[i:], '<'); n >= 0 {
@@ -96,6 +119,9 @@ func cleanHTML(page string) []byte {
 		}
 		attributes, next := readAttributes(page, start+len(name))
 		i = next
+		if name == "svg" && strings.HasSuffix(page[start:i], "/>") {
+			continue // there is nothing in it
+		}
 		if !closing && slices.Contains(hiddenTags, name) {
 			end := strings.Index(low[i:], "</"+name)
 			if end < 0 {
@@ -120,7 +146,7 @@ func cleanHTML(page string) []byte {
 		}
 	}
 	return []byte(`<!DOCTYPE html><html><head><meta charset="utf-8"><style>` + styles.String() + "</style></head>" +
-		bodyTag + body.String() + "</body></html>")
+		bodyTag + body.String() + "</body></html>"), nil
 }
 
 func openTag(tag string, attributes []attribute) string {
@@ -151,12 +177,38 @@ func writePicture(b *strings.Builder, attributes []attribute) {
 			alt = a.value
 		}
 	}
-	if !pagePicture.MatchString(source) {
+	data, format := pictureIn(source)
+	if format == "" {
 		writeText(b, html.EscapeString(alt))
 		return
 	}
 	tag := openTag("img", attributes)
-	b.WriteString(strings.TrimSuffix(tag, ">") + ` src="` + html.EscapeString(source) + `">`)
+	b.WriteString(strings.TrimSuffix(tag, ">") + ` src="data:image/` + format + `;base64,`)
+	b.WriteString(base64.StdEncoding.EncodeToString(data) + `">`)
+}
+
+// pictureIn is the picture in a data address, and what it is: png, jpeg or gif.
+// Its bytes say so and not its label, as LibreOffice goes by them too, and a
+// picture of another kind can name other files.
+func pictureIn(source string) (data []byte, format string) {
+	label := pagePicture.FindString(source)
+	if label == "" {
+		return nil, ""
+	}
+	letters := strings.Map(func(r rune) rune {
+		if strings.ContainsRune(htmlSpace, r) {
+			return -1
+		}
+		return r
+	}, source[len(label):])
+	data, err := base64.RawStdEncoding.DecodeString(strings.TrimRight(letters, "="))
+	if err != nil {
+		return nil, ""
+	}
+	if _, format, err = image.DecodeConfig(bytes.NewReader(data)); err != nil {
+		return nil, ""
+	}
+	return data, format
 }
 
 // writeText writes text with its entities read, so what looks like a tag in it
@@ -210,7 +262,7 @@ func readAttributes(page string, i int) ([]attribute, int) {
 			a.value = html.UnescapeString(a.value)
 			i = end
 		}
-		if !slices.ContainsFunc(out, func(b attribute) bool { return b.name == a.name }) { // the first one counts
+		if slices.Contains(readAttribute, a.name) && !slices.ContainsFunc(out, func(b attribute) bool { return b.name == a.name }) { // the first one counts
 			out = append(out, a)
 		}
 	}

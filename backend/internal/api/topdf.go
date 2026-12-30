@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/xml"
 	"errors"
 	"io"
 	"path/filepath"
@@ -30,7 +31,7 @@ func pictureToPDF(_ context.Context, in *ToolInput) (*ToolResult, error) {
 	case errors.Is(err, pdf.ErrNotPicture):
 		return nil, Refuse("This file isn’t a JPG or PNG picture, or it is damaged.")
 	case errors.Is(err, pdf.ErrPictureTooLarge):
-		return nil, Refuse("This picture is too large: a JPG can have up to 100 megapixels, and a PNG up to 40.")
+		return nil, Refuse("This picture is too large: a JPG can have up to 100 megapixels, and a PNG up to 40 and 30,000 pixels on a side.")
 	case err != nil:
 		return nil, err
 	}
@@ -71,8 +72,12 @@ func officeToPDF(ctx context.Context, in *ToolInput) (*ToolResult, error) {
 	var err error
 	if ext == "html" {
 		var page string
-		page, err = readHTML(data)
-		data = cleanHTML(page)
+		if page, err = readHTML(data); err == nil {
+			data, err = cleanHTML(ctx, page)
+		}
+		if errors.Is(err, errLongPage) {
+			err = errComplex
+		}
 	} else {
 		err = checkOffice(data, kind)
 	}
@@ -109,7 +114,18 @@ func officeToPDF(ctx context.Context, in *ToolInput) (*ToolResult, error) {
 const (
 	maxOfficeParts    = 5000
 	maxOfficeUnpacked = 250 << 20
+	maxOfficeTypes    = 1 << 20 // the list of what each part is
 )
+
+// officeTypeList is that list, [Content_Types].xml.
+type officeTypeList struct {
+	Default  []officeType
+	Override []officeType
+}
+
+type officeType struct {
+	ContentType string `xml:",attr"`
+}
 
 // checkOffice refuses a file that isn't of the kind its name says, and one with
 // macros. The sandbox is what makes reading it safe, not this.
@@ -123,9 +139,9 @@ func checkOffice(data []byte, kind officeKind) error {
 		return notOne
 	}
 	if len(zr.File) > maxOfficeParts {
-		return Refuse("This file is too complex to work on.")
+		return errComplex
 	}
-	var types string
+	var types officeTypeList
 	unpacked, seen := uint64(0), map[string]bool{}
 	for _, f := range zr.File {
 		name := strings.ToLower(strings.ReplaceAll(f.Name, `\`, "/"))
@@ -139,26 +155,43 @@ func checkOffice(data []byte, kind officeKind) error {
 		if strings.HasSuffix(name, "vbaproject.bin") {
 			return errMacros
 		}
+		// Every part is unpacked once, which fails when it isn't of the size it
+		// says, so the sum above is the real one.
+		r, err := f.Open()
+		if err != nil {
+			return notOne
+		}
+		var list bytes.Buffer
 		if name == "[content_types].xml" {
-			r, err := f.Open()
-			if err != nil {
-				return notOne
-			}
-			body, err := io.ReadAll(io.LimitReader(r, 1<<20))
-			r.Close()
-			if err != nil {
-				return notOne
-			}
-			types = strings.ToLower(string(body))
+			_, err = io.Copy(&list, io.LimitReader(r, maxOfficeTypes+1))
+		} else {
+			_, err = io.Copy(io.Discard, r)
+		}
+		r.Close()
+		switch {
+		case err != nil:
+			return notOne
+		case list.Len() > maxOfficeTypes:
+			return errComplex
+		case list.Len() > 0 && xml.Unmarshal(list.Bytes(), &types) != nil:
+			return notOne
 		}
 	}
-	switch {
-	case strings.Contains(types, "macroenabled"), strings.Contains(types, "vbaproject"):
-		return errMacros
-	case !strings.Contains(types, kind.mainType):
+	isOne := false
+	for _, t := range append(types.Default, types.Override...) {
+		declared := strings.ToLower(strings.TrimSpace(t.ContentType))
+		if strings.Contains(declared, "macro") || strings.Contains(declared, "vbaproject") {
+			return errMacros
+		}
+		isOne = isOne || declared == kind.mainType
+	}
+	if !isOne {
 		return notOne
 	}
 	return nil
 }
 
-var errMacros = Refuse("This file has macros. Save it without them and try again.")
+var (
+	errMacros  = Refuse("This file has macros. Save it without them and try again.")
+	errComplex = Refuse("This file is too complex to work on.")
+)

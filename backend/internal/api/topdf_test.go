@@ -3,6 +3,7 @@ package api
 import (
 	"archive/zip"
 	"bytes"
+	"compress/flate"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -190,7 +191,8 @@ func officeDocs(base string) map[string][]byte {
 	if outside {
 		docs["html"] = []byte(strings.ReplaceAll(`<!DOCTYPE html><html><head><title>t</title><link rel="stylesheet" href="BASE/style.css"><style>@import url("BASE/style.css"); div { background: url(BASE/pic.png) } @font-face { font-family: f; src: url(BASE/font.ttf) }</style><script src="BASE/script.js"></script></head>
 <body background="BASE/pic.png"><p>Señal</p><img src="BASE/pic.png" width="60" height="60"><div style="width:90px;height:90px">x</div><table background="BASE/pic.png"><tr><td background="BASE/pic.png">cell</td></tr></table>
-<iframe src="BASE/text.txt" width="200" height="90"></iframe><object data="BASE/pic.png" width="60" height="60"></object><embed src="BASE/text.txt" width="60" height="60"><video src="BASE/clip.mp4" poster="BASE/pic.png"></video><input type="image" src="BASE/pic.png"></body></html>`, "BASE", base))
+<iframe src="BASE/text.txt" width="200" height="90"></iframe><object data="BASE/pic.png" width="60" height="60"></object><embed src="BASE/text.txt" width="60" height="60"><video src="BASE/clip.mp4" poster="BASE/pic.png"></video><input type="image" src="BASE/pic.png">
+<img src="data:image/png;base64,`+drawingOf(base+"/pic.png")+`" width="90" height="90"></body></html>`, "BASE", base))
 	} else {
 		docs["html"] = []byte(`<!DOCTYPE html><html><body><p>Señal</p><img src="data:image/png;base64,` + base64.StdEncoding.EncodeToString(magentaPicture()) + `" width="90" height="90"></body></html>`)
 	}
@@ -249,11 +251,33 @@ func TestAnOfficeFileBecomesAPDF(t *testing.T) {
 	c.sent("office-to-pdf", "page.htm", officeDocs("")["html"], http.StatusCreated)
 }
 
+// withTypes is an Office file with that list of what its parts are.
+func withTypes(list string) []byte {
+	var b bytes.Buffer
+	zw := zip.NewWriter(&b)
+	w, _ := zw.Create("[Content_Types].xml")
+	w.Write([]byte(list))
+	zw.Close()
+	return b.Bytes()
+}
+
 func TestOnlyWhatItsNameSaysIsHandedToLibreOffice(t *testing.T) {
 	c, _, runs := officeServer(t, "pia-topdf", map[string][]byte{"a.pdf": pdf.Sample(false)})
 	docs := officeDocs("")
 	main := map[string]string{"word/document.xml": partTypes + "wordprocessingml.document.main+xml"}
 	bomb := pack(map[string]string{"word/document.xml": strings.Repeat("a", maxOfficeUnpacked+1)}, main)
+	// It says that a part is smaller than it is.
+	var liar bytes.Buffer
+	zw := zip.NewWriter(&liar)
+	list, _ := zw.Create("[Content_Types].xml")
+	fmt.Fprintf(list, `<Types><Override PartName="/word/document.xml" ContentType="%s"/></Types>`, main["word/document.xml"])
+	var packed bytes.Buffer
+	fw, _ := flate.NewWriter(&packed, flate.BestSpeed)
+	fw.Write(make([]byte, 1<<20))
+	fw.Close()
+	raw, _ := zw.CreateRaw(&zip.FileHeader{Name: "word/document.xml", Method: zip.Deflate, CompressedSize64: uint64(packed.Len()), UncompressedSize64: 10})
+	raw.Write(packed.Bytes())
+	zw.Close()
 	many := map[string]string{}
 	for i := range maxOfficeParts + 1 {
 		many[fmt.Sprintf("word/%d.xml", i)] = "x"
@@ -276,12 +300,20 @@ func TestOnlyWhatItsNameSaysIsHandedToLibreOffice(t *testing.T) {
 		{"a.docx", pack(map[string]string{"word/vbaProject.bin": "x"}, main), "has macros"},
 		{"a.docx", pack(map[string]string{`word\VBAPROJECT.BIN`: "x"}, main), "has macros"},
 		{"a.docx", pack(nil, map[string]string{"word/document.xml": "application/vnd.ms-word.document.macroEnabled.main+xml"}), "has macros"},
+		{"a.docx", withTypes(`<Types><Override ContentType="` + main["word/document.xml"] + `"/><Override ContentType="application/vnd.ms-office.vbaProjec&#116;"/></Types>`), "has macros"},
+		{"a.docx", withTypes(`<Types><Override ContentType="` + main["word/document.xml"] + `"/><Default Extension="x" ContentType="application/vnd.ms-excel.&#x6d;acrosheet+xml"/></Types>`), "has macros"},
+		{"a.docx", withTypes(`<Types><!-- ` + strings.Repeat("a", maxOfficeTypes) + ` --><Override ContentType="` + main["word/document.xml"] + `"/></Types>`), "too complex"},
+		{"a.docx", withTypes(`<Types><!-- ` + main["word/document.xml"] + ` --></Types>`), "isn’t a Word file"},
+		{"a.docx", withTypes(`<Types><Override ContentType="` + main["word/document.xml"] + `x"/></Types>`), "isn’t a Word file"},
+		{"a.docx", withTypes(`<Types><Override ContentType="` + main["word/document.xml"] + `"/>`), "isn’t a Word file"},
+		{"a.docx", liar.Bytes(), "isn’t a Word file"},
 		{"a.docx", bomb, "too large once unpacked"},
 		{"a.docx", pack(many, main), "too complex"},
 		{"a.docx", pack(map[string]string{"[content_types].xml": "x"}, main), "isn’t a Word file"},
 		{"a.html", []byte("just words, 1 < 2"), "isn’t an HTML file"},
 		{"a.html", []byte("<html>\x00</html>"), "isn’t an HTML file"},
 		{"a.html", docs["docx"], "isn’t an HTML file"},
+		{"a.html", []byte("<html>" + strings.Repeat("&", maxCleanPage/4) + "<p>"), "too complex"},
 	} {
 		if body := c.sent("office-to-pdf", tt.name, tt.data, http.StatusUnprocessableEntity); !strings.Contains(string(body), tt.want) {
 			t.Errorf("%s: %s, want %q", tt.name, body, tt.want)
