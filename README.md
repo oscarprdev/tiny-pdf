@@ -1,6 +1,6 @@
 # tiny-pdf
 
-A tiny PDF platform. Upload PDFs, find them in a grid, open one to read it and download it, convert it to a Word document, split it into new PDFs, merge PDFs into a new one, and protect one with a password.
+A tiny PDF platform. Upload PDFs, find them in a grid, open one to read it and download it, convert it to a Word document, organize its pages, split it into new PDFs, merge PDFs into a new one, and protect one with a password.
 
 - `frontend/`: Next.js (App Router, React 19) with Tailwind and lucide icons, built as a static export. Dark mode only.
 - `backend/`: Go standard library, plus `github.com/lib/pq` for Postgres. Keeps files in Postgres, or in `backend/data/` when `DATABASE_URL` is not set.
@@ -26,7 +26,7 @@ The dev server listens on `127.0.0.1` only: it forwards `/api` to the backend, s
 | | Guest (not signed in) | Signed-in user | Admin |
 | --- | --- | --- | --- |
 | Upload, open, download, rename, delete | Yes | Yes | Yes |
-| Convert, split, merge, protect, edit documents | Yes | Yes | Yes |
+| Convert, organize, split, merge, protect, edit documents | Yes | Yes | Yes |
 | Where the files are | In their browser (IndexedDB) | Postgres, only their own | Postgres, only their own |
 | Save a copy to the bucket | No | No | Yes |
 
@@ -122,7 +122,7 @@ The screen has three columns:
 
 | Where | What it is for |
 | --- | --- |
-| **Sidebar** (left) | **Overview**, and the **Tools** (Convert, Split, Merge, Protect). The tools are greyed out until a PDF is open |
+| **Sidebar** (left) | **Overview**, and the **Tools** (Convert, Organize, Split, Merge, Protect). The tools are greyed out until a PDF is open |
 | **Main view** | The overview, or the PDF that is open |
 | **Details** (right) | The options of the chosen tool. Closed on the overview and until a tool is chosen |
 
@@ -151,6 +151,12 @@ A PDF only says where each piece of text goes, so the backend guesses the paragr
 A document opens at `/doc?id=<id>`, with its own tab like a PDF. Its text is on a white sheet you can edit: type, use **bold**, *italic* and underline (the toolbar or Cmd/Ctrl + B, I, U) and change a paragraph into a heading. Pasting brings in plain text only. Changes save by themselves a moment after you stop typing, and the header says whether they are saved. **Download** writes the saved text as a `.docx`.
 
 Editing uses the browser's own editing (`contenteditable`), so it is a simple editor: paragraphs, three heading levels, three text styles and the pictures that came with the PDF. Lists, tables and fonts are not part of it.
+
+### Organize
+
+With a PDF open, **Organize** in the sidebar opens the right panel with a small drawing of every page. Move a page by dragging it or with its arrows, turn it clockwise, duplicate it or delete it. To extract pages, tick them and press **Keep only selected**. **Create PDF** makes a **new PDF** (`report-organized.pdf`); the PDF is never changed.
+
+The new PDF holds only what its pages use: what was drawn, noted or filled in on deleted pages alone is not in it. Form fields on the pages stay fillable, and the copies of a duplicated page share their values. Bookmarks, named links, page labels and accessibility tags are not carried over. Digital signatures do not verify in the new file. It takes PDFs of up to 500 pages and makes up to 500, within the 50 MB of any PDF the server writes. Pages can't be left out of a PDF whose pages the server can't read.
 
 ### Split
 
@@ -228,6 +234,7 @@ Every `/api/pdfs`, `/api/docs` and `/api/me` request needs a session when sign-i
 | `POST` | `/api/pdfs/{id}/parts/{n}/split` | Make each page of the n-th PDF a PDF of its own |
 | `DELETE` | `/api/pdfs/{id}/parts/{n}` | Remove the n-th PDF of a merged document |
 | `GET` | `/api/pdfs/{id}/images/{n}` | An image embedded in the PDF |
+| `POST` | `/api/pdfs/{id}/tools/organize` | Make a new PDF of the pages in the order given: `{"pages": [{"page": 3}, {"page": 1, "rotate": 90}]}` (from 1, turned clockwise; up to 500). The PDF is not touched |
 | `POST` | `/api/pdfs/{id}/split` | Make new PDFs from pages: `{"mode": "pages"}` or `{"mode": "ranges", "ranges": "1-3, 5"}`. Replies with the new files; the PDF is not touched |
 | `POST` | `/api/pdfs/{id}/tools/protect` | Make an encrypted copy: `{"openPassword", "ownerPassword", "blockPrinting", "blockChanges"}`, each optional, but at least a password to open or something to block, and blocking needs an owner password that differs. Replies with the new file; needs qpdf (`501` without it) |
 | `POST` | `/api/pdfs/{id}/convert?to=docx` | Create a document from the PDF (a new file, the PDF is not touched) |
@@ -278,7 +285,7 @@ A request that fails answers its own status and `{"error"}`. Otherwise the answe
 - Worst-case memory is about 1.5 GB for guests (four requests of 64 MB with their replies of 64 MB, plus two processes of 512 MB) and 1.7 GB for signed-in work (six bodies of 25 MB, plus two processes of 768 MB), a little more while a reply is being collected. On top of that, signed-in downloads and pages are held while they are read: their time is limited, their number only by the connection limit.
 - A PDF the server writes (merge, combine, an edit) is at most 50 MB, and the files of one split at most 100 MB together (`413`). A file already past that stays readable, renamable and deletable. A split range or a combined PDF can be named only once.
 - With sign-in on, each user keeps up to `USER_QUOTA_MB` (500 MB by default), counting PDFs, documents, pictures and versions. A change that needs more is refused whole (`507`), including its version in the history. Renaming and deleting always work, and nothing is deleted to make room. The check is made by the server process, so several instances sharing a database could let requests arriving at once go past it.
-- Merging appends; the PDFs of a document can be moved or removed as a whole, and splitting makes single pages movable too, but pages cannot be rotated or copied. Bookmarks and named destinations of the added PDF are left behind (its links to its own pages keep working).
+- Merging appends; the PDFs of a document can be moved or removed as a whole, and splitting makes single pages movable too; to rotate or copy pages, use Organize, which makes a new PDF. Bookmarks and named destinations of the added PDF are left behind (its links to its own pages keep working).
 - Uploads of encrypted PDFs are refused. A PDF made by Protect is kept: it shows as protected, and can be downloaded, renamed and deleted, but the other tools can’t work on it. Only FlateDecode streams are decoded, which covers the structural streams of nearly every form.
 - Pure XFA forms (no AcroForm fields) have nothing to fill. Hybrid forms get their XFA dropped on the first edit so viewers show the AcroForm values.
 - The page view uses the fonts installed on your computer, so a PDF set in a font you don't have (Calibri on a Mac, for example) shows a similar font. Every character stays in its exact position, and the downloaded PDF uses the real font.

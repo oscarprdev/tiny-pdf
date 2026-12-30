@@ -15,6 +15,7 @@ const (
 	maxDocBody    = 16 << 20 // an edited document, as sent by the page
 	maxSplitFiles = 100      // PDFs made by one split
 	maxCombine    = 20       // PDFs added to the first by one request
+	maxOrganize   = 500      // pages of a PDF to organize, and of the one it makes
 	maxNameLength = 200      // characters of a file's new name
 )
 
