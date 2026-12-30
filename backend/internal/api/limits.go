@@ -18,6 +18,13 @@ const (
 	maxNameLength = 200      // characters of a file's new name
 )
 
+// Signing, see sign_draw.go.
+const (
+	maxSignPages   = 2000    // of the PDF
+	maxDrawing     = 1 << 20 // the PNG of a drawn signature
+	maxDrawingSide = 2400    // its width and height in pixels
+)
+
 // Guests: POST /api/guest.
 const (
 	maxGuestRequest = 64 << 20  // files and body of one request

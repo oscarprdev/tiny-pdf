@@ -26,7 +26,7 @@ The dev server listens on `127.0.0.1` only: it forwards `/api` to the backend, s
 | | Guest (not signed in) | Signed-in user | Admin |
 | --- | --- | --- | --- |
 | Upload, open, download, rename, delete | Yes | Yes | Yes |
-| Convert, split, merge, protect, edit documents | Yes | Yes | Yes |
+| Convert, split, merge, protect, sign, edit documents | Yes | Yes | Yes |
 | Where the files are | In their browser (IndexedDB) | Postgres, only their own | Postgres, only their own |
 | Save a copy to the bucket | No | No | Yes |
 
@@ -180,6 +180,12 @@ With a PDF open, **Protect** in the sidebar opens the right panel. It makes a **
 - The app shows the new PDF as protected, without its pages: it can be downloaded, renamed and deleted. Removing protection is not offered.
 - The file is rewritten, so a digital signature it had no longer validates in the copy. A signed PDF is therefore only protected when asked to, see [Signed PDFs](#signed-pdfs).
 
+### Sign
+
+Signing works through the API and is open to guests; protected PDFs are refused until their password is removed.
+
+- **Draw** (`sign-draw`) puts a picture of a signature, a PNG with a transparent background, on one page of a **new PDF** (`report-signed.pdf`). It is a mark on the page, not a digital signature: nothing proves who drew it. The PNG takes up to 1 MB and 2400×2400 pixels, the PDF up to 2000 pages.
+
 ### Signed PDFs
 
 A digital signature covers the exact bytes of a file. So a request that would save a changed version of a signed PDF (fields, text, cut, merge, moving, splitting or removing its parts), or make a new PDF from it (split, combine, protect and other tools), answers `428 Precondition Required` with “This PDF is digitally signed. What is made from it won’t carry a valid signature.” Adding `?signed=break` to the request goes ahead; history keeps the signed version of a changed file. Viewing, downloading, renaming and restoring a version leave the bytes as they are, and Compress refuses a signed PDF either way.
@@ -234,6 +240,7 @@ Every `/api/pdfs`, `/api/docs` and `/api/me` request needs a session when sign-i
 | `GET` | `/api/pdfs/{id}/images/{n}` | An image embedded in the PDF |
 | `POST` | `/api/pdfs/{id}/split` | Make new PDFs from pages: `{"mode": "pages"}` or `{"mode": "ranges", "ranges": "1-3, 5"}`. Replies with the new files; the PDF is not touched |
 | `POST` | `/api/pdfs/{id}/tools/protect` | Make an encrypted copy: `{"openPassword", "ownerPassword", "blockPrinting", "blockChanges"}`, each optional, but at least a password to open or something to block, and blocking needs an owner password that differs. Replies with the new file; needs qpdf (`501` without it) |
+| `POST` | `/api/pdfs/{id}/tools/sign-draw` | Make a copy with a drawn signature: `{"page", "x", "y", "width", "image"}`, page from 1, the place as fractions of the page as shown, the image a base64 PNG. Replies with the new file |
 | `POST` | `/api/pdfs/{id}/convert?to=docx` | Create a document from the PDF (a new file, the PDF is not touched) |
 | `GET` | `/api/pdfs/{id}/history` | Versions, newest first |
 | `GET` | `/api/pdfs/{id}/history/{version}` | That version's PDF (`?download=1` for an attachment) |

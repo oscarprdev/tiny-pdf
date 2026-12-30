@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"tinypdf/internal/pdf"
 )
@@ -32,9 +33,12 @@ func TestASignedPDFIsNotChangedUnasked(t *testing.T) {
 	s.WithTools(&protectingQPDF{out: protectedSample()}, s.pdfWorker, s.guestTools)
 	c := as(t, s, "sam-signed")
 	signed := uploadPDF(t, c, signedSample())
+	time.Sleep(2 * time.Millisecond) // ids are the time and the name
 	plain := uploaded(t, c)
-	// A merged one, for what is done to the PDFs inside a document.
-	merged := uploadPDF(t, c, signedSample())
+	time.Sleep(2 * time.Millisecond)
+	// A merged one, for what is done to the PDFs inside a document. It differs, or
+	// it would be taken for the first one sent twice.
+	merged := uploadPDF(t, c, append(signedSample(), "% to merge\n"...))
 	c.call("POST", "/api/pdfs/"+merged+"/merge?signed=break&source="+plain, nil, http.StatusOK)
 
 	text := pdf.TextRequest{Start: &pdf.TextPos{Run: 3}, End: &pdf.TextPos{Run: 3, Offset: 6}, Selected: "Signed"}
