@@ -1,6 +1,6 @@
 # tiny-pdf
 
-A tiny PDF platform. Upload PDFs, find them in a grid, open one to read it and download it, convert it to a Word document, split it into new PDFs, merge PDFs into a new one, and protect one with a password.
+A tiny PDF platform. Upload PDFs, find them in a grid, open one to read it and download it, convert it to a Word document, split it into new PDFs, merge PDFs into a new one, protect one with a password, and sign one.
 
 - `frontend/`: Next.js (App Router, React 19) with Tailwind and lucide icons, built as a static export. Dark mode only.
 - `backend/`: Go standard library, plus `github.com/lib/pq` for Postgres. Keeps files in Postgres, or in `backend/data/` when `DATABASE_URL` is not set.
@@ -122,7 +122,7 @@ The screen has three columns:
 
 | Where | What it is for |
 | --- | --- |
-| **Sidebar** (left) | **Overview**, and the **Tools** (Convert, Split, Merge, Protect). The tools are greyed out until a PDF is open |
+| **Sidebar** (left) | **Overview**, and the **Tools** (Convert, Split, Merge, Protect, Sign). The tools are greyed out until a PDF is open |
 | **Main view** | The overview, or the PDF that is open |
 | **Details** (right) | The options of the chosen tool. Closed on the overview and until a tool is chosen |
 
@@ -182,7 +182,7 @@ With a PDF open, **Protect** in the sidebar opens the right panel. It makes a **
 
 ### Sign
 
-Signing works through the API and is open to guests; protected PDFs are refused until their password is removed.
+With a PDF open, **Sign** in the sidebar offers three ways: **Draw**, **Certificate** and **Check**. It is open to guests; protected PDFs are refused until their password is removed. A drawn signature is made in a box in the panel, then dragged (or moved with the arrow keys, Shift for bigger steps) and sized on a small view of the chosen page. The drawing stays while the panel is open on that PDF; a certificate and its password are dropped when you leave their mode. Certificate and Check say so when the server can’t do them.
 
 - **Draw** (`sign-draw`) puts a picture of a signature, a PNG with a transparent background, on one page of a **new PDF** (`report-signed.pdf`). It is a mark on the page, not a digital signature: nothing proves who drew it. The PNG takes up to 1 MB and 2400×2400 pixels, the PDF up to 2000 pages.
 - **Check** (`sign-check`) lists the digital signatures of a PDF: who the certificate says signed, when the signer says it was, whether what was signed is intact and whether the file changed afterwards. It needs Poppler’s `pdfsig` and NSS’s `certutil` on the server, takes up to 50 signatures and 2000 pages, and gets a minute. **It does not say who to trust:** no certificate is trusted and there is no network, so revocation is never checked; a certificate is only reported as expired or not verified. When the answer of `pdfsig` can’t be squared with the file, the signature is reported as unknown.
