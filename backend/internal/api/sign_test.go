@@ -114,7 +114,7 @@ func (f *signer) Run(_ context.Context, tool native.Tool, job native.Job) (nativ
 			status, cert = valid, untrusted
 		}
 		var blocks []string
-		for i, s := range doc.Signatures() {
+		for i, s := range doc.SignatureFields(maxSignatures).Fields {
 			blocks = append(blocks, block(i+1, s.Ranges, s.Whole, status, cert))
 		}
 		return native.Result{Stdout: []byte(output(blocks...))}, nil

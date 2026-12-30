@@ -2,7 +2,6 @@ package pdf
 
 import (
 	"bytes"
-	"encoding/hex"
 	"slices"
 )
 
@@ -23,38 +22,92 @@ type Signature struct {
 	Whole bool // Sane, and nothing has been added to the file since
 }
 
-// maxFieldNodes is how many nodes of the field tree are walked.
-const maxFieldNodes = 1 << 16
+// maxFieldNodes is how many fields, widgets and parents are looked at. A file
+// can list the same ones over and over, so every one of them counts.
+const maxFieldNodes = 1 << 19
+
+// SignatureFields is the signature fields of a document.
+type SignatureFields struct {
+	Fields []Signature // those of the form first
+	// Complete says these are all of them. When it is false there may be more, so
+	// nothing can be concluded from those that are not listed.
+	Complete bool
+}
+
+// Signed is how many of the fields have a signature.
+func (f SignatureFields) Signed() int {
+	n := 0
+	for _, s := range f.Fields {
+		if s.Signed {
+			n++
+		}
+	}
+	return n
+}
 
 // signatureSearch is where the fields are collected. Readers look for them in
 // the form and among the widgets of the pages, so both are.
 type signatureSearch struct {
-	d       *Doc
-	found   []Signature
-	counted map[Ref]bool // fields already in found
-	walked  map[Ref]bool
-	left    int // nodes that may still be walked
+	d        *Doc
+	found    []Signature
+	signed   int
+	limit    int          // of signed fields
+	counted  map[Ref]bool // fields already in found
+	walked   map[Ref]bool
+	left     int  // what may still be looked at
+	cut      bool // something was left out
+	compared map[comparison]bool
 }
 
-// Signatures lists the signature fields, those of the form first.
-func (d *Doc) Signatures() []Signature {
-	s := &signatureSearch{d: d, counted: map[Ref]bool{}, walked: map[Ref]bool{}, left: maxFieldNodes}
+// comparison is a signature held against a piece of the file.
+type comparison struct {
+	contents     *byte
+	length, from int
+}
+
+// SignatureFields reads the signature fields. It stops once more than limit of
+// them are signed.
+func (d *Doc) SignatureFields(limit int) SignatureFields {
+	s := &signatureSearch{d: d, limit: limit, counted: map[Ref]bool{}, walked: map[Ref]bool{}, left: maxFieldNodes, compared: map[comparison]bool{}}
 	for _, f := range d.array(d.acroForm()["Fields"]) {
+		if !s.spend() {
+			break
+		}
 		s.walk(f, "", nil, 0)
 	}
+	lists := map[Ref]bool{} // pages may share one list of annotations
 	for _, pg := range d.pages() {
+		if ref, ok := pg.dict["Annots"].(Ref); ok {
+			if lists[ref] {
+				continue
+			}
+			lists[ref] = true
+		}
 		for _, a := range d.array(pg.dict["Annots"]) {
+			if !s.spend() {
+				break
+			}
 			s.widget(a)
 		}
 	}
-	return s.found
+	return SignatureFields{Fields: s.found, Complete: !s.cut}
+}
+
+// spend takes one from the budget, and tells whether there was one.
+func (s *signatureSearch) spend() bool {
+	if s.left <= 0 {
+		s.cut = true
+		return false
+	}
+	s.left--
+	return true
 }
 
 // walk goes down the field tree, handing each field the type and the value it
 // inherits. Kids with a name are fields, the others are widgets of this one.
 func (s *signatureSearch) walk(o Object, ft Name, v Object, depth int) {
 	dict := s.d.dict(o)
-	if s.left--; dict == nil || depth > 32 || s.left < 0 {
+	if dict == nil {
 		return
 	}
 	if ref, ok := o.(Ref); ok {
@@ -62,6 +115,10 @@ func (s *signatureSearch) walk(o Object, ft Name, v Object, depth int) {
 			return
 		}
 		s.walked[ref] = true
+	}
+	if depth > 32 {
+		s.cut = true
+		return
 	}
 	if t, ok := dict["FT"]; ok {
 		ft = s.d.name(t)
@@ -71,6 +128,9 @@ func (s *signatureSearch) walk(o Object, ft Name, v Object, depth int) {
 	}
 	group := false
 	for _, k := range s.d.array(dict["Kids"]) {
+		if !s.spend() {
+			return
+		}
 		if s.d.dict(k)["T"] != nil {
 			group = true
 			s.walk(k, ft, v, depth+1)
@@ -91,9 +151,16 @@ func (s *signatureSearch) widget(o Object) {
 	if parent := dict["Parent"]; dict["T"] == nil && s.d.dict(parent) != nil {
 		o, dict = parent, s.d.dict(parent)
 	}
+	if ref, ok := o.(Ref); ok && s.counted[ref] {
+		return
+	}
 	var ft Name
 	var v Object
-	for i := 0; dict != nil && i < 32; i++ {
+	for i := 0; dict != nil; i++ {
+		if i == 32 || !s.spend() {
+			s.cut = true
+			break
+		}
 		if ft == "" {
 			ft = s.d.name(dict["FT"])
 		}
@@ -106,7 +173,7 @@ func (s *signatureSearch) widget(o Object) {
 }
 
 func (s *signatureSearch) add(o Object, ft Name, v Object) {
-	if ft != "Sig" || len(s.found) >= maxFieldNodes {
+	if ft != "Sig" || s.signed > s.limit {
 		return
 	}
 	if ref, ok := o.(Ref); ok {
@@ -115,10 +182,18 @@ func (s *signatureSearch) add(o Object, ft Name, v Object) {
 		}
 		s.counted[ref] = true
 	}
-	s.found = append(s.found, s.d.signature(v))
+	sig := s.signature(v)
+	s.found = append(s.found, sig)
+	if sig.Signed {
+		// One past the limit says it has been passed, and nothing more is read.
+		if s.signed++; s.signed > s.limit {
+			s.left, s.cut = 0, true
+		}
+	}
 }
 
-func (d *Doc) signature(v Object) Signature {
+func (s *signatureSearch) signature(v Object) Signature {
+	d := s.d
 	dict := d.dict(v)
 	if dict == nil {
 		return Signature{}
@@ -139,33 +214,51 @@ func (d *Doc) signature(v Object) Signature {
 	sig.Ranges = r
 	contents, ok := d.Resolve(dict["Contents"]).(String)
 	// Compared this way round, nothing can overflow.
-	if !ok || r[0] != 0 || r[2] < r[1]+2 || r[3] > len(d.data)-r[2] || !isHexOf(d.data[r[1]:r[2]], contents) {
+	if !ok || r[0] != 0 || r[2] < r[1]+2 || r[3] > len(d.data)-r[2] || !s.holds(r[1], r[2], contents) {
 		return sig
 	}
 	sig.Sane, sig.Whole = true, r[2]+r[3] == len(d.data)
 	return sig
 }
 
-// isHexOf tells whether gap is “<…>” with exactly the bytes of want in it.
-func isHexOf(gap []byte, want []byte) bool {
-	if len(gap) != 2*len(want)+2 || gap[0] != '<' || gap[len(gap)-1] != '>' {
+// holds tells whether the file from from to to is “<…>” with exactly the bytes
+// of contents. A large one shared by many fields is compared once.
+func (s *signatureSearch) holds(from, to int, contents String) bool {
+	gap := s.d.data[from:to]
+	if len(gap) != 2*len(contents)+2 || gap[0] != '<' || gap[len(gap)-1] != '>' {
 		return false
 	}
-	got := make([]byte, len(want))
-	_, err := hex.Decode(got, gap[1:len(gap)-1])
-	return err == nil && bytes.Equal(got, want)
+	if len(contents) == 0 {
+		return true
+	}
+	key := comparison{&contents[0], len(contents), from}
+	same, done := s.compared[key]
+	if !done {
+		same = true
+		for i := 0; same && i < len(contents); i++ {
+			high, ok := unhex(gap[1+2*i])
+			low, ok2 := unhex(gap[2+2*i])
+			same = ok && ok2 && high<<4|low == contents[i]
+		}
+		s.compared[key] = same
+	}
+	return same
 }
 
-// LineBreakInNames tells whether something in the file has a name that would
+// NamesBreakLines tells whether something in the file has a name that would
 // break output read line by line. pdfsig prints the names of fields, and UTF-16
 // ones as their bytes, so it is the bytes that count.
-func (d *Doc) LineBreakInNames() bool {
+func (d *Doc) NamesBreakLines(fields SignatureFields) bool {
+	seen := map[*byte]bool{} // a long name shared by many is read once
 	var breaks func(o Object) bool
 	breaks = func(o Object) bool {
 		switch v := o.(type) {
 		case Dict:
-			if t, ok := d.Resolve(v["T"]).(String); ok && bytes.ContainsAny(t, "\r\n") {
-				return true
+			if t, ok := d.Resolve(v["T"]).(String); ok && len(t) > 0 && !seen[&t[0]] {
+				seen[&t[0]] = true
+				if bytes.ContainsAny(t, "\r\n") {
+					return true
+				}
 			}
 			for _, e := range v {
 				if breaks(e) {

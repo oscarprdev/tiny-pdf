@@ -251,6 +251,26 @@ func TestSignCheckRefusesTooManySignatures(t *testing.T) {
 	}
 }
 
+func TestSignaturesThatCannotAllBeReadAreRefused(t *testing.T) {
+	fake := &signer{}
+	c := signServer(t, fake, "cam-check")
+	// Every node of the field tree shares one long list of kids.
+	id := uploadPDF(t, c, classic(
+		"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields ["+strings.Repeat("<< /T (a) /Kids 4 0 R >> ", 2000)+"] >> >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R >>",
+		"["+strings.Repeat("<< /FT /Tx >> ", 2000)+"]",
+	))
+	for tool, body := range map[string]any{"sign-check": nil, "sign": myCertificate} {
+		if got := c.call("POST", "/api/pdfs/"+id+"/tools/"+tool, body, http.StatusUnprocessableEntity); !strings.Contains(string(got), "can’t be read reliably") {
+			t.Errorf("%s: %s", tool, got)
+		}
+	}
+	if len(fake.jobs) != 0 {
+		t.Errorf("ran %v", fake.ran)
+	}
+}
+
 func TestSignCheckNeedsPoppler(t *testing.T) {
 	s := New(testStore(t), "", signIn(t))
 	s.WithTools(runner{missing: true}, s.pdfWorker, s.guestTools)

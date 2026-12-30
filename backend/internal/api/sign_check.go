@@ -50,22 +50,29 @@ type signatureCheck struct {
 }
 
 func signCheck(ctx context.Context, in *ToolInput) (*ToolResult, error) {
-	report, err := checkSignatures(ctx, in.Runner, in.Data, in.Doc)
+	fields, err := signatureFields(in.Doc)
+	if err != nil {
+		return nil, err
+	}
+	report, err := checkSignatures(ctx, in.Runner, in.Data, in.Doc, fields)
 	if err != nil {
 		return nil, err
 	}
 	return &ToolResult{Info: report}, nil
 }
 
-// signatureCount is how many signatures a document has.
-func signatureCount(doc *pdf.Doc) int {
-	n := 0
-	for _, s := range doc.Signatures() {
-		if s.Signed {
-			n++
-		}
+const unreadableSignatures = "The signatures of this PDF can’t be read reliably."
+
+// signatureFields reads the signature fields of doc, all of them or none.
+func signatureFields(doc *pdf.Doc) (pdf.SignatureFields, error) {
+	fields := doc.SignatureFields(maxSignatures)
+	switch {
+	case fields.Signed() > maxSignatures:
+		return fields, Refuse("This PDF has more than %d signatures, which is more than can be checked.", maxSignatures)
+	case !fields.Complete:
+		return fields, Refuse(unreadableSignatures)
 	}
-	return n
+	return fields, nil
 }
 
 // emptyDatabase makes the certificate database pdfsig asks for.
@@ -75,11 +82,8 @@ func emptyDatabase(ctx context.Context, runner native.Runner) (map[string][]byte
 }
 
 // checkSignatures runs pdfsig on data, which doc is, with a database that
-// trusts nobody.
-func checkSignatures(ctx context.Context, runner native.Runner, data []byte, doc *pdf.Doc) (signatureCheck, error) {
-	if signatureCount(doc) > maxSignatures {
-		return signatureCheck{}, Refuse("This PDF has more than %d signatures, which is more than can be checked.", maxSignatures)
-	}
+// trusts nobody. fields are those of doc.
+func checkSignatures(ctx context.Context, runner native.Runner, data []byte, doc *pdf.Doc, fields pdf.SignatureFields) (signatureCheck, error) {
 	files, err := emptyDatabase(ctx, runner)
 	if err != nil {
 		return signatureCheck{}, err
@@ -95,9 +99,9 @@ func checkSignatures(ctx context.Context, runner native.Runner, data []byte, doc
 	if err != nil && !errors.As(err, &exit) {
 		return signatureCheck{}, err
 	}
-	report, ok := readSignatures(doc.Signatures(), res.Stdout, doc.LineBreakInNames())
+	report, ok := readSignatures(fields.Fields, res.Stdout, doc.NamesBreakLines(fields))
 	if !ok {
-		return signatureCheck{}, Refuse("The signatures of this PDF can’t be read reliably.")
+		return signatureCheck{}, Refuse(unreadableSignatures)
 	}
 	return report, nil
 }

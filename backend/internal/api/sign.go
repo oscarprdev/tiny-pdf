@@ -78,11 +78,15 @@ func sign(ctx context.Context, in *ToolInput) (*ToolResult, error) {
 	if err := opts.check(); err != nil {
 		return nil, err
 	}
-	signed := signatureCount(in.Doc)
+	fields, err := signatureFields(in.Doc)
+	if err != nil {
+		return nil, err
+	}
+	signed := fields.Signed()
 	switch {
 	case in.Doc.NoChangesAllowed():
 		return nil, Refuse("This PDF was certified so that nothing can be added to it, not even a signature.")
-	case in.Doc.LineBreakInNames():
+	case in.Doc.NamesBreakLines(fields):
 		// What pdfsig said of the result couldn't be checked.
 		return nil, Refuse("This PDF has names with line breaks in them, so it can’t be signed here.")
 	case signed >= maxSignatures:
@@ -112,10 +116,14 @@ func sign(ctx context.Context, in *ToolInput) (*ToolResult, error) {
 		return nil, Refuse(cannotSign)
 	}
 	made, err := pdf.Open(out)
-	if err != nil || signatureCount(made) != signed+1 {
+	if err != nil {
 		return nil, Refuse(cannotSign)
 	}
-	report, err := checkSignatures(ctx, in.Runner, out, made)
+	after := made.SignatureFields(maxSignatures)
+	if !after.Complete || after.Signed() != signed+1 {
+		return nil, Refuse(cannotSign)
+	}
+	report, err := checkSignatures(ctx, in.Runner, out, made, after)
 	if err != nil {
 		return nil, err
 	}

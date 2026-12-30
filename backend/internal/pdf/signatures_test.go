@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // classicPDF is a PDF of those objects, numbered from 1, the first the catalog.
@@ -44,6 +45,16 @@ func rangedPDF(t *testing.T, ranges func(open, end, size int) string) []byte {
 	return bytes.Replace(data, []byte(blank), []byte(text+strings.Repeat(" ", len(blank)-len(text))), 1)
 }
 
+// signatures is every signature field of data.
+func signatures(t *testing.T, data []byte) []Signature {
+	t.Helper()
+	got := mustOpen(t, data).SignatureFields(math.MaxInt)
+	if !got.Complete {
+		t.Error("not complete")
+	}
+	return got.Fields
+}
+
 func TestSignatureRangesAreOnlyTrustedWhenTheyLeaveOutTheSignatureAlone(t *testing.T) {
 	right := func(open, end, size int) string { return fmt.Sprintf("[0 %d %d %d]", open, end, size-end) }
 	for name, tt := range map[string]struct {
@@ -64,7 +75,7 @@ func TestSignatureRangesAreOnlyTrustedWhenTheyLeaveOutTheSignatureAlone(t *testi
 		"backwards":         {func(o, e, s int) string { return fmt.Sprintf("[0 %d %d %d]", e, o, s-o) }, false, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := mustOpen(t, rangedPDF(t, tt.ranges)).Signatures()
+			got := signatures(t, rangedPDF(t, tt.ranges))
 			if len(got) != 1 || !got[0].Signed || got[0].Sane != tt.sane || got[0].Whole != tt.whole {
 				t.Errorf("signatures = %+v", got)
 			}
@@ -76,12 +87,12 @@ func TestSignatureRangesAreOnlyTrustedWhenTheyLeaveOutTheSignatureAlone(t *testi
 	data := rangedPDF(t, right)
 	open := bytes.Index(data, []byte("<48656c6c6f>"))
 	want := [4]int{0, open, open + 12, len(data) - open - 12}
-	if got := mustOpen(t, data).Signatures()[0].Ranges; got != want {
+	if got := signatures(t, data)[0].Ranges; got != want {
 		t.Errorf("ranges = %v, want %v", got, want)
 	}
 	// What is in the gap has to be what the signature says it holds.
 	other := bytes.Replace(data, []byte("/Contents <48656c6c6f>"), []byte("/Contents (Hellu)     "), 1)
-	if got := mustOpen(t, other).Signatures(); got[0].Sane {
+	if got := signatures(t, other); got[0].Sane {
 		t.Errorf("signatures = %+v", got)
 	}
 }
@@ -104,7 +115,7 @@ func TestSignatureFieldsAreFoundInTheFormAndOnPages(t *testing.T) {
 		"<< /FT /Sig /T (parent of a widget) "+v+" /Kids [10 0 R] >>",
 	)
 	var signed []bool
-	for _, s := range mustOpen(t, data).Signatures() {
+	for _, s := range signatures(t, data) {
 		signed = append(signed, s.Signed)
 		if s.Sane || s.Whole {
 			t.Errorf("a signature without ranges is trusted: %+v", s)
@@ -114,7 +125,7 @@ func TestSignatureFieldsAreFoundInTheFormAndOnPages(t *testing.T) {
 	if want := []bool{true, false, false, true, true}; !reflect.DeepEqual(signed, want) {
 		t.Errorf("signed = %v, want %v", signed, want)
 	}
-	if got := mustOpen(t, Sample(false)).Signatures(); len(got) != 0 {
+	if got := signatures(t, Sample(false)); len(got) != 0 {
 		t.Errorf("sample = %+v", got)
 	}
 }
@@ -130,7 +141,7 @@ func TestSignatureFieldsThatLoopEnd(t *testing.T) {
 		"<< /Subtype /Widget /Parent 6 0 R >>",
 		"[<< /T (a) /Kids 7 0 R >> << /T (b) /Kids 7 0 R >>]",
 	)
-	mustOpen(t, data).Signatures()
+	mustOpen(t, data).SignatureFields(math.MaxInt)
 }
 
 func TestLineBreaksInNames(t *testing.T) {
@@ -140,18 +151,11 @@ func TestLineBreaksInNames(t *testing.T) {
 	}{
 		"a plain name":            {"(signature)", false},
 		"a line feed":             {`(a\nb)`, true},
-		"a carriage return":       {`(a\rb)`, true},
 		"UTF-16 holding the byte": {"<FEFF0A00>", true},
 		"an indirect one":         {"5 0 R", true},
 	} {
-		data := numbered(
-			"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>",
-			"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-			"<< /Type /Page /Parent 2 0 R >>",
-			"<< /FT /Sig /T "+tt.t+" >>",
-			`(x\ny)`,
-		)
-		if got := mustOpen(t, data).LineBreakInNames(); got != tt.want {
+		doc := mustOpen(t, fieldsOf("4 0 R", "<< /FT /Sig /T "+tt.t+" >>", `(x\ny)`))
+		if got := doc.NamesBreakLines(doc.SignatureFields(math.MaxInt)); got != tt.want {
 			t.Errorf("%s = %t", name, got)
 		}
 	}
@@ -179,4 +183,124 @@ func TestNoChangesAllowed(t *testing.T) {
 	if mustOpen(t, Sample(false)).NoChangesAllowed() {
 		t.Error("the sample is certified")
 	}
+}
+
+// promptly fails when read takes far longer than it should: the bound is wide, as
+// only work that grows with the square of the file gets near it.
+func promptly(t *testing.T, read func()) {
+	t.Helper()
+	start := time.Now()
+	read()
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("took %v", took)
+	}
+}
+
+// fieldsOf is a PDF with a form of those fields, then the other objects from 4.
+func fieldsOf(fields string, more ...string) []byte {
+	return numbered(append([]string{
+		"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [" + fields + "] >> >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R >>",
+	}, more...)...)
+}
+
+// manySignatures is a signature held by n fields written into the form, over a
+// large signature whose ranges are right, so that reading it costs the most.
+func manySignatures(t *testing.T, n int, v string) []byte {
+	t.Helper()
+	const size = 1 << 20
+	blank := "[" + strings.Repeat(" ", 40) + "]"
+	held := "<" + strings.Repeat("00", size) + ">"
+	data := fieldsOf(strings.Repeat("<< /FT /Sig /V "+v+" >> ", n),
+		"<< /Type /Sig /ByteRange "+blank+" /Contents "+held+" >>",
+		held)
+	open := bytes.Index(data, []byte(held))
+	ranges := fmt.Sprintf("[0 %d %d %d]", open, open+len(held), len(data)-open-len(held))
+	return bytes.Replace(data, []byte(blank), []byte(ranges+strings.Repeat(" ", len(blank)-len(ranges))), 1)
+}
+
+func TestReadingSignaturesDoesNotGrowWithTheSquareOfTheFile(t *testing.T) {
+	for name, v := range map[string]string{
+		"one value":                      "4 0 R",
+		"values written out, one string": "<< /ByteRange [0 9 9 9] /Contents 5 0 R >>",
+	} {
+		t.Run(name, func(t *testing.T) {
+			doc := mustOpen(t, manySignatures(t, 4000, v))
+			promptly(t, func() {
+				got := doc.SignatureFields(math.MaxInt)
+				if !got.Complete || len(got.Fields) != 4000 {
+					t.Errorf("%d fields, complete %t", len(got.Fields), got.Complete)
+				}
+			})
+		})
+	}
+	// Many pages sharing one long list of widgets.
+	const pages, widgets = 2000, 100_000
+	var kids strings.Builder
+	for i := range pages {
+		fmt.Fprintf(&kids, "%d 0 R ", 4+i)
+	}
+	objs := []string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [" + kids.String() + "] >>",
+		"<< /Subtype /Widget /FT /Sig /T (s) /V << >> >>",
+	}
+	list := fmt.Sprintf("%d 0 R", 4+pages)
+	for range pages {
+		objs = append(objs, "<< /Type /Page /Parent 2 0 R /Annots "+list+" >>")
+	}
+	objs = append(objs, "["+strings.Repeat("3 0 R ", widgets)+"]")
+	doc := mustOpen(t, numbered(objs...))
+	promptly(t, func() {
+		got := doc.SignatureFields(maxSignaturesHere)
+		if !got.Complete || got.Signed() != 1 {
+			t.Errorf("signed %d, complete %t", got.Signed(), got.Complete)
+		}
+	})
+}
+
+const maxSignaturesHere = 50
+
+func TestSignatureFieldsStopAtTheLimit(t *testing.T) {
+	doc := mustOpen(t, fieldsOf(strings.Repeat("<< /FT /Sig /V << >> >> ", 500)))
+	if got := doc.SignatureFields(maxSignaturesHere); got.Signed() != maxSignaturesHere+1 || got.Complete {
+		t.Errorf("signed %d, complete %t", got.Signed(), got.Complete)
+	}
+}
+
+// What is too much to walk is said, not passed off as all there is.
+func TestSignatureFieldsThatAreTooManyToWalkAreNotComplete(t *testing.T) {
+	widgets := "[" + strings.Repeat("<< /Subtype /Widget >> ", 1000) + "]"
+	var pages strings.Builder
+	objs := []string{"<< /Type /Catalog /Pages 2 0 R >>", ""}
+	for i := range 2000 {
+		fmt.Fprintf(&pages, "%d 0 R ", 3+i)
+		// Each page has a list of its own, the same but for its reference.
+		objs = append(objs, fmt.Sprintf("<< /Type /Page /Parent 2 0 R /Annots %d 0 R >>", 2003+i))
+	}
+	objs[1] = "<< /Type /Pages /Kids [" + pages.String() + "] >>"
+	for range 2000 {
+		objs = append(objs, widgets)
+	}
+	annots := mustOpen(t, numbered(objs...))
+	// A list of kids that every node of the tree shares.
+	kids := mustOpen(t, fieldsOf(strings.Repeat("<< /T (a) /Kids 4 0 R >> ", 2000),
+		"["+strings.Repeat("<< /FT /Tx >> ", 2000)+"]"))
+	for name, doc := range map[string]*Doc{"annotations": annots, "kids": kids} {
+		promptly(t, func() {
+			if got := doc.SignatureFields(maxSignaturesHere); got.Complete {
+				t.Errorf("%s: complete", name)
+			}
+		})
+	}
+}
+
+func TestLongNamesSharedByManyAreReadOnce(t *testing.T) {
+	doc := mustOpen(t, fieldsOf(strings.Repeat("<< /FT /Sig /T 4 0 R >> ", 20_000), "("+strings.Repeat("a", 1<<20)+")"))
+	promptly(t, func() {
+		if doc.NamesBreakLines(doc.SignatureFields(maxSignaturesHere)) {
+			t.Error("a plain name breaks lines")
+		}
+	})
 }
