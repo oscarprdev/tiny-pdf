@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image/color"
+	"image/jpeg"
 	"image/png"
 	"net/http"
 	"net/http/httptest"
@@ -371,13 +373,23 @@ func scanOf(t *testing.T, s *native.Sandbox, source []byte, entries, place strin
 		t.Fatal(err)
 	}
 	picture := res.Files["page.jpg"]
+	// Asked for gray, pdftoppm may still write three channels, so the picture
+	// says what it is.
+	is, err := jpeg.DecodeConfig(bytes.NewReader(picture))
+	if err != nil {
+		t.Fatal(err)
+	}
+	space := "/DeviceRGB"
+	if is.ColorModel == color.GrayModel {
+		space = "/DeviceGray"
+	}
 	content := "q " + place + " cm /Im0 Do Q"
 	return classic(
 		"<< /Type /Catalog /Pages 2 0 R >>",
 		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
 		"<< /Type /Page /Parent 2 0 R "+entries+" /Contents 4 0 R /Resources << /XObject << /Im0 5 0 R >> >> >>",
 		fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(content), content),
-		fmt.Sprintf("<< /Type /XObject /Subtype /Image /Width 1700 /Height 2200 /BitsPerComponent 8 /ColorSpace /DeviceGray /Filter /DCTDecode /Length %d >>\nstream\n%s\nendstream", len(picture), picture),
+		fmt.Sprintf("<< /Type /XObject /Subtype /Image /Width %d /Height %d /BitsPerComponent 8 /ColorSpace %s /Filter /DCTDecode /Length %d >>\nstream\n%s\nendstream", is.Width, is.Height, space, len(picture), picture),
 	)
 }
 
