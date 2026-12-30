@@ -170,8 +170,8 @@ func textItems(runs []*run, base matrix) []item {
 	return items
 }
 
-// groupLines puts the items that share a baseline in one line, top to bottom.
-func groupLines(items []item) []line {
+// groupItems puts together the items that share a baseline, top to bottom.
+func groupItems(items []item) [][]item {
 	sort.SliceStable(items, func(i, j int) bool {
 		if items[i].y != items[j].y {
 			return items[i].y < items[j].y
@@ -189,6 +189,12 @@ func groupLines(items []item) []line {
 		}
 		groups = append(groups, []item{it})
 	}
+	return groups
+}
+
+// groupLines is the lines of a page, top to bottom.
+func groupLines(items []item) []line {
+	groups := groupItems(items)
 	lines := make([]line, 0, len(groups))
 	for _, g := range groups {
 		if ln := joinLine(g); ln.text != "" {
