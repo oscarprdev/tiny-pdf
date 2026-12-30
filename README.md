@@ -190,7 +190,7 @@ Signing works through the API and is open to guests; protected PDFs are refused 
 
 ### Signed PDFs
 
-A digital signature covers the exact bytes of a file. So a request that would save a changed version of a signed PDF (fields, text, cut, merge, moving, splitting or removing its parts), or make a new PDF from it (split, combine, protect and other tools), answers `428 Precondition Required` with “This PDF is digitally signed. What is made from it won’t carry a valid signature.” Adding `?signed=break` to the request goes ahead; history keeps the signed version of a changed file. Viewing, downloading, renaming and restoring a version leave the bytes as they are, and Compress refuses a signed PDF either way.
+A digital signature covers the exact bytes of a file. So a request that would save a changed version of a signed PDF (fields, text, cut, merge, moving, splitting or removing its parts), or make a new PDF from it (split, combine, protect and other tools), answers `428 Precondition Required` with “This PDF is digitally signed. What is made from it won’t carry a valid signature.” The app asks first, in a dialog, and adds `?signed=break` to the request, which goes ahead; history keeps the signed version of a changed file. Viewing, downloading, renaming and restoring a version leave the bytes as they are, and Compress refuses a signed PDF either way.
 
 ## How it works
 

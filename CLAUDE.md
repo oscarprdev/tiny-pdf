@@ -80,7 +80,7 @@ frontend/                Next.js 16 (App Router) + Tailwind v4, static export; `
   components/files-provider.tsx   the list request, read with use() under <Suspense>
   components/download-button.tsx  Download, for a PDF or a document, with its error
   components/file-error.tsx       the error boundary body of a file's view (gone: close its tab; failed: try again)
-  lib/                   api.ts (FileStore, the server one), guest.ts + guest-db.ts (the guest one, in IndexedDB), auth.ts, tabs.ts (open tabs, localStorage store), tools.ts (tools, formats), files.ts (kinds, hrefs), doc-dom.ts (document <-> DOM), format.ts
+  lib/                   api.ts (FileStore, the server one), guest.ts + guest-db.ts (the guest one, in IndexedDB), auth.ts, tabs.ts (open tabs, localStorage store), tools.ts (tools, formats), files.ts (kinds, hrefs), signed.ts (asks before a signature is broken; components/signed-dialog), doc-dom.ts (document <-> DOM), format.ts
 ```
 
 ## Local quirks

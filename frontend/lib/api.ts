@@ -2,6 +2,7 @@ import { forget, token, type AuthConfig } from "./auth";
 import { fileKind } from "./files";
 import { displayName } from "./format";
 import { leave } from "./leave";
+import { askingToBreak } from "./signed";
 import type { ToolSupport } from "./tools";
 
 export interface StoredFile {
@@ -112,7 +113,7 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await send(path, init);
+  const res = await askingToBreak(path, (target) => send(target, init));
   return res.status === 204 ? (undefined as T) : res.json();
 }
 

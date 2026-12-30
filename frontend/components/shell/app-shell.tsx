@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { useSession } from "@/components/auth/session";
+import { SignedDialog } from "@/components/signed-dialog";
 import { RightPanel } from "./right-panel";
 import { Sidebar } from "./sidebar";
 import { TabBar } from "./tab-bar";
@@ -33,6 +34,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </main>
         <RightPanel />
       </div>
+      <SignedDialog />
     </>
   );
 }
