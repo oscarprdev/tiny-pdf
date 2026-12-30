@@ -65,7 +65,7 @@ type organizer struct {
 	removing  bool           // some page is left out
 	unread    bool           // a page or a drawing could not be read
 	resources map[int]Object // source page -> its resources in the new file
-	visited   map[int]bool   // fields walked
+	visited   map[int]bool   // fields walked and widgets taken
 }
 
 // organAnnot is an annotation of a new page: a copy of ref, or of the dictionary
@@ -100,7 +100,7 @@ func (d *Doc) Organize(picks []PagePick) ([]byte, error) {
 	blank := &Doc{data: []byte("%PDF-1.7\n%\xe2\xe3\xcf\xd3\n"), trailer: Dict{"Root": Ref{1, 0}}}
 	o.u = &update{d: blank, objs: map[int]Object{}, gens: map[int]int{}, next: 1}
 	root, tree := o.u.add(nil), o.u.add(nil)
-	o.c = &copier{u: o.u, src: d, refs: map[int]Ref{}, skip: o.skip}
+	o.c = &copier{u: o.u, src: d, refs: map[int]Ref{}, skip: o.skip, limit: maxOrganized}
 
 	o.drop()
 	if o.removing {
@@ -113,7 +113,7 @@ func (d *Doc) Organize(picks []PagePick) ([]byte, error) {
 	if form := o.form(); form != nil {
 		catalog["AcroForm"] = o.u.add(form)
 	}
-	for i := range o.picks {
+	for i := 0; i < len(o.picks) && !o.c.over(); i++ {
 		o.page(i, tree)
 	}
 	o.u.objs[tree.Num] = Dict{"Type": Name("Pages"), "Kids": refArray(o.out), "Count": len(o.out)}
@@ -131,7 +131,7 @@ func (d *Doc) Organize(picks []PagePick) ([]byte, error) {
 	switch {
 	case o.unread:
 		return nil, ErrInseparable
-	case !o.fits():
+	case o.c.over() || !o.fits():
 		return nil, ErrTooMuchToRepeat
 	}
 	out, err := Open(o.u.bytes())
@@ -336,6 +336,10 @@ func (o *organizer) field(ref, parent Ref, kind Name, depth int) []Ref {
 			out = append(out, o.field(r, own, kind, depth+1)...)
 			continue
 		}
+		if o.visited[r.Num] {
+			continue // a widget is taken once, however often it is listed
+		}
+		o.visited[r.Num] = true
 		for _, w := range o.copies[r.Num] {
 			o.parents[w] = own
 			out = append(out, w)
@@ -402,6 +406,9 @@ func (o *organizer) page(i int, tree Ref) {
 		list = append(list, a.ref)
 	}
 	for _, a := range o.annots[i] {
+		if o.c.over() {
+			break
+		}
 		o.u.objs[a.ref.Num] = o.annotation(a, o.out[i], here)
 	}
 	if list != nil {

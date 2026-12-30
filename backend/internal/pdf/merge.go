@@ -18,6 +18,19 @@ type copier struct {
 
 	skip    func(num int) bool  // optional: objects not to follow, a reference to one is left out
 	prepare func(Object) Object // optional: what to copy in place of a dictionary or a stream
+
+	limit, spent int // optional: what the copies may add up to, and do so far
+}
+
+// over tells whether the copies went past the limit. Lists and dictionaries are
+// copied empty from then on, so the result is of no use.
+func (c *copier) over() bool { return c.limit > 0 && c.spent > c.limit }
+
+// spend counts n more bytes and tells whether the copies are still within the
+// limit.
+func (c *copier) spend(n int) bool {
+	c.spent += n
+	return !c.over()
 }
 
 func (c *copier) ref(r Ref) Ref {
@@ -38,15 +51,32 @@ func (c *copier) value(o Object) Object {
 			return nil
 		}
 		return c.ref(v)
+	case String:
+		c.spend(len(v))
+	case Name:
+		c.spend(len(v))
 	case Array:
+		if !c.spend(copiedValue * len(v)) {
+			return Array{}
+		}
 		out := make(Array, len(v))
 		for i, e := range v {
 			out[i] = c.value(e)
 		}
 		return out
 	case Dict:
+		if c.over() {
+			return Dict{}
+		}
 		if c.prepare != nil {
 			v = c.prepare(v).(Dict)
+		}
+		size := copiedValue * len(v)
+		for k := range v {
+			size += len(k)
+		}
+		if !c.spend(size) {
+			return Dict{}
 		}
 		out := make(Dict, len(v))
 		for k, e := range v {
@@ -56,6 +86,9 @@ func (c *copier) value(o Object) Object {
 		}
 		return out
 	case *Stream:
+		if c.over() {
+			return &Stream{Dict: Dict{}}
+		}
 		if c.prepare != nil {
 			v = c.prepare(v).(*Stream)
 		}
@@ -69,7 +102,7 @@ func (c *copier) value(o Object) Object {
 // run writes the content of every reserved object, following references
 // until nothing new is reached.
 func (c *copier) run() {
-	for len(c.queue) > 0 {
+	for len(c.queue) > 0 && !c.over() {
 		n := c.queue[0]
 		c.queue = c.queue[1:]
 		c.u.objs[c.refs[n].Num] = c.value(c.src.object(n))

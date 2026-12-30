@@ -18,6 +18,7 @@ const (
 
 	maxCopiedAnnots = 20_000   // annotations of all the pages of an organized document
 	maxOrganized    = 50 << 20 // bytes its dictionaries and lists may add up to, copies included
+	copiedValue     = 16       // bytes one value of a copied list or dictionary counts as, about what it holds
 )
 
 var errTooDeep = errors.New("pdf: objects nested too deeply")

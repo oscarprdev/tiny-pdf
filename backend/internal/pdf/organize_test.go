@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -547,5 +548,93 @@ func TestOrganizeKeepsWhatFontsOfGraphicsStatesDraw(t *testing.T) {
 	)
 	if out := organize(t, src, pick(0)...); !bytes.Contains(out, []byte("(in-glyph)")) {
 		t.Error("what the font draws is gone")
+	}
+}
+
+// allocated runs f and tells how many bytes it asked for, freed or not.
+func allocated(f func()) uint64 {
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	f()
+	runtime.ReadMemStats(&after)
+	return after.TotalAlloc - before.TotalAlloc
+}
+
+// Lists written in a dictionary are copied with it, once for each copy, so the
+// copying itself has to stop when they add up to too much.
+func TestOrganizeStopsCopyingWhenTooMuch(t *testing.T) {
+	numbers := "[" + strings.Repeat("1 ", 100_000) + "]"
+	document := func(tree, page, annot string) []byte {
+		return buildPDF("",
+			"<< /Type /Catalog /Pages 2 0 R >>",
+			"<< /Type /Pages /Kids [3 0 R] /Count 1 "+tree+">>",
+			"<< /Type /Page /Parent 2 0 R "+page+">>",
+			"<< /Type /Annot /Subtype /Ink /Rect [0 0 1 1] "+annot+">>",
+		)
+	}
+	// Pages that inherit from their tree each get a copy of what they inherit.
+	var kids []string
+	leaves := make([]string, 500)
+	backwards := make([]PagePick, len(leaves))
+	for i := range leaves {
+		kids = append(kids, strconv.Itoa(i+3)+" 0 R")
+		leaves[i] = "<< /Type /Page /Parent 2 0 R >>"
+		backwards[i] = PagePick{Index: len(leaves) - 1 - i}
+	}
+	inheriting := buildPDF("", append([]string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [" + strings.Join(kids, " ") + "] /Count 500 /Resources << /ColorSpace << /C " + numbers + " >> >> >>",
+	}, leaves...)...)
+	repeated := make([]PagePick, 500)
+
+	tests := map[string]struct {
+		src   []byte
+		picks []PagePick
+	}{
+		"an annotation":                {document("", "/Annots [4 0 R] ", "/InkList ["+numbers+"] "), repeated},
+		"an annotation in the list":    {document("", "/Annots [<< /Subtype /Ink /InkList "+numbers+" >>] ", ""), repeated},
+		"a value of the page":          {document("", "/Group << /S /Transparency /X "+numbers+" >> ", ""), repeated},
+		"a value the page inherits":    {document("/MediaBox "+numbers+" ", "", ""), repeated},
+		"resources many pages inherit": {inheriting, backwards},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			d := mustOpen(t, tt.src)
+			var err error
+			n := allocated(func() { _, err = d.Organize(tt.picks) })
+			if !errors.Is(err, ErrTooMuchToRepeat) {
+				t.Errorf("err = %v", err)
+			}
+			if n > 256<<20 {
+				t.Errorf("%d MB allocated", n>>20)
+			}
+		})
+	}
+}
+
+// A widget belongs to one field once, however often it is listed there or in
+// others.
+func TestOrganizeTakesAWidgetOnce(t *testing.T) {
+	src := buildPDF("",
+		"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R 6 0 R] >> >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /Annots [5 0 R] >>",
+		"<< /FT /Tx /T (name) /Kids ["+strings.Repeat("5 0 R ", 20_000)+"] >>",
+		"<< /Type /Annot /Subtype /Widget /Parent 4 0 R /Rect [0 0 1 1] >>",
+		"<< /FT /Tx /T (again) /Kids [5 0 R] >>",
+	)
+	d := mustOpen(t, src)
+	var out []byte
+	var err error
+	if n := allocated(func() { out, err = d.Organize(make([]PagePick, 500)) }); n > 256<<20 {
+		t.Errorf("%d MB allocated", n>>20)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := mustOpen(t, out)
+	fields := got.array(got.acroForm()["Fields"])
+	if len(fields) != 1 || len(got.array(got.dict(fields[0])["Kids"])) != 500 {
+		t.Errorf("fields = %d", len(fields))
 	}
 }
