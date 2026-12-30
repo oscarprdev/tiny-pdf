@@ -449,6 +449,26 @@ func TestWatermarkIsAFreshFile(t *testing.T) {
 	}
 }
 
+// The other tools go on working on a watermarked PDF.
+func TestWatermarkedPagesCanBeOrganized(t *testing.T) {
+	out := organize(t, watermarked(t, pagesPDF(3), textStamp(t, "MARK"), middle), pick(1)...)
+	pages, _ := mustOpen(t, out).Pages(nil)
+	if len(pages) != 1 || !strings.Contains(pages[0].SVG, ">Page 2<") || !strings.Contains(pages[0].SVG, ">MARK<") {
+		t.Errorf("pages = %+v", pages)
+	}
+	if bytes.Contains(out, []byte("(Page 1)")) {
+		t.Error("a page left out is still there")
+	}
+}
+
+// A page that leaves more open than any document would is refused.
+func TestWatermarkRefusesEndlessMarkedContent(t *testing.T) {
+	src := onePage("", strings.Repeat("/A BMC ", maxOpenMarks+1))
+	if _, err := mustOpen(t, src).Watermark(context.Background(), textStamp(t, "x"), middle, 1<<20); !errors.Is(err, ErrUnmarkable) {
+		t.Errorf("err = %v", err)
+	}
+}
+
 func TestWatermarkKeepsFieldsLinksAndParts(t *testing.T) {
 	src := merge(t, Sample(false), pagesPDF(2))
 	before := mustOpen(t, src)

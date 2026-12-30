@@ -273,7 +273,7 @@ const (
 
 	// What may be inflated to look through the pages, all together.
 	maxMarkedContent = 512 << 20
-	maxOpenMarks     = 1 << 16
+	maxOpenMarks     = 1024 // marked-content sequences a page may leave open
 )
 
 // Names the pages refer to the mark by. The pages get new resources holding
