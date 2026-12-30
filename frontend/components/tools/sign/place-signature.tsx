@@ -19,7 +19,8 @@ interface Props {
   picture: Picture | null;
   ratio: number | null; // of the stamp on this page, see heightRatio
   placement: Placement | null; // already inside the page
-  onPlace: (placement: Placement) => void;
+  onMove: (placement: Placement) => void;
+  onSize: (placement: Placement) => void;
 }
 
 const ARROWS: Record<string, readonly [number, number]> = {
@@ -30,7 +31,7 @@ const ARROWS: Record<string, readonly [number, number]> = {
 };
 
 /** The chosen page, small, with the signature on it to move and size. */
-export function PlaceSignature({ sheet, number, count, onPage, picture, ratio, placement, onPlace }: Props) {
+export function PlaceSignature({ sheet, number, count, onPage, picture, ratio, placement, onMove, onSize }: Props) {
   const { store } = useSession();
   const root = useRef<HTMLDivElement>(null);
   const { failure, retry } = usePictures(root, store.picture);
@@ -54,7 +55,7 @@ export function PlaceSignature({ sheet, number, count, onPage, picture, ratio, p
   };
 
   const moveBy = (from: Placement, dx: number, dy: number) => {
-    if (ratio !== null) onPlace(clamp({ ...from, x: from.x + dx, y: from.y + dy }, ratio));
+    if (ratio !== null) onMove(clamp({ ...from, x: from.x + dx, y: from.y + dy }, ratio));
   };
 
   const grab = (e: PointerEvent<HTMLDivElement>) => {
@@ -172,7 +173,7 @@ export function PlaceSignature({ sheet, number, count, onPage, picture, ratio, p
               step="any"
               value={placement.width}
               aria-valuetext={`${Math.round(placement.width * 100)}% of the page width`}
-              onChange={(e) => ratio !== null && onPlace(clamp({ ...placement, width: Number(e.target.value) }, ratio))}
+              onChange={(e) => ratio !== null && onSize(clamp({ ...placement, width: Number(e.target.value) }, ratio))}
               className="w-full cursor-pointer rounded-pill accent-primary outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
             />
           </div>

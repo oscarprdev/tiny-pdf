@@ -12,9 +12,19 @@ export interface Placement {
   width: number;
 }
 
+/** Where it was put. The width is null until one is chosen, so that it follows the drawing. */
+export interface Put {
+  x: number;
+  y: number;
+  width: number | null;
+}
+
 // Kept off the far edges, so that rounding never puts the stamp past them.
 const EPSILON = 1e-6;
 const SMALLEST = 0.05;
+// Widths of a drawing that fills the pad, and of the smallest by default, which can still be grabbed.
+const FULL = 0.35;
+const LEAST = 0.08;
 
 const between = (value: number, least: number, most: number) => Math.max(least, Math.min(value, most));
 
@@ -36,9 +46,13 @@ export function clamp({ x, y, width }: Placement, ratio: number): Placement {
   };
 }
 
-/** Where it was put, or near the bottom right until it is moved. */
-export function place(put: Placement | null, ratio: number): Placement {
-  if (put) return clamp(put, ratio);
-  const { width } = clamp({ x: 0, y: 0, width: 0.35 }, ratio);
-  return clamp({ x: 0.94 - width, y: 0.95 - width * ratio, width }, ratio);
+/**
+ * The stamp of a drawing covering span of the pad: where it was put, or near the
+ * bottom right until it is moved.
+ */
+export function place(put: Put | null, ratio: number, span: number): Placement {
+  const width = put?.width ?? Math.max(LEAST, FULL * span);
+  if (put) return clamp({ ...put, width }, ratio);
+  const fits = clamp({ x: 0, y: 0, width }, ratio).width;
+  return clamp({ x: 0.94 - fits, y: 0.95 - fits * ratio, width: fits }, ratio);
 }

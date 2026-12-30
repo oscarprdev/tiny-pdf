@@ -8,6 +8,7 @@ export interface Picture {
   url: string; // a PNG data URL
   width: number;
   height: number;
+  span: number; // how much of the pad's width it covers
 }
 
 export interface Drawing {
@@ -71,5 +72,5 @@ export function toPicture(strokes: readonly Stroke[], color: string): Picture | 
   if (!ctx) return null;
   ctx.translate((margin - left) * scale, (margin - top) * scale);
   paint(ctx, strokes, scale, color);
-  return { url: canvas.toDataURL("image/png"), width: canvas.width, height: canvas.height };
+  return { url: canvas.toDataURL("image/png"), width: canvas.width, height: canvas.height, span: Math.min(1, across) };
 }

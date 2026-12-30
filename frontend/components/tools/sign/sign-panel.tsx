@@ -9,7 +9,7 @@ import { CertificateMode } from "./certificate-mode";
 import { CheckMode } from "./check-mode";
 import { DrawMode, type PagesAnswer } from "./draw-mode";
 import { NO_DRAWING } from "./ink";
-import type { Placement } from "./placement";
+import type { Put } from "./placement";
 
 const MODES = [
   { id: "draw", label: "Draw" },
@@ -30,7 +30,7 @@ export function SignPanel({ pdfId }: { pdfId: string }) {
   const [mode, setMode] = useState<Mode>("draw");
   const [drawing, setDrawing] = useState(NO_DRAWING);
   const [page, setPage] = useState(1);
-  const [placement, setPlacement] = useState<Placement | null>(null);
+  const [placement, setPlacement] = useState<Put | null>(null);
   // Asked for here, so a change of mode doesn't ask again. A failure is an answer too.
   const load = (): Promise<PagesAnswer> =>
     store.pages(pdfId).then(

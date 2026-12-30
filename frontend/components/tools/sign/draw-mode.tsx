@@ -11,7 +11,7 @@ import { displayName } from "@/lib/format";
 import type { Drawing } from "./ink";
 import { NewCopy } from "./new-copy";
 import { PlaceSignature } from "./place-signature";
-import { heightRatio, place, type Placement } from "./placement";
+import { heightRatio, place, type Put } from "./placement";
 import { SignaturePad } from "./signature-pad";
 
 export type PagesAnswer = { pages: Page[] } | { error: string; retry: boolean };
@@ -24,8 +24,8 @@ interface Props {
   onDraw: (drawing: Drawing) => void;
   page: number; // from 1
   onPage: (page: number) => void;
-  placement: Placement | null; // null until it is moved
-  onPlace: (placement: Placement) => void;
+  placement: Put | null; // null until it is moved or sized
+  onPlace: (placement: Put) => void;
 }
 
 type Result = { status: "idle" } | { status: "done"; file: StoredFile } | { status: "error"; message: string };
@@ -55,7 +55,7 @@ function DrawForm({ pdfId, pages: request, onRetry, drawing, onDraw, page, onPag
   const sheet = pages[number - 1];
   const { picture } = drawing;
   const ratio = sheet && picture ? heightRatio(sheet, picture) : null;
-  const shown = ratio === null ? null : place(placement, ratio);
+  const shown = picture && ratio !== null ? place(placement, ratio, picture.span) : null;
 
   const [result, sign, pending] = useActionState(async (): Promise<Result> => {
     if (!picture || !shown) return { status: "idle" };
@@ -110,7 +110,8 @@ function DrawForm({ pdfId, pages: request, onRetry, drawing, onDraw, page, onPag
         picture={picture}
         ratio={ratio}
         placement={shown}
-        onPlace={onPlace}
+        onMove={({ x, y }) => onPlace({ x, y, width: placement?.width ?? null })}
+        onSize={onPlace}
       />
 
       <Button type="submit" disabled={pending || !picture}>
