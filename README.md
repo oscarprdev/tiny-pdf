@@ -1,6 +1,6 @@
 # tiny-pdf
 
-A tiny PDF platform. Upload PDFs, find them in a grid, open one to read it and download it, convert it to a Word document, split it into new PDFs, and merge PDFs into a new one.
+A tiny PDF platform. Upload PDFs, find them in a grid, open one to read it and download it, convert it to a Word document, split it into new PDFs, merge PDFs into a new one, and protect one with a password.
 
 - `frontend/`: Next.js (App Router, React 19) with Tailwind and lucide icons, built as a static export. Dark mode only.
 - `backend/`: Go standard library, plus `github.com/lib/pq` for Postgres. Keeps files in Postgres, or in `backend/data/` when `DATABASE_URL` is not set.
@@ -26,7 +26,7 @@ The dev server listens on `127.0.0.1` only: it forwards `/api` to the backend, s
 | | Guest (not signed in) | Signed-in user | Admin |
 | --- | --- | --- | --- |
 | Upload, open, download, rename, delete | Yes | Yes | Yes |
-| Convert, split, merge, edit documents | Yes | Yes | Yes |
+| Convert, split, merge, protect, edit documents | Yes | Yes | Yes |
 | Where the files are | In their browser (IndexedDB) | Postgres, only their own | Postgres, only their own |
 | Save a copy to the bucket | No | No | Yes |
 
@@ -122,7 +122,7 @@ The screen has three columns:
 
 | Where | What it is for |
 | --- | --- |
-| **Sidebar** (left) | **Overview**, and the **Tools** (Convert, Split, Merge). The tools are greyed out until a PDF is open |
+| **Sidebar** (left) | **Overview**, and the **Tools** (Convert, Split, Merge, Protect). The tools are greyed out until a PDF is open |
 | **Main view** | The overview, or the PDF that is open |
 | **Details** (right) | The options of the chosen tool. Closed on the overview and until a tool is chosen |
 
@@ -169,6 +169,16 @@ With a PDF open, **Compress** in the sidebar makes a **new, smaller PDF** (`repo
 - **Left as they are:** lossless images, JPEG 2000, fax and JBIG2 scans, CMYK, indexed and spot colors, masks (soft mask groups included), images inside the page content, and every image of a PDF whose cross-reference table is broken. Images are not downsampled, and fonts are not subset or merged.
 - **Limits:** 500 pages; images up to 20 megapixels, and 200 megapixels per PDF (the rest stay as they are); 2 minutes, 1 for a guest. Signed and encrypted PDFs are refused, and so is one that qpdf finds errors in.
 - **Nothing to gain:** when the result would not be smaller, no file is made.
+
+### Protect
+
+With a PDF open, **Protect** in the sidebar opens the right panel. It makes a **new PDF** (`report-protected.pdf`), encrypted with AES-256 by qpdf; the original stays as it is, **without protection**. It is open to guests too, takes PDFs of up to 2000 pages, and needs qpdf 11.7 or later on the server.
+
+- A **password to open** keeps the content private: the new PDF can’t be read without it.
+- **Block printing** and **Block changes** (editing, comments, filling in forms) need an **owner password**, which lifts them and has to differ from the password to open. Encryption does not enforce these restrictions: PDF readers are asked to respect them, and a program can ignore them. Without a password to open, anyone can open the PDF.
+- A password takes up to 127 bytes. Passwords are neither stored nor logged, so a forgotten one can’t be recovered. Characters that PDF readers may read differently are turned down by the page.
+- The app shows the new PDF as protected, without its pages: it can be downloaded, renamed and deleted. Removing protection is not offered.
+- The file is rewritten, so a digital signature it had no longer validates in the copy.
 
 ## How it works
 
@@ -219,6 +229,7 @@ Every `/api/pdfs`, `/api/docs` and `/api/me` request needs a session when sign-i
 | `DELETE` | `/api/pdfs/{id}/parts/{n}` | Remove the n-th PDF of a merged document |
 | `GET` | `/api/pdfs/{id}/images/{n}` | An image embedded in the PDF |
 | `POST` | `/api/pdfs/{id}/split` | Make new PDFs from pages: `{"mode": "pages"}` or `{"mode": "ranges", "ranges": "1-3, 5"}`. Replies with the new files; the PDF is not touched |
+| `POST` | `/api/pdfs/{id}/tools/protect` | Make an encrypted copy: `{"openPassword", "ownerPassword", "blockPrinting", "blockChanges"}`, each optional, but at least a password to open or something to block, and blocking needs an owner password that differs. Replies with the new file; needs qpdf (`501` without it) |
 | `POST` | `/api/pdfs/{id}/convert?to=docx` | Create a document from the PDF (a new file, the PDF is not touched) |
 | `GET` | `/api/pdfs/{id}/history` | Versions, newest first |
 | `GET` | `/api/pdfs/{id}/history/{version}` | That version's PDF (`?download=1` for an attachment) |
@@ -268,7 +279,7 @@ A request that fails answers its own status and `{"error"}`. Otherwise the answe
 - A PDF the server writes (merge, combine, an edit) is at most 50 MB, and the files of one split at most 100 MB together (`413`). A file already past that stays readable, renamable and deletable. A split range or a combined PDF can be named only once.
 - With sign-in on, each user keeps up to `USER_QUOTA_MB` (500 MB by default), counting PDFs, documents, pictures and versions. A change that needs more is refused whole (`507`), including its version in the history. Renaming and deleting always work, and nothing is deleted to make room. The check is made by the server process, so several instances sharing a database could let requests arriving at once go past it.
 - Merging appends; the PDFs of a document can be moved or removed as a whole, and splitting makes single pages movable too, but pages cannot be rotated or copied. Bookmarks and named destinations of the added PDF are left behind (its links to its own pages keep working).
-- Encrypted PDFs are rejected. Only FlateDecode streams are decoded, which covers the structural streams of nearly every form.
+- Uploads of encrypted PDFs are refused. A PDF made by Protect is kept: it shows as protected, and can be downloaded, renamed and deleted, but the other tools can’t work on it. Only FlateDecode streams are decoded, which covers the structural streams of nearly every form.
 - Pure XFA forms (no AcroForm fields) have nothing to fill. Hybrid forms get their XFA dropped on the first edit so viewers show the AcroForm values.
 - The page view uses the fonts installed on your computer, so a PDF set in a font you don't have (Calibri on a Mac, for example) shows a similar font. Every character stays in its exact position, and the downloaded PDF uses the real font.
 - Text inside scanned pages is an image and cannot be selected.

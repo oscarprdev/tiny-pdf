@@ -59,7 +59,7 @@ export interface Access {
 export const NO_ACCESS: Access = { admin: false, save: false };
 
 /** API version this UI needs; must match Version in backend/internal/api. */
-export const BACKEND_VERSION = 22;
+export const BACKEND_VERSION = 23;
 
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -75,6 +75,9 @@ export class ApiError extends Error {
 
 /** True when the backend has no such file: it was deleted, or the address is wrong. */
 export const isNotFound = (e: unknown) => e instanceof ApiError && e.status === 404;
+
+/** True when the pages of a PDF can't be shown because it is protected. */
+export const isProtected = (e: unknown) => e instanceof ApiError && e.status === 423;
 
 export const UNREACHABLE = "Can’t reach the server. Check your connection and try again.";
 

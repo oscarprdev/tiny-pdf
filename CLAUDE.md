@@ -59,6 +59,7 @@ backend/                 Go module "tinypdf", go 1.27, stdlib + lib/pq
     guest.go             POST /api/guest: a file request run on the files sent with it, nothing kept
     split.go             split: new PDFs from page ranges or every page (the PDF is only read)
     combine.go           combine: a new PDF made of one PDF followed by others (the PDFs are only read)
+    protect.go           tool: an encrypted copy of a PDF, made by qpdf (passwords only in its secret file)
     manage.go            rename (PATCH: the name is part of the id, so the file moves) and delete of documents
     history.go           versions stored as history/<id>/<unixms>-<kind>.pdf
 frontend/                Next.js 16 (App Router) + Tailwind v4, static export; `next dev` proxies /api to :8080
@@ -68,7 +69,7 @@ frontend/                Next.js 16 (App Router) + Tailwind v4, static export; `
   components/overview/   upload-zone, library (search + sort + grid), file-card (⋯ menu), file-dialogs (edit name, save to bucket, delete)
   components/pdf/        pdf-view (pages as SVG, download)
   components/doc/        doc-view (loads a document), doc-editor (header, toolbar, sheet), doc-sheet (the contenteditable), doc-toolbar, use-autosave
-  components/tools/      the right-panel body of each tool (convert-panel, split-panel, merge-panel)
+  components/tools/      the right-panel body of each tool (convert-panel, split-panel, merge-panel, protect-panel)
   components/ui/         button, input, skeleton, spinner, empty/error state, rail-tip, menu (popover API), dialog (<dialog> showModal)
   components/files-provider.tsx   the list request, read with use() under <Suspense>
   components/download-button.tsx  Download, for a PDF or a document, with its error

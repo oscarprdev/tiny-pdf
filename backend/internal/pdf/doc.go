@@ -11,8 +11,9 @@ import (
 	"strconv"
 )
 
-// ErrEncrypted is returned for password-protected/encrypted files.
-var ErrEncrypted = errors.New("pdf: encrypted PDFs are not supported")
+// ErrEncrypted is returned for password-protected/encrypted files. Its text is
+// shown to people as it is.
+var ErrEncrypted = errors.New("This PDF is protected, so its pages can’t be read here.")
 
 type xrefEntry struct {
 	typ      int // 0 free, 1 in file, 2 inside an object stream
@@ -47,14 +48,17 @@ func Open(data []byte) (*Doc, error) {
 	}
 	d := &Doc{data: data}
 	d.reset()
-	if err := d.loadXref(); err != nil || d.dict(d.trailer["Root"]) == nil {
+	err := d.loadXref()
+	// The catalog of an encrypted file may be in an object stream, which can't
+	// be read without the key, so this is asked before looking for it.
+	if err == nil && d.trailer["Encrypt"] != nil {
+		return nil, ErrEncrypted
+	}
+	if err != nil || d.dict(d.trailer["Root"]) == nil {
 		d.reset()
 		if err := d.reconstruct(); err != nil {
 			return nil, err
 		}
-	}
-	if _, ok := d.trailer["Encrypt"]; ok {
-		return nil, ErrEncrypted
 	}
 	return d, nil
 }
@@ -371,8 +375,13 @@ func (d *Doc) reconstruct() error {
 		nums = append(nums, n)
 	}
 	sort.Ints(nums)
+	encrypted := false
 	for _, n := range nums { // objects living inside object streams
-		if s, ok := d.object(n).(*Stream); ok && s.Dict["Type"] == Name("ObjStm") {
+		s, ok := d.object(n).(*Stream)
+		if ok && s.Dict["Type"] == Name("XRef") && s.Dict["Encrypt"] != nil {
+			encrypted = true // the dictionary of this stream is the trailer
+		}
+		if ok && s.Dict["Type"] == Name("ObjStm") {
 			if os := d.loadObjStm(n); os != nil {
 				for i, on := range os.nums {
 					if _, exists := d.xref[on]; !exists && on >= 0 && on <= maxObjectNum {
@@ -387,6 +396,9 @@ func (d *Doc) reconstruct() error {
 		if t, err := p.parse(); err == nil {
 			d.trailer, _ = t.(Dict)
 		}
+	}
+	if encrypted || d.trailer["Encrypt"] != nil {
+		return ErrEncrypted // before a new trailer is made up, which wouldn't say so
 	}
 	if d.dict(d.trailer["Root"]) == nil {
 		for _, n := range nums {
