@@ -21,6 +21,10 @@ const (
 	copiedValue     = 16       // bytes one value of a copied list or dictionary counts as, about what it holds
 )
 
+// maxSearched is the bytes of content all the pages of a document may have when
+// they are looked through, repeats included. A variable, so tests can lower it.
+var maxSearched = 512 << 20
+
 var errTooDeep = errors.New("pdf: objects nested too deeply")
 var errTooBig = errors.New("pdf: stream too large")
 var errBadXref = errors.New("pdf: bad cross-reference table")

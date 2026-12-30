@@ -31,7 +31,7 @@ const busy = "The server is busy with other files. Try again in a moment."
 
 // Version is bumped whenever the frontend needs new endpoints, so the UI
 // can tell when it is talking to an older backend that is still running.
-const Version = 27
+const Version = 28
 
 var (
 	validID = regexp.MustCompile(`^[0-9]+-[A-Za-z0-9._-]+\.pdf$`)

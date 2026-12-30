@@ -114,6 +114,15 @@ const (
 	toolGrace = 30 * time.Second
 )
 
+// OCR (ocr.go). A page at 300 dots per inch takes Tesseract a few seconds, so
+// that many pages leave room within maxToolTime.
+const (
+	maxOCRPages = 20               // pages without text, recognized by one request
+	ocrDPI      = 300.0            // of the picture of a page that is read
+	minOCRDPI   = 100.0            // a page too large for this at maxPictureSide is refused
+	ocrPageTime = 90 * time.Second // for one run of a program, on one page
+)
+
 // The processes of the tools that run programs. They come on top of the others,
 // which view and edit, and each has a program beside it (native.Limits).
 const (

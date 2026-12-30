@@ -12,7 +12,7 @@ The shared demo account is gone from the app, but it may still exist in Auth Man
 
 ## Railway
 
-1. **Create the project**: “New Project” → “Deploy from GitHub repo” → your `tiny-pdf` repository. Railway builds the Dockerfile.
+1. **Create the project**: “New Project” → “Deploy from GitHub repo” → your `tiny-pdf` repository. `railway.json` tells Railway to build the Dockerfile.
 
 2. **Add Postgres** to the project (“New” → “Database” → “PostgreSQL”).
 
@@ -31,9 +31,40 @@ The shared demo account is gone from the app, but it may still exist in Auth Man
 
 4. **Set up Auth Manager**: register the app with `https://tiny-pdf-production.up.railway.app` as an origin. For admins, define a role called `admin` for tiny-pdf (under **Roles**) and give it to your user's membership.
 
-5. **Deploy**. Railway deploys on every push to `main`. The log should say `listening on :8080 (storage postgres)`. If it says `local development mode`, a variable is missing.
+5. **Deploy**. Whether a push to `main` deploys by itself is a setting of the Railway service that nothing in this repo sets: check it there. The log should say `listening on :8080 (storage postgres)`. If it says `local development mode`, a variable is missing.
 
-Railway’s proxy gives the client’s address in `X-Real-IP`, which the per-client limits use with nothing to set. See “Client addresses” in the README.
+On Railway the per-client limits take the client’s address from `X-Real-IP`, with nothing to set. That Railway’s proxy puts the right address there is its behaviour, which nothing in this repo can check. See “Client addresses” in the README.
+
+## What the image needs
+
+The [Dockerfile](Dockerfile) builds the whole service. Its last stage is Debian (`trixie-slim`), for a Poppler that is built with NSS and so can sign, and holds:
+
+| Packages | For |
+| --- | --- |
+| `libreoffice-{writer,calc,impress,draw}-nogui` | PDF to PowerPoint, Office and HTML files to PDF |
+| `tesseract-ocr` with `-eng`, `-spa`, `-osd` | OCR in English and Spanish |
+| `poppler-utils`, `poppler-data` | Pictures of pages, OCR, signatures |
+| `libnss3-tools` | Certificates for signing |
+| `qpdf` | Compress, Protect |
+| `fontconfig` and the Liberation, DejaVu, Carlito, Caladea and Noto fonts | What LibreOffice and Poppler draw text with |
+
+A new OCR language needs its package here and its code in `backend/internal/api/ocr.go` and the OCR panel.
+
+Give it memory for the worst case you expect: see “Limits” in the README. Each program runs in a folder under `/tmp`, which needs more than 256 MB free.
+
+### Why the server runs as root
+
+The files the tools read come from anyone, and LibreOffice, Poppler and the others are large programs. As root, the server gives every run of one a user of its own (an id from 20000 to 59999) with no rights: the server’s files and processes, and those of other runs, are closed to it. That takes the right to change owners and users, which a container has unless it was taken away. There is no `USER` line in the Dockerfile on purpose.
+
+### What the sandbox relies on
+
+On Linux (amd64 or arm64), see `backend/internal/native`:
+
+- **seccomp**, always: it closes the network and the parts of the kernel no tool needs.
+- **A user of its own** (the server is root) **or Landlock** (kernel 5.19 or later), at least one, and both where possible: Landlock lets a run open only the system’s programs and its own folder.
+- **Limits** on time, memory, processes and output, watched by a process beside the tool.
+
+At start the server tries the sandbox. Where it can’t be made it logs `the tools that need a program are off: …`, runs none of them, and the rest of the app works; `GET /api/health` then lists those tools as not available. Whether a hosting platform allows all of this has to be checked there, with that log line and that answer.
 
 ## Local build and run with Docker
 

@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"tinypdf/internal/native"
+	"tinypdf/internal/pdf"
 )
 
 // zipped is what is in a zip, by name.
@@ -133,6 +134,27 @@ func TestPicturesThatTakeTooMuchSayWhatToDo(t *testing.T) {
 			t.Errorf("%s: %s", name, body)
 		}
 		maxPDFSize = most
+	}
+}
+
+// LibreOffice paints the text a PDF hides, as that of a recognized scan, so it
+// is handed the PDF without it.
+func TestSlidesLeaveHiddenTextOut(t *testing.T) {
+	slide := map[string][]byte{"a.pptx": pack(map[string]string{"ppt/slides/slide1.xml": "x"}, nil)}
+	c, job := drawingServer(t, "ida-convert", slide, nil)
+	c.converted(upload(c, "scan", textLayer("BT 3 Tr /F 24 Tf 72 692 Td (Hello scan) Tj ET")), "pptx")
+	d, err := pdf.Open(job.Files["a.pdf"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _, err := d.PagesWithoutText(t.Context(), 0); err != nil || len(got) != 1 {
+		t.Errorf("LibreOffice was handed the hidden text: pages without text = %v", got)
+	}
+
+	shown := textLayer("BT /F 24 Tf 72 692 Td (Hello) Tj ET")
+	c.converted(upload(c, "shown", shown), "pptx")
+	if !bytes.Equal(job.Files["a.pdf"], shown) {
+		t.Error("a PDF that hides no text was rewritten")
 	}
 }
 

@@ -1,9 +1,9 @@
 # tiny-pdf
 
-A tiny PDF platform. Upload PDFs, find them in a grid, open one to read it and download it, convert it to Word, Excel, PowerPoint, HTML or pictures (and those to PDF), organize its pages, split it into new PDFs, merge PDFs into a new one, protect one with a password, sign one, and watermark its pages.
+A tiny PDF platform. Upload PDFs, find them in a grid, open one to read it and download it, convert it to Word, Excel, PowerPoint, HTML or pictures (and those to PDF), compress it, organize its pages, split it into new PDFs, merge PDFs into a new one, protect one with a password, sign one, watermark its pages, and recognize the text of a scan (OCR).
 
 - `frontend/`: Next.js (App Router, React 19) with Tailwind and lucide icons, built as a static export. Dark mode only.
-- `backend/`: Go standard library, plus `github.com/lib/pq` for Postgres. Keeps files in Postgres, or in `backend/data/` when `DATABASE_URL` is not set.
+- `backend/`: Go standard library, plus `github.com/lib/pq` for Postgres. Keeps files in Postgres, or in `backend/data/` when `DATABASE_URL` is not set. Some tools run [other programs](#programs-for-the-tools).
 
 ## Quick start
 
@@ -21,17 +21,50 @@ The dev server listens on `127.0.0.1` only: it forwards `/api` to the backend, s
 
 `make help` lists the other targets (`test`, `build`, `start`, ...).
 
+### Programs for the tools
+
+Some tools run a program that Go can’t replace. None is needed to start the app: a tool whose program is missing shows as not available and answers `501`.
+
+| Program | Used by |
+| --- | --- |
+| [LibreOffice](https://www.libreoffice.org) | PDF to PowerPoint, and Office and HTML files to PDF |
+| [Tesseract](https://github.com/tesseract-ocr/tesseract), with its `eng` and `spa` data | OCR |
+| [Poppler](https://poppler.freedesktop.org) (`pdftoppm`, `pdfsig`) | Pictures of pages, OCR, certificate signing and checking |
+| [qpdf](https://qpdf.sourceforge.io), 11.7 or later | Compress, Protect |
+| NSS tools (`certutil`, `pk12util`) | Certificate signing and checking |
+
+On macOS, with [Homebrew](https://brew.sh):
+
+```sh
+brew install --cask libreoffice
+brew install tesseract tesseract-lang poppler qpdf nss
+```
+
+On Debian, the packages the [Dockerfile](Dockerfile) installs:
+
+```sh
+sudo apt-get install libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui libreoffice-draw-nogui \
+  tesseract-ocr tesseract-ocr-eng tesseract-ocr-spa tesseract-ocr-osd poppler-utils poppler-data libnss3-tools qpdf \
+  fontconfig fonts-liberation fonts-dejavu-core fonts-crosextra-carlito fonts-crosextra-caladea fonts-noto-core
+```
+
+Protect needs qpdf 11.7 or later. The image takes it from Debian trixie; the package of an older release of a distribution may be earlier than that, so check with `qpdf --version`.
+
+Programs are looked for in `/usr/bin`, `/usr/local/bin` and `/opt/homebrew/bin`, and LibreOffice in `/usr/lib/libreoffice`, `/opt/libreoffice`, `/usr/bin` and `/Applications`, never through `PATH`. They run in a sandbox: macOS’s `sandbox-exec`, or on Linux (amd64 or arm64) seccomp together with a user of its own (the server runs as root) or Landlock (kernel 5.19 or later). Where no sandbox can be made, as on any other system, the server logs “the tools that need a program are off” and runs none.
+
+`make test` skips the tests that need a program you don’t have. The CI job `image` runs them all in the Docker image.
+
 ## Who can do what
 
 | | Guest (not signed in) | Signed-in user | Admin |
 | --- | --- | --- | --- |
 | Upload, open, download, rename, delete | Yes | Yes | Yes |
-| Convert a PDF to Word, organize, split, merge, protect, sign, watermark, edit documents | Yes | Yes | Yes |
-| Every other conversion, from and to PDF | No | Yes | Yes |
+| Convert a PDF to Word, compress, organize, split, merge, protect, sign, watermark, edit documents | Yes | Yes | Yes |
+| Every other conversion, from and to PDF, and OCR | No | Yes | Yes |
 | Where the files are | In their browser (IndexedDB) | Postgres, only their own | Postgres, only their own |
 | Save a copy to the bucket | No | No | Yes |
 
-The backend enforces this; the UI only follows. An **admin** is someone whose role in Auth Manager is exactly `admin`.
+The backend enforces this; the UI only follows. Without sign-in set up, the single local user may use every tool. An **admin** is someone whose role in Auth Manager is exactly `admin`.
 
 **Guest mode.** The sign-in page has **Continue as guest**. A guest's files stay in this browser and are not moved into an account on sign-in. Clearing the browser's site data deletes them, and anyone using the same browser profile can see them. To work on a file, the page sends it to the backend, which answers and keeps nothing (see `/api/guest` below). Guest mode exists only when sign-in is set up.
 
@@ -123,15 +156,37 @@ The screen has three columns:
 
 | Where | What it is for |
 | --- | --- |
-| **Sidebar** (left) | **Overview**, and the **Tools** (Convert, Organize, Split, Merge, Protect, Sign, Watermark). The tools are greyed out until a PDF is open |
+| **Sidebar** (left) | **Overview**, and the **Tools** (Convert, Compress, Organize, Split, Merge, Protect, Sign, Watermark, OCR). The tools are greyed out until a PDF is open |
 | **Main view** | The overview, or the PDF that is open |
 | **Details** (right) | The options of the chosen tool. Closed on the overview and until a tool is chosen |
 
 Below `lg` (1024 px) the sidebar shrinks to icons, with a label on hover and focus, and below `xl` (1280 px) the details float over the main view.
 
+### Tools at a glance
+
+| Tool | Guests | Programs | Pages, at most | Time (signed in / guest) |
+| --- | --- | --- | --- | --- |
+| PDF to Word | Yes | none | no limit of its own | 60 s / 30 s |
+| PDF to Excel, HTML | No | none | 500 | 45 s |
+| PDF to JPG, PNG | No | Poppler | 100 | 3 min |
+| PDF to PowerPoint | No | LibreOffice | 100 | 4 min |
+| Office or HTML file to PDF | No | LibreOffice | not counted | 2 min |
+| JPG or PNG to PDF | No | none | 1 | 45 s |
+| Compress | Yes | qpdf | 500 | 2 min / 1 min |
+| Organize | Yes | none | 500 | 45 s / 25 s |
+| Split, Merge | Yes | none | no limit of their own | 60 s / 30 s |
+| Protect | Yes | qpdf | 2000 | 1 min |
+| Sign: draw | Yes | none | 2000 | 45 s / 25 s |
+| Sign: certificate | Yes | Poppler, NSS tools | 2000 | 1 min |
+| Sign: check | Yes | Poppler, NSS tools | 2000 | 1 min |
+| Watermark | Yes | none | 500 | 45 s / 25 s |
+| OCR | No | Poppler, Tesseract | 500, of which 20 without text | 4 min |
+
+A tool takes a PDF of up to 50 MB. Signed in, the PDF is already on the server and the request carries the options, or the file to turn into a PDF, in at most 25 MB. A guest’s request carries the files along with the options, in at most 64 MB. Each tool has its own section below, and [Limits](#limits) has those shared by all.
+
 ### Overview
 
-A box to drop files on, or to choose from your computer (one after the other), and below it a grid of every file: the PDFs and what was made from them. A PDF is kept as it is; a Word, Excel, PowerPoint, HTML, JPG or PNG file becomes a new PDF, and is not kept itself (see [Convert](#convert)). Search by name and sort by date, name or size above the grid. Click a PDF or a Word document to open it; any other file is downloaded.
+A box to drop files on, or to choose from your computer (one after the other), and below it a grid of every file: the PDFs and what was made from them. A PDF is kept as it is; for someone signed in, a Word, Excel, PowerPoint, HTML, JPG or PNG file becomes a new PDF, and is not kept itself (see [Convert](#convert)). Search by name and sort by date, name or size above the grid. Click a PDF or a Word document to open it; any other file is downloaded.
 
 Each card has a **⋯** menu in its corner (on hover or focus): **Edit** gives the file a new name, **Delete** removes it after asking, and, for admins only, **Save** puts a copy (a document as `.docx`) at the root of your my-r2-bucket service under its name, after asking. A name that is already there asks again before replacing it. Save needs `BUCKET_URL` and `BUCKET_API_KEY`; without them it shows as “Not set up”.
 
@@ -164,7 +219,7 @@ A PDF only says where each piece of text goes, so Word and HTML guess the paragr
 - **Who:** PDF to Word is open to everyone. The rest needs a signed-in user, or an app without sign-in.
 - **Safety:** nothing a file links to is loaded, from the network or the server, and macros never run: a file that has them is refused. So are files with a password.
 - **Not taken:** `.doc`, `.xls`, `.ppt`, files with macros (`.docm`, `.xlsm`, `.pptm`), and WebP, HEIC, TIFF and GIF pictures.
-- **Limits:** 25 MB for a sent file and 50 MB for a result; 500 pages, or 100 to make slides or pictures; an Office file up to 250 MB unpacked; a JPG up to 100 megapixels, and a PNG up to 40 and 30,000 pixels on a side. In HTML, a picture counts each time it shows. Office files get 2 minutes, pictures of pages 3 and slides 4.
+- **Limits:** 25 MB for a sent file and 50 MB for a result; 500 pages, or 100 to make slides or pictures (PDF to Word has no page limit of its own); an Office file up to 250 MB unpacked; a JPG up to 100 megapixels, and a PNG up to 40 and 30,000 pixels on a side. In HTML, a picture counts each time it shows. Office files get 2 minutes, pictures of pages 3 and slides 4.
 - **Programs:** slides, Office files and HTML need LibreOffice, and pictures of pages need Poppler. Without one, those formats show as not available.
 
 ### A document
@@ -229,6 +284,20 @@ With a PDF open, **Watermark** in the sidebar makes a **new PDF** (`report-water
 - **In the new PDF**, comments and form fields are drawn over the mark, as over the rest of the page. Digital signatures do not verify, accessibility tags are lost, XFA is dropped, and the text that was on the pages can no longer be changed with the text-edit API.
 - **Watermarking again** adds a mark over the ones already there.
 
+### OCR
+
+With a PDF open, **OCR** in the sidebar makes a **new PDF** (`report-ocr.pdf`) whose scanned text can be selected and searched. Choose **English**, **Spanish** or both. The pages look as they did: an invisible layer of text is laid over them, and the PDF is never changed. It needs a signed-in user, or an app without sign-in.
+
+It is `POST /api/pdfs/{id}/tools/ocr` with `{"languages": ["eng", "spa"]}` (English without a body), which answers `{"files", "info": {"pages", "recognized", "skipped", "empty", "unread"}}`. It needs [Tesseract](https://github.com/tesseract-ocr/tesseract) and [Poppler](https://poppler.freedesktop.org) on the server.
+
+- **Which pages:** those that write no text of their own. A page that already has text is left as it is, even if it also has a scanned picture with words in it. Text only in comments, stamps or filled form fields does not count, and neither does a watermark added by this app. A page that shows no text and can’t be read whole (packed in a way the engine doesn’t read, or holding more than it takes) is left as it is and reported as unread. When there is nothing to add, no file is made.
+- **Limits:** 20 pages without text at a time, in a PDF of up to 500 pages and 50 MB (the new one too). Pages are read at 300 dots per inch, fewer for a very large page, and one over 50 inches on a side is refused. So is a PDF whose pages unpack to more than 512 MB of content together, here and when making slides. Each step on a page gets 90 seconds and the whole request 4 minutes. A slow server or dense pages can run out of that time: split the PDF first.
+- **Signed PDFs:** the new file doesn’t carry a valid signature, so it asks first. See [Signed PDFs](#signed-pdfs).
+- **Accuracy** depends on the scan: turned, faint or handwritten text is often read badly or not at all.
+- **Word and HTML** made from the new PDF have the recognized text. A picture that covers at least 85% of a page with text is left out of them, as it would only repeat the text; a smaller one, like a scan with wide margins or one cut into strips, stays along with the text. **Slides** keep the page as it looks and leave the hidden text out.
+- **In the app**, the page view draws JPEG pictures and most lossless (Flate) or uncompressed ones. It does not draw stencil masks (`ImageMask`), pictures written inside the page content, or other packings like fax or JBIG2, and some color spaces are drawn wrong or not at all. A scan stored in one of those ways shows as a blank page there with its text still selectable; other PDF readers show it.
+- **Searching** the library looks at file names, not at the text inside them.
+
 ## How it works
 
 1. An upload is stored as `<timestamp>-<name>.pdf`. A conversion is stored as `docs/<timestamp>-<name>.docx.json` (the text as blocks of styled runs) with its pictures in `docs/<id>/`, and the `.docx` file is written from it on download. Any other format is stored as it is, at `files/<timestamp>-<name>.<ext>`, without versions.
@@ -257,7 +326,7 @@ Every `/api/pdfs`, `/api/docs`, `/api/files`, `/api/tools` and `/api/me` request
 
 | Method | Path | |
 | --- | --- | --- |
-| `GET` | `/api/health` | Public: version, storage kind, where to sign in |
+| `GET` | `/api/health` | Public: version, storage kind, where to sign in, and for each tool whether guests may use it and whether the server has its programs |
 | `GET` | `/api/me` | `{"admin", "save"}`: `save` is true for an admin when the bucket is set up |
 | `POST` | `/api/guest` | Public: runs one request on the files sent with it (below) |
 | `GET` | `/api/pdfs` | List PDFs, newest first |
@@ -277,6 +346,7 @@ Every `/api/pdfs`, `/api/docs`, `/api/files`, `/api/tools` and `/api/me` request
 | `POST` | `/api/pdfs/{id}/parts/{n}/split` | Make each page of the n-th PDF a PDF of its own |
 | `DELETE` | `/api/pdfs/{id}/parts/{n}` | Remove the n-th PDF of a merged document |
 | `GET` | `/api/pdfs/{id}/images/{n}` | An image embedded in the PDF |
+| `POST` | `/api/pdfs/{id}/tools/compress` | Make a smaller copy. Needs qpdf (`501` without it). See [Compress](#compress) |
 | `POST` | `/api/pdfs/{id}/tools/organize` | Make a new PDF of the pages in the order given: `{"pages": [{"page": 3}, {"page": 1, "rotate": 90}]}` (from 1, turned clockwise; up to 500). The PDF is not touched |
 | `POST` | `/api/pdfs/{id}/tools/watermark` | Make a watermarked copy: `{"text"}` or `{"image"}` (a PNG or JPEG in base64), and optionally `position` (`top-left` … `center` … `bottom-right`), `size`, `opacity` and `rotation`. The PDF is not touched |
 | `POST` | `/api/pdfs/{id}/split` | Make new PDFs from pages: `{"mode": "pages"}` or `{"mode": "ranges", "ranges": "1-3, 5"}`. Replies with the new files; the PDF is not touched |
@@ -284,6 +354,7 @@ Every `/api/pdfs`, `/api/docs`, `/api/files`, `/api/tools` and `/api/me` request
 | `POST` | `/api/pdfs/{id}/tools/sign-draw` | Make a copy with a drawn signature: `{"page", "x", "y", "width", "image"}`, page from 1, the place as fractions of the page as shown, the image a base64 PNG. Replies with the new file |
 | `POST` | `/api/pdfs/{id}/tools/sign-check` | Check the digital signatures: `{"files": [], "info": {"signatures": [{"signer", "subject", "date", "integrity", "changedAfter", "certificate"}], "empty"}}`, where `integrity` is `intact`, `altered`, `invalid` or `unknown`, `changedAfter` is `null` when it can’t be told and `certificate` is `expired` or `not-verified`. Needs `pdfsig` and `certutil` (`501` without them) |
 | `POST` | `/api/pdfs/{id}/tools/sign` | Sign a copy with a certificate: `{"certificate", "password"}`, the certificate a base64 `.p12` or `.pfx`. Replies with the new file and `"info": {"signer", "date"}`. Needs `pdfsig`, `certutil` and `pk12util` (`501` without them) |
+| `POST` | `/api/pdfs/{id}/tools/ocr` | Make a copy of a scanned PDF with selectable text: `{"languages"}`, any of `eng` and `spa`. Not for guests (`403`); needs Tesseract and Poppler (`501` without them). See [OCR](#ocr) |
 | `POST` | `/api/pdfs/{id}/convert?to=docx` | Create a document from the PDF (a new file, the PDF is not touched) |
 | `POST` | `/api/pdfs/{id}/convert?to={ext}` | The same for `xlsx`, `pptx`, `html`, `png` or `jpg`. Not for guests (`403`). Replies `{"files": [file]}`, a file of `/api/files` |
 | `POST` | `/api/tools/office-to-pdf?name=a.docx` | Make a PDF from a `.docx`, `.xlsx`, `.pptx` or `.html` file. Not for guests (`403`). The body is `{}` and a line break, then the file. Replies `{"files": [file]}` with the new PDF |
@@ -315,7 +386,7 @@ The limits “for one client” are counted by the caller’s address (its `/64`
 | --- | --- |
 | `CLIENT_IP_HEADER` | Header in which a proxy you trust puts the caller’s address. Empty: `X-Real-IP` on Railway (when `RAILWAY_ENVIRONMENT_NAME` is set), else the address of the connection and no header is believed |
 
-Railway documents `X-Real-IP` as the client’s address but does not say that a value the client sends is overwritten, so every per-client limit also has a limit for everyone together.
+That `X-Real-IP` holds the client’s address, and not a value the client sent, is behaviour of Railway’s proxy that nothing in this repo can check, so every per-client limit also has a limit for everyone together.
 
 ### Guest requests
 
@@ -327,6 +398,8 @@ Railway documents `X-Real-IP` as the client’s address but does not say that a 
 | `body` | Its body, if it has one |
 | `file:<key>` | Each stored file it reads: `<id>.pdf`, `docs/<id>.json`, `docs/<id>/<picture>` |
 
+A request that runs a tool also names it in the address, like `/api/guest?tool=compress`; a tool that guests may not use answers `403`.
+
 A request that fails answers its own status and `{"error"}`. Otherwise the answer is `multipart/form-data`: `result` (the response), a `file:<key>` for every file made or changed, and `deleted` (a JSON array of keys). Nothing is stored, no file names or contents are logged, and the bucket is out of reach.
 
 ## Limits
@@ -335,13 +408,15 @@ A request that fails answers its own status and `{"error"}`. Otherwise the answe
 - Each guest request is worked on by a short-lived process of its own (the same binary, with an empty environment), two at a time. A request waits up to 30 seconds for a free one (`503`), and the work is stopped after another 30 seconds or past 512 MB of memory (`422`); the server carries on.
 - A signed-in user’s work on the inside of a PDF (viewing, filling, editing, merging, combining, splitting, converting, checking an upload) runs in a process of its own too, with an empty environment: no database credentials, no user id, no bucket. Two run at a time, one per user. A request waits up to 30 seconds for a free one (`503`), and the work is stopped after 60 seconds or past 768 MB of memory (`422`); the server carries on. These are separate from the guests’ processes. There is no limit on how often a user asks.
 - One user’s changes run one at a time and never wait for another user’s. The server holds the bodies of at most six signed-in uploads or changes at once, two for one user (`503`).
-- Transfers must keep moving, or the connection is cut. A guest’s request: never silent for 15 seconds, at least 64 KB/s on average after the first 10, and done in 5 minutes. A signed-in upload or change: the same with 32 KB/s and 10 minutes. A reply: never stuck for a minute, at least 32 KB/s, and done in 12 minutes. A proxy in front has limits of its own (Railway wants an upload finished within 5 minutes).
+- The tools that run a program have processes of their own, apart from those above. For signed-in users two run at a time, one per user; a request waits up to 30 seconds for one (`503`) and gets the time of its tool and 30 seconds more. Guests share one, hold two requests at once (`503`), one for one client (`429`), and get at most a minute.
+- One run of a program may use 512 MB of memory and write 100 MB, and LibreOffice 1 GB; for a guest, 512 MB and 64 MB. Each runs in a folder of its own under `/tmp`, which is removed afterwards, and is stopped if less than 256 MB of disk would be left.
+- Transfers must keep moving, or the connection is cut. A guest’s request: never silent for 15 seconds, at least 64 KB/s on average after the first 10, and done in 5 minutes. A signed-in upload or change: the same with 32 KB/s and 10 minutes. A reply: never stuck for a minute, at least 32 KB/s, and done in 12 minutes. A proxy in front, like Railway’s, has limits of its own that this repo neither sets nor can check: look up how long yours lets an upload take.
 - The server takes 512 connections at once, gives up on request headers after 10 seconds and on an idle connection after 90, and no request is read or answered for longer than 12 minutes.
-- Worst-case memory is about 1.5 GB for guests (four requests of 64 MB with their replies of 64 MB, plus two processes of 512 MB) and 1.7 GB for signed-in work (six bodies of 25 MB, plus two processes of 768 MB), a little more while a reply is being collected. On top of that, signed-in downloads and pages are held while they are read: their time is limited, their number only by the connection limit.
+- Worst-case memory is about 1.5 GB for guests (four requests of 64 MB with their replies of 64 MB, plus two processes of 512 MB) and 1.7 GB for signed-in work (six bodies of 25 MB, plus two processes of 768 MB), a little more while a reply is being collected. The tools that run programs come on top: up to about 3.5 GB for two signed-in runs of LibreOffice (768 MB for each process and 1 GB for the program) and 1 GB for a guest’s. On top of that, signed-in downloads and pages are held while they are read: their time is limited, their number only by the connection limit.
 - A PDF the server writes (merge, combine, an edit) is at most 50 MB, and the files of one split at most 100 MB together (`413`). A file already past that stays readable, renamable and deletable. A split range or a combined PDF can be named only once.
 - With sign-in on, each user keeps up to `USER_QUOTA_MB` (500 MB by default), counting PDFs, documents, pictures, converted files and versions. A change that needs more is refused whole (`507`), including its version in the history. Renaming and deleting always work, and nothing is deleted to make room. The check is made by the server process, so several instances sharing a database could let requests arriving at once go past it.
 - Merging appends; the PDFs of a document can be moved or removed as a whole, and splitting makes single pages movable too; to rotate or copy pages, use Organize, which makes a new PDF. Bookmarks and named destinations of the added PDF are left behind (its links to its own pages keep working).
 - Uploads of encrypted PDFs are refused. A PDF made by Protect is kept: it shows as protected, and can be downloaded, renamed and deleted, but the other tools can’t work on it. Only FlateDecode streams are decoded, which covers the structural streams of nearly every form.
 - Pure XFA forms (no AcroForm fields) have nothing to fill. Hybrid forms get their XFA dropped on the first edit so viewers show the AcroForm values.
 - The page view uses the fonts installed on your computer, so a PDF set in a font you don't have (Calibri on a Mac, for example) shows a similar font. Every character stays in its exact position, and the downloaded PDF uses the real font.
-- Text inside scanned pages is an image and cannot be selected.
+- Text inside scanned pages is an image and cannot be selected until [OCR](#ocr) adds it.

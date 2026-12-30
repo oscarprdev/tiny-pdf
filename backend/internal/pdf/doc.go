@@ -414,7 +414,11 @@ func (d *Doc) reconstruct() error {
 }
 
 // decode applies the stream's filters (only FlateDecode is supported).
-func (d *Doc) decode(s *Stream) ([]byte, error) {
+func (d *Doc) decode(s *Stream) ([]byte, error) { return d.unpack(s, false) }
+
+// unpack is decode, which also takes apart the filters that spell bytes in ASCII
+// when spelled is set.
+func (d *Doc) unpack(s *Stream, spelled bool) ([]byte, error) {
 	var filters Array
 	switch f := d.Resolve(s.Dict["Filter"]).(type) {
 	case Name:
@@ -425,8 +429,13 @@ func (d *Doc) decode(s *Stream) ([]byte, error) {
 	parms := d.Resolve(s.Dict["DecodeParms"])
 	data := s.Data
 	for i, f := range filters {
-		switch d.Resolve(f) {
-		case Name("FlateDecode"), Name("Fl"):
+		var err error
+		switch name := d.Resolve(f); {
+		case spelled && (name == Name("ASCII85Decode") || name == Name("A85")):
+			data, err = unascii85(data)
+		case spelled && (name == Name("ASCIIHexDecode") || name == Name("AHx")):
+			data, err = unasciiHex(data)
+		case name == Name("FlateDecode") || name == Name("Fl"):
 			r, err := zlib.NewReader(bytes.NewReader(data))
 			if err != nil {
 				return nil, err
@@ -441,6 +450,9 @@ func (d *Doc) decode(s *Stream) ([]byte, error) {
 			data = out
 		default:
 			return nil, fmt.Errorf("pdf: unsupported filter %v", f)
+		}
+		if err != nil {
+			return nil, err
 		}
 		var parm Dict
 		if a, ok := parms.(Array); ok && i < len(a) {
