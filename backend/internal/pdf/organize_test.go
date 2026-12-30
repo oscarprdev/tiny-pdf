@@ -442,7 +442,7 @@ func TestOrganizeBoundsWhatCopiesMultiply(t *testing.T) {
 		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
 		"<< /Type /Page /Parent 2 0 R /Annots [" + strings.Join(refs, " ") + "] >>",
 	}, objs...)...)
-	if _, err := mustOpen(t, many).Organize(copies(maxCopiedAnnots/100 + 1)); !errors.Is(err, ErrTooMuchToRepeat) {
+	if _, err := mustOpen(t, many).Organize(copies(maxCopiedAnnots/100 + 2)); !errors.Is(err, ErrTooMuchToRepeat) {
 		t.Errorf("many annotations: %v", err)
 	}
 	if _, err := mustOpen(t, many).Organize(copies(3)); err != nil {
@@ -636,5 +636,57 @@ func TestOrganizeTakesAWidgetOnce(t *testing.T) {
 	fields := got.array(got.acroForm()["Fields"])
 	if len(fields) != 1 || len(got.array(got.dict(fields[0])["Kids"])) != 500 {
 		t.Errorf("fields = %d", len(fields))
+	}
+}
+
+// linkedPDF has pages of links. Each page has a list of its own, or all of them
+// list the annotations of the first.
+func linkedPDF(pages, links int, shared bool) []byte {
+	var kids []string
+	objs := []string{"<< /Type /Catalog /Pages 2 0 R >>", ""}
+	list := ""
+	for range pages {
+		page := len(objs) + 1
+		kids = append(kids, strconv.Itoa(page)+" 0 R")
+		var annots []string
+		if !shared || list == "" {
+			for i := range links {
+				annots = append(annots, strconv.Itoa(page+1+i)+" 0 R")
+			}
+			list = strings.Join(annots, " ")
+		}
+		objs = append(objs, "<< /Type /Page /Parent 2 0 R /Annots ["+list+"] >>")
+		for range annots {
+			objs = append(objs, "<< /Type /Annot /Subtype /Link /Rect [0 0 1 1] /A << /S /URI /URI (https://example.com) >> >>")
+		}
+	}
+	objs[1] = "<< /Type /Pages /Kids [" + strings.Join(kids, " ") + "] /Count " + strconv.Itoa(pages) + " >>"
+	return buildPDF("", objs...)
+}
+
+// Only copies count against the limit of annotations: a long document full of
+// links can be put in another order.
+func TestOrganizeLimitsOnlyRepeatedAnnotations(t *testing.T) {
+	const pages, links = 500, 41
+	backwards := make([]PagePick, pages)
+	for i := range backwards {
+		backwards[i] = PagePick{Index: pages - 1 - i}
+	}
+
+	out, err := mustOpen(t, linkedPDF(pages, links, false)).Organize(backwards)
+	if err != nil {
+		t.Fatalf("reordering: %v", err)
+	}
+	total := 0
+	for _, on := range annots(mustOpen(t, out)) {
+		total += len(on)
+	}
+	if total != pages*links {
+		t.Errorf("%d annotations, want %d", total, pages*links)
+	}
+
+	// Pages listing the same annotations copy them, though none is picked twice.
+	if _, err := mustOpen(t, linkedPDF(pages, links, true)).Organize(backwards); !errors.Is(err, ErrTooMuchToRepeat) {
+		t.Errorf("shared lists: %v", err)
 	}
 }

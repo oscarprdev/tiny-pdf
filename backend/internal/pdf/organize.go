@@ -198,7 +198,8 @@ func (o *organizer) skip(num int) bool {
 // reserve gives every new page and annotation its number, so references between
 // them resolve however they are met.
 func (o *organizer) reserve() error {
-	total := 0
+	repeats := 0                 // annotations copied more than once
+	listed := map[*Object]bool{} // the lists of annotations taken, by their first entry
 	for _, p := range o.picks {
 		pg := o.pages[p.Index]
 		ref := o.u.add(nil)
@@ -208,14 +209,25 @@ func (o *organizer) reserve() error {
 		}
 		var list []organAnnot
 		seen := map[int]bool{}
-		for _, a := range o.d.array(pg.dict["Annots"]) {
+		source := o.d.array(pg.dict["Annots"])
+		again := len(source) > 0 && listed[&source[0]] // picked twice, or shared by pages
+		if len(source) > 0 {
+			listed[&source[0]] = true
+		}
+		for _, a := range source {
 			r, isRef := a.(Ref)
 			dict := o.d.dict(a)
 			if dict == nil || isRef && seen[r.Num] {
 				continue
 			}
-			if total++; total > maxCopiedAnnots {
-				return ErrTooMuchToRepeat
+			repeat := again // for one written in the list
+			if isRef {
+				repeat = len(o.copies[r.Num]) > 0
+			}
+			if repeat {
+				if repeats++; repeats > maxCopiedAnnots {
+					return ErrTooMuchToRepeat
+				}
 			}
 			an := organAnnot{src: a, dict: dict, ref: o.u.add(nil)}
 			if isRef {
