@@ -178,7 +178,11 @@ With a PDF open, **Protect** in the sidebar opens the right panel. It makes a **
 - **Block printing** and **Block changes** (editing, comments, filling in forms) need an **owner password**, which lifts them and has to differ from the password to open. Encryption does not enforce these restrictions: PDF readers are asked to respect them, and a program can ignore them. Without a password to open, anyone can open the PDF.
 - A password takes up to 127 bytes. Passwords are neither stored nor logged, so a forgotten one can’t be recovered. Characters that PDF readers may read differently are turned down by the page.
 - The app shows the new PDF as protected, without its pages: it can be downloaded, renamed and deleted. Removing protection is not offered.
-- The file is rewritten, so a digital signature it had no longer validates in the copy.
+- The file is rewritten, so a digital signature it had no longer validates in the copy. A signed PDF is therefore only protected when asked to, see [Signed PDFs](#signed-pdfs).
+
+### Signed PDFs
+
+A digital signature covers the exact bytes of a file. So a request that would save a changed version of a signed PDF (fields, text, cut, merge, moving, splitting or removing its parts), or make a new PDF from it (split, combine, protect and other tools), answers `428 Precondition Required` with “This PDF is digitally signed. What is made from it won’t carry a valid signature.” Adding `?signed=break` to the request goes ahead; history keeps the signed version of a changed file. Viewing, downloading, renaming and restoring a version leave the bytes as they are, and Compress refuses a signed PDF either way.
 
 ## How it works
 

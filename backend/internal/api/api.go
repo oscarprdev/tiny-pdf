@@ -31,7 +31,7 @@ const busy = "The server is busy with other files. Try again in a moment."
 
 // Version is bumped whenever the frontend needs new endpoints, so the UI
 // can tell when it is talking to an older backend that is still running.
-const Version = 23
+const Version = 24
 
 var (
 	validID = regexp.MustCompile(`^[0-9]+-[A-Za-z0-9._-]+\.pdf$`)
@@ -502,6 +502,9 @@ func (s *Server) fill(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	if len(out) != len(data) {
+		if !signedOK(w, r, doc) {
+			return
+		}
 		if err := s.commit(r.Context(), id, data, out, "edit"); err != nil {
 			storeFail(w, err)
 			return
@@ -564,6 +567,9 @@ func (s *Server) text(w http.ResponseWriter, r *http.Request, id string) {
 	doc, err := pdf.Open(data)
 	if err != nil {
 		fail(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	if !signedOK(w, r, doc) {
 		return
 	}
 	out, edit, err := doc.EditText(req)
@@ -637,6 +643,9 @@ func (s *Server) merge(w http.ResponseWriter, r *http.Request, id string) {
 		fail(w, http.StatusUnprocessableEntity, "the PDF to add: "+err.Error())
 		return
 	}
+	if !signedOK(w, r, doc, add) {
+		return
+	}
 	otherName := displayName(source)
 	if source == "" {
 		otherName = strings.TrimSpace(filepath.Base(r.URL.Query().Get("name")))
@@ -700,6 +709,9 @@ func (s *Server) change(w http.ResponseWriter, r *http.Request, id, kind string,
 		return
 	}
 	if !bytes.Equal(out, data) {
+		if !signedOK(w, r, doc) {
+			return
+		}
 		if err := s.commit(r.Context(), id, data, out, kind); err != nil {
 			storeFail(w, err)
 			return

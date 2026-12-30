@@ -55,7 +55,10 @@ type Tool struct {
 	Limits ToolLimits
 	Upload bool // it works on a file sent with the request, of any kind, instead of a stored PDF
 	Raw    bool // it gets the PDF without it being opened first, because it may be encrypted
-	Run    func(ctx context.Context, in *ToolInput) (*ToolResult, error)
+	// KeepsSigned says it deals with signed PDFs itself. Any other tool that
+	// opens one is only run on it when asked to, see signed.go.
+	KeepsSigned bool
+	Run         func(ctx context.Context, in *ToolInput) (*ToolResult, error)
 
 	// serve does the whole request instead of Run. Only Word has it, from before
 	// there were tools, as it makes a document and not a file: nothing here limits
@@ -308,6 +311,10 @@ func (s *Server) tool(w http.ResponseWriter, r *http.Request, id, toolID string)
 		}
 		if n := in.Doc.PageCount(); n > t.Limits.Pages {
 			fail(w, http.StatusUnprocessableEntity, fmt.Sprintf("This PDF has %d pages, and this tool takes up to %d.", n, t.Limits.Pages))
+			return
+		}
+		// A conversion makes no PDF, so there is no signature to lose.
+		if !t.KeepsSigned && !strings.HasPrefix(t.ID, "convert/") && !signedOK(w, r, in.Doc) {
 			return
 		}
 	}
