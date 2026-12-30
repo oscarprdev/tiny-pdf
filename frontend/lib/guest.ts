@@ -3,7 +3,7 @@
 // backend answers with the result and what changed, keeping nothing. No token
 // is ever sent.
 
-import { ApiError, apiError, fileUrl, saveBlob, UNREACHABLE, type FileStore, type Page, type StoredFile, type WordDoc } from "./api";
+import { ApiError, apiError, converted, fileUrl, saveBlob, UNREACHABLE, type FileStore, type Page, type StoredFile, type WordDoc } from "./api";
 import { fileKind } from "./files";
 import { displayName } from "./format";
 import { apply, read, replace, scan } from "./guest-db";
@@ -37,8 +37,12 @@ async function keysOf(id: string) {
   return [docKey(id), ...pictures.map(([key]) => key)];
 }
 
-/** Runs one backend request on the files it needs, keeps what it changed and returns its response. */
-async function run(method: string, path: string, keys: string[], body?: Blob | string): Promise<Blob> {
+/**
+ * Runs one backend request on the files it needs, keeps what it changed and
+ * returns its response. A request to a tool names it, so the backend can let
+ * it in before reading it.
+ */
+async function run(method: string, path: string, keys: string[], body?: Blob | string, tool?: string): Promise<Blob> {
   const files = await need(keys);
   const sent = files.reduce((total, [, data]) => total + data.size, body ? new Blob([body]).size : 0);
   if (sent > MAX_SENT) throw new Error("That’s more than can be worked on without an account. Try smaller files.");
@@ -51,7 +55,7 @@ async function run(method: string, path: string, keys: string[], body?: Blob | s
 
   let res: Response;
   try {
-    res = await fetch("/api/guest", { method: "POST", body: form });
+    res = await fetch(tool ? `/api/guest?tool=${encodeURIComponent(tool)}` : "/api/guest", { method: "POST", body: form });
   } catch {
     throw new Error(UNREACHABLE);
   }
@@ -97,9 +101,12 @@ export const guestStore: FileStore = {
         : new Blob([(await need([id]))[0][1]], { type: "application/pdf" });
     saveBlob(data, displayName(id));
   },
-  convert: (id, to) => json<StoredFile>(run("POST", `/pdfs/${id}/convert?to=${encodeURIComponent(to)}`, [id])),
+  convert: async (id, to) =>
+    converted(await json(run("POST", `/pdfs/${id}/convert?to=${encodeURIComponent(to)}`, [id], undefined, `convert/${to}`))),
   split: (id, how) => json<StoredFile[]>(run("POST", `/pdfs/${id}/split`, [id], JSON.stringify(how))),
   combine: (id, sources) => json<StoredFile>(run("POST", `/pdfs/${id}/combine`, [id, ...sources], JSON.stringify({ sources }))),
+  runTool: (pdfId, tool, options) => json(run("POST", `/pdfs/${pdfId}/tools/${tool}`, [pdfId], options && JSON.stringify(options), tool)),
+  runUploadTool: (tool, file) => json(run("POST", `/tools/${tool}?name=${encodeURIComponent(file.name)}`, [], file, tool)),
   doc: async (id) => {
     const [[, text]] = await need([docKey(id)]);
     return JSON.parse(await text.text()) as WordDoc;

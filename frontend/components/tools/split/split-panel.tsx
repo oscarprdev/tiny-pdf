@@ -8,10 +8,17 @@ import { useRefreshFiles } from "@/components/files-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { errorText, type StoredFile } from "@/lib/api";
+import { errorText, type SplitHow, type StoredFile } from "@/lib/api";
 import { pdfHref } from "@/lib/files";
 import { displayName, formatSize } from "@/lib/format";
-import { SPLIT_MODES, type SplitMode } from "@/lib/tools";
+
+type SplitMode = SplitHow["mode"];
+
+/** The ways to split a PDF. The id is the mode the backend is asked for. */
+const SPLIT_MODES: readonly { id: SplitMode; label: string; hint: string }[] = [
+  { id: "pages", label: "Every page", hint: "One PDF for each page." },
+  { id: "ranges", label: "Page ranges", hint: "Choose the pages for each PDF." },
+];
 
 type Result = { status: "idle" } | { status: "done"; files: StoredFile[] } | { status: "error"; message: string };
 
