@@ -73,9 +73,12 @@ func recognizeText(ctx context.Context, in *ToolInput) (*ToolResult, error) {
 	if pages == 0 {
 		return nil, Refuse("This PDF has no pages.")
 	}
-	todo, unread := in.Doc.PagesWithoutText()
+	todo, unread, err := in.Doc.PagesWithoutText(ctx, maxOCRPages)
+	if err != nil {
+		return nil, textLayerRefusal(err)
+	}
 	if len(todo) > maxOCRPages {
-		return nil, Refuse("%d pages of this PDF have no text, and OCR takes up to %d at a time. Split the PDF first.", len(todo), maxOCRPages)
+		return nil, Refuse("More than %d pages of this PDF have no text. OCR takes up to %d at a time, so split the PDF first.", maxOCRPages, maxOCRPages)
 	}
 	// Every page is looked at before the first one is read, which takes long.
 	dots := make([]float64, len(todo))
@@ -96,7 +99,11 @@ func recognizeText(ctx context.Context, in *ToolInput) (*ToolResult, error) {
 		if err != nil {
 			return nil, err
 		}
-		if hasText(layer) {
+		found, err := hasText(ctx, layer)
+		if err != nil {
+			return nil, textLayerRefusal(err)
+		}
+		if found {
 			layers[page] = layer
 		}
 	}
@@ -106,15 +113,8 @@ func recognizeText(ctx context.Context, in *ToolInput) (*ToolResult, error) {
 	}
 
 	out, err := in.Doc.AddTextLayers(ctx, layers, maxPDFSize)
-	switch {
-	case errors.Is(err, pdf.ErrUnmarkable):
-		return nil, Refuse("Part of this PDF can’t be read, so text can’t be added to it.")
-	case errors.Is(err, pdf.ErrTooMuchToMark):
-		return nil, Refuse("This PDF has too much on its pages to add text to.")
-	case errors.Is(err, pdf.ErrMarkedTooLarge):
-		return nil, native.ErrOutput
-	case err != nil:
-		return nil, err
+	if err != nil {
+		return nil, textLayerRefusal(err)
 	}
 	made, err := pdf.Open(out)
 	if err != nil || made.PageCount() != pages {
@@ -123,10 +123,23 @@ func recognizeText(ctx context.Context, in *ToolInput) (*ToolResult, error) {
 	return &ToolResult{Files: []NewFile{{Name: in.Base() + "-ocr", Data: out}}, Info: info}, nil
 }
 
+// textLayerRefusal is what is said when err is that the PDF can't take text.
+func textLayerRefusal(err error) error {
+	switch {
+	case errors.Is(err, pdf.ErrUnmarkable):
+		return Refuse("Part of this PDF can’t be read, so text can’t be added to it.")
+	case errors.Is(err, pdf.ErrTooMuchToMark):
+		return Refuse("This PDF has too much on its pages to add text to.")
+	case errors.Is(err, pdf.ErrMarkedTooLarge):
+		return native.ErrOutput
+	}
+	return err
+}
+
 // hasText tells whether every page of d writes text, as a layer with words does.
-func hasText(d *pdf.Doc) bool {
-	without, unread := d.PagesWithoutText()
-	return len(without)+len(unread) == 0
+func hasText(ctx context.Context, d *pdf.Doc) (bool, error) {
+	without, unread, err := d.PagesWithoutText(ctx, 0)
+	return len(without)+len(unread) == 0, err
 }
 
 // readPage draws the page, from 0, at dpi and has Tesseract write its text.

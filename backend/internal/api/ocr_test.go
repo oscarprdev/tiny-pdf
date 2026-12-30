@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"compress/zlib"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -372,6 +373,44 @@ func TestOCRTextIsReadByTheConversions(t *testing.T) {
 	}
 }
 
+// heavyPages is a PDF of n pages that all draw the same, which unpacks to far more
+// than it takes in the file, after a line of text.
+func heavyPages(n int) []byte {
+	var packed bytes.Buffer
+	w := zlib.NewWriter(&packed)
+	w.Write([]byte("BT /F 12 Tf 72 700 Td (Born digital) Tj ET"))
+	w.Write(bytes.Repeat([]byte{'\n'}, 8<<20))
+	w.Close()
+	objs := []string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"",
+		fmt.Sprintf("<< /Filter /FlateDecode /Length %d >>\nstream\n%s\nendstream", packed.Len(), packed.Bytes()),
+		"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+	}
+	var kids []string
+	for range n {
+		objs = append(objs, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 3 0 R /Resources << /Font << /F 4 0 R >> >> >>")
+		kids = append(kids, strconv.Itoa(len(objs))+" 0 R")
+	}
+	objs[1] = fmt.Sprintf("<< /Type /Pages /Kids [%s] /Count %d >>", strings.Join(kids, " "), n)
+	return classic(objs...)
+}
+
+func TestPagesTooHeavyToLookThroughAreRefused(t *testing.T) {
+	runner := &fakeOCR{layer: recognizedHello}
+	c, _ := compressServer(t, runner, "max-ocr")
+	id := uploadPDF(t, c, heavyPages(90))
+	for path, want := range map[string]string{"/tools/ocr": "too much on its pages to add text", "/convert?to=pptx": "too much on its pages to make slides"} {
+		body := c.call("POST", "/api/pdfs/"+id+path, nil, http.StatusUnprocessableEntity)
+		if !strings.Contains(string(body), want) {
+			t.Errorf("%s: answer = %s, want %q", path, body, want)
+		}
+	}
+	if len(runner.jobs) != 0 {
+		t.Errorf("ran %q", runner.tools)
+	}
+}
+
 // The tests below use the real programs: run where they are installed, as in CI.
 
 // scanOf is a scanner's PDF of a page: nothing but its picture, as a JPEG. entries
@@ -460,7 +499,11 @@ func mustRead(t *testing.T, s *native.Sandbox, scan []byte) {
 		t.Fatal(err)
 	}
 	layer, err := pdf.Open(read.Files["page.pdf"])
-	if err != nil || !hasText(layer) {
+	found := false
+	if err == nil {
+		found, err = hasText(t.Context(), layer)
+	}
+	if err != nil || !found {
 		t.Fatalf("no text in the layer (%v). Tesseract read %q and wrote %.3000q, and said %q", err, read.Files["page.txt"], read.Files["page.pdf"], read.Stderr)
 	}
 }

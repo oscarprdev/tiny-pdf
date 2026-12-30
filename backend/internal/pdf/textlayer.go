@@ -24,25 +24,45 @@ const (
 // not count, nor does a watermark of this app: the page under it may well be a
 // scan. A page that shows no text and can't be read whole is not one of them:
 // those are listed as unread.
-func (d *Doc) PagesWithoutText() (without, unread []int) {
-	rd := &reader{d: d}
+//
+// When most isn't 0 it stops as soon as more pages than that are without text.
+// Pages that take too much to look through are ErrTooMuchToMark.
+func (d *Doc) PagesWithoutText(ctx context.Context, most int) (without, unread []int, err error) {
+	type answer struct{ text, whole bool }
+	known := map[Ref]answer{} // a page listed again writes what it did
+	rd := d.reader(ctx)
 	for i, pg := range d.pages() {
-		content, whole := rd.page(pg)
-		r := rd.render(pg, i, content)
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		a, ok := known[pg.ref]
+		if !ok {
+			content, whole := rd.page(pg)
+			r := rd.render(pg, i, content)
+			if rd.err != nil {
+				return nil, nil, rd.err
+			}
+			a = answer{r.writesText(), whole && !r.unread}
+			if pg.ref.Num != 0 {
+				known[pg.ref] = a
+			}
+		}
 		switch {
-		case r.writesText():
-		case !whole || r.unread:
+		case a.text:
+		case !a.whole:
 			unread = append(unread, i)
 		default:
-			without = append(without, i)
+			if without = append(without, i); most > 0 && len(without) > most {
+				return without, unread, nil
+			}
 		}
 	}
-	return without, unread
+	return without, unread, nil
 }
 
 // render draws the content of a page, without its annotations.
 func (rd *reader) render(pg page, index int, content []byte) *renderer {
-	r := &renderer{d: rd.d, prefix: fmt.Sprintf("p%d", index), fonts: map[Ref]*font{}, read: rd.stream}
+	r := &renderer{d: rd.d, prefix: fmt.Sprintf("p%d", index), fonts: rd.fonts, read: rd.stream}
 	gs := &gstate{ctm: identity, fill: "#000", stroke: "#000", fillA: 1, strokeA: 1, lw: 1, th: 1}
 	r.exec(parseContent(content), pg.resources, gs, true)
 	return r

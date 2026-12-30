@@ -146,11 +146,13 @@ var _ = registerTool(Tool{
 var slideFile = regexp.MustCompile(`^ppt/slides/slide[0-9]+\.xml$`)
 
 func toPptx(ctx context.Context, in *ToolInput) (*ToolResult, error) {
-	data, err := in.Doc.WithoutHiddenText(maxPDFSize)
-	if errors.Is(err, pdf.ErrMarkedTooLarge) {
+	data, err := in.Doc.WithoutHiddenText(ctx, maxPDFSize)
+	switch {
+	case errors.Is(err, pdf.ErrMarkedTooLarge):
 		return nil, Refuse("This PDF is too large to make slides from. Split it first.")
-	}
-	if err != nil {
+	case errors.Is(err, pdf.ErrTooMuchToMark):
+		return nil, Refuse("This PDF has too much on its pages to make slides from. Split it first.")
+	case err != nil:
 		return nil, err
 	}
 	if data == nil {

@@ -12,7 +12,7 @@ func written(t *testing.T, data []byte) []string {
 	d := opened(t, data)
 	var out []string
 	for i, pg := range d.pages() {
-		rd := &reader{d: d}
+		rd := d.reader(t.Context())
 		content, _ := rd.page(pg)
 		for _, rn := range rd.render(pg, i, content).shown {
 			out = append(out, rn.text)
@@ -57,7 +57,7 @@ func TestWithoutHiddenText(t *testing.T) {
 		},
 	} {
 		data := page(tt.content, tt.form)
-		out, err := opened(t, data).WithoutHiddenText(1 << 20)
+		out, err := opened(t, data).WithoutHiddenText(t.Context(), 1<<20)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -95,7 +95,7 @@ func TestWithoutHiddenTextOfALayeredScan(t *testing.T) {
 	if got := written(t, made); !slices.Equal(got, []string{"Hello"}) {
 		t.Fatalf("text = %q", got)
 	}
-	out, err := opened(t, made).WithoutHiddenText(1 << 20)
+	out, err := opened(t, made).WithoutHiddenText(t.Context(), 1<<20)
 	if err != nil || out == nil {
 		t.Fatalf("out = %d bytes, %v", len(out), err)
 	}

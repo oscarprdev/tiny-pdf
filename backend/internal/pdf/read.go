@@ -2,8 +2,10 @@ package pdf
 
 import (
 	"bytes"
+	"context"
 	"encoding/ascii85"
 	"encoding/hex"
+	"errors"
 	"io"
 )
 
@@ -13,13 +15,76 @@ import (
 // which says when it couldn't, and takes apart more filters than the viewer
 // does: those some programs spell their content in ASCII with.
 
-// reader reads what pages draw.
+// What reading a stream counts as besides its data, and what one that couldn't
+// be unpacked counts as, as the work was done for nothing.
+const (
+	streamCost = 1 << 10
+	failedCost = 16 << 20
+)
+
+var errNotUnpacked = errors.New("pdf: a filter that isn't read")
+
+// reader reads what pages draw, up to maxSearched bytes of all of them, and only
+// for as long as its context lasts.
 type reader struct {
-	d *Doc
+	d     *Doc
+	ctx   context.Context
+	spent int
+	err   error         // why it stopped: the context's, or ErrTooMuchToMark
+	fonts map[Ref]*font // loaded once for all the pages
 }
 
-// stream is the data of s, unpacked.
-func (r *reader) stream(s *Stream) ([]byte, error) { return r.d.unpack(s, true) }
+func (d *Doc) reader(ctx context.Context) *reader {
+	return &reader{d: d, ctx: ctx, fonts: map[Ref]*font{}}
+}
+
+// stream is the data of s, unpacked. After err is set it gives none.
+func (r *reader) stream(s *Stream) ([]byte, error) {
+	if r.err == nil {
+		r.err = r.ctx.Err()
+	}
+	if r.err != nil {
+		return nil, r.err
+	}
+	var data []byte
+	err := errNotUnpacked
+	cost := streamCost
+	if r.d.unpacks(s) { // else a filter before the unknown one would be undone first
+		data, err = r.d.unpack(s, true)
+		cost += len(data)
+		if err != nil {
+			cost = failedCost
+		}
+	}
+	if r.spent += cost; r.spent > maxSearched {
+		r.err = ErrTooMuchToMark
+		return nil, r.err
+	}
+	return data, err
+}
+
+// unpacks tells whether unpack knows every filter of s.
+func (d *Doc) unpacks(s *Stream) bool {
+	var filters Array
+	switch f := d.Resolve(s.Dict["Filter"]).(type) {
+	case nil:
+		return !d.lost(s.Dict["Filter"])
+	case Name:
+		filters = Array{f}
+	case Array:
+		filters = f
+	default:
+		return false
+	}
+	for _, f := range filters {
+		switch d.name(f) {
+		case "FlateDecode", "Fl", "ASCII85Decode", "A85", "ASCIIHexDecode", "AHx":
+		default:
+			return false
+		}
+	}
+	return true
+}
 
 // page is what a page draws itself, its streams joined, and whether that is all
 // of it.
@@ -39,6 +104,9 @@ func (r *reader) page(pg page) (content []byte, whole bool) {
 		switch s := d.Resolve(o).(type) {
 		case *Stream:
 			data, err := r.stream(s)
+			if r.err != nil {
+				return nil, false
+			}
 			if err != nil {
 				whole = false
 				continue

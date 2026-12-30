@@ -1,6 +1,9 @@
 package pdf
 
-import "strconv"
+import (
+	"context"
+	"strconv"
+)
 
 // invisible is the text rendering mode that neither fills nor strokes: text that
 // can be selected and searched, and is not seen, as in the layer OCR lays.
@@ -9,15 +12,16 @@ const invisible = 3
 // WithoutHiddenText returns the document without the text it hides, for readers
 // that paint it anyway, or nil when it takes none out. A page or form that can't
 // be read whole keeps all it has. The new document is at most limit bytes; this
-// one is only read.
-func (d *Doc) WithoutHiddenText(limit int) ([]byte, error) {
+// one is only read. Pages that take too much to look through are
+// ErrTooMuchToMark.
+func (d *Doc) WithoutHiddenText(ctx context.Context, limit int) ([]byte, error) {
 	changed := map[int]Object{}
 	next := 1
 	for n := range d.xref {
 		next = max(next, n+1)
 	}
 	seen := map[int]bool{}
-	rd := &reader{d: d}
+	rd := d.reader(ctx)
 	var forms func(resources Dict, depth int)
 	forms = func(resources Dict, depth int) {
 		if depth > 16 {
@@ -47,10 +51,27 @@ func (d *Doc) WithoutHiddenText(limit int) ([]byte, error) {
 			forms(d.dict(s.Dict["Resources"]), depth+1)
 		}
 	}
+	done := map[Ref]bool{} // pages looked through: one can be listed again
 	for _, pg := range d.pages() {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if pg.ref.Num != 0 {
+			if done[pg.ref] {
+				continue
+			}
+			done[pg.ref] = true
+		}
 		forms(pg.resources, 0)
-		content, whole := rd.page(pg)
-		if pg.ref.Num == 0 || !whole {
+		var content []byte
+		whole := false
+		if pg.ref.Num != 0 {
+			content, whole = rd.page(pg)
+		}
+		if rd.err != nil {
+			return nil, rd.err
+		}
+		if !whole {
 			continue // written anew from a part of itself it would lose the rest
 		}
 		if out := unhidden(content); out != nil {
