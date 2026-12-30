@@ -70,14 +70,13 @@ func splitCells(g []item) tableRow {
 
 // layRows gives each cell its column. Rows of several cells that follow each
 // other are a table, with columns of its own; other text goes in the first one.
-func layRows(rows []tableRow) [][]string {
-	out := make([][]string, 0, len(rows))
+func layRows(rows []tableRow) [][]document.Cell {
+	out := make([][]document.Cell, 0, len(rows))
 	for i := 0; i < len(rows); {
 		end := i + 1
 		if len(rows[i].cells) > 1 {
 			for ; end < len(rows); end++ {
-				// A lone cell close below may be a line that wrapped in its column.
-				if len(rows[end].cells) == 1 && rows[end].y-rows[end-1].y > 1.6*rows[end].size {
+				if len(rows[end].cells) == 1 && !inTable(rows[i:end], rows[end]) {
 					break
 				}
 			}
@@ -88,9 +87,39 @@ func layRows(rows []tableRow) [][]string {
 	return out
 }
 
-func layTable(rows []tableRow) [][]string {
+// How many rows back inTable looks for a cell above.
+const rowsAbove = 20
+
+// inTable tells whether a row with one cell belongs to the table above it: close
+// below it may be a line that wrapped in its column, and as far below as the rows
+// are from each other, a row with nothing else in it. What starts on the left is
+// then taken for text after the table.
+func inTable(table []tableRow, row tableRow) bool {
+	last := len(table) - 1
+	gap := row.y - table[last].y
+	if gap <= 1.6*row.size {
+		return true
+	}
+	usual := 3 * row.size
+	if last > 0 {
+		usual = 1.2 * (table[last].y - table[last-1].y)
+	}
+	if gap > usual {
+		return false
+	}
+	for i := last; i >= max(0, len(table)-rowsAbove); i-- {
+		if len(table[i].cells) > 1 {
+			if first, n := under(table[i].cells, row.cells[0]); n > 0 {
+				return first > 0
+			}
+		}
+	}
+	return false
+}
+
+func layTable(rows []tableRow) [][]document.Cell {
 	columns := findColumns(rows)
-	out := make([][]string, len(rows))
+	out := make([][]document.Cell, len(rows))
 	for i, row := range rows {
 		if len(row.cells) == 1 {
 			// Under a column it belongs to it. Across several it is plain text.
@@ -98,16 +127,15 @@ func layTable(rows []tableRow) [][]string {
 			if first, n := under(columns, row.cells[0]); n == 1 {
 				at = first
 			}
-			out[i] = append(make([]string, at), row.cells[0].text)
+			out[i] = []document.Cell{{Column: at, Text: row.cells[0].text}}
 			continue
 		}
-		for _, c := range row.cells {
-			// Never the column of the one before, whatever the guess says.
+		for j, c := range row.cells {
 			at, _ := under(columns, c)
-			for len(out[i]) < at {
-				out[i] = append(out[i], "")
+			if j > 0 { // never the column of the one before, whatever the guess says
+				at = max(at, out[i][j-1].Column+1)
 			}
-			out[i] = append(out[i], c.text)
+			out[i] = append(out[i], document.Cell{Column: at, Text: c.text})
 		}
 	}
 	return out
@@ -170,11 +198,14 @@ func findColumns(rows []tableRow) []cell {
 	return joinColumns(rows, columns)
 }
 
-// joinColumns makes one of two neighbours that no row has text in both of: a
-// name on the left and the numbers under it on the right.
+// joinColumns makes one of two close neighbours that no row has text in both of:
+// a name on the left and the numbers under it on the right. Those far apart are
+// two columns, like what goes out and what comes in.
 func joinColumns(rows []tableRow, columns []cell) []cell {
 	both := map[int]bool{} // column i and the next are both filled in some row
+	size := 0.0
 	for _, row := range rows {
+		size = math.Max(size, row.size)
 		for i := 1; i < len(row.cells); i++ {
 			a, _ := under(columns, row.cells[i-1])
 			if b, _ := under(columns, row.cells[i]); b == a+1 {
@@ -184,7 +215,7 @@ func joinColumns(rows []tableRow, columns []cell) []cell {
 	}
 	var out []cell
 	for i, c := range columns {
-		if i > 0 && !both[i-1] {
+		if i > 0 && !both[i-1] && c.x0-columns[i-1].x1 < 3*size {
 			out[len(out)-1].x1 = c.x1
 		} else {
 			out = append(out, c)

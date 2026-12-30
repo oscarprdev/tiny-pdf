@@ -6,18 +6,27 @@ import (
 	"encoding/xml"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
 
-// Sheet is a page of cells. An empty cell is "".
+// Sheet is a page of cells. A row only has those that are filled, from left to
+// right.
 type Sheet struct {
 	Name string
-	Rows [][]string
+	Rows [][]Cell
+}
+
+// Cell is the text in a column, the first being 0.
+type Cell struct {
+	Column int
+	Text   string
 }
 
 // What Excel takes.
 const (
+	maxRows     = 1048576
 	maxColumns  = 16384
 	maxCellText = 32767
 )
@@ -32,6 +41,9 @@ func Xlsx(sheets []Sheet) ([]byte, error) {
 	var types, list, rels strings.Builder
 	parts := []struct{ name, content string }{}
 	for i, sheet := range sheets {
+		if len(sheet.Rows) > maxRows {
+			return nil, ErrTooLarge
+		}
 		n := i + 1
 		fmt.Fprintf(&types, `<Override PartName="/xl/worksheets/sheet%d.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`, n)
 		fmt.Fprintf(&list, `<sheet name="%s" sheetId="%d" r:id="rId%d"/>`, escapeXML(sheet.Name), n, n)
@@ -73,17 +85,19 @@ func sheetXML(ns string, sheet Sheet) string {
 	var rows, cols strings.Builder
 	var widths []int
 	for i, row := range sheet.Rows {
-		if len(row) > maxColumns {
+		if n := slices.IndexFunc(row, func(c Cell) bool { return c.Column >= maxColumns-1 }); n >= 0 {
 			// More than fits: the last column takes the rest.
-			row = append(row[:maxColumns-1:maxColumns-1], strings.Join(row[maxColumns-1:], " "))
+			var rest []string
+			for _, c := range row[n:] {
+				rest = append(rest, c.Text)
+			}
+			row = append(row[:n:n], Cell{maxColumns - 1, strings.Join(rest, " ")})
 		}
 		fmt.Fprintf(&rows, `<row r="%d">`, i+1)
-		for col, text := range row {
+		for _, c := range row {
+			col, text := c.Column, c.Text
 			for len(widths) <= col {
 				widths = append(widths, 8)
-			}
-			if text == "" {
-				continue
 			}
 			widths[col] = min(max(widths[col], utf8.RuneCountInString(text)+2), 60)
 			ref := fmt.Sprintf("%s%d", columnName(col), i+1)
@@ -94,7 +108,7 @@ func sheetXML(ns string, sheet Sheet) string {
 			if r := []rune(text); len(r) > maxCellText {
 				text = string(r[:maxCellText])
 			}
-			fmt.Fprintf(&rows, `<c r="%s" t="inlineStr"><is><t xml:space="preserve">%s</t></is></c>`, ref, escapeXML(text))
+			fmt.Fprintf(&rows, `<c r="%s" t="inlineStr"><is><t xml:space="preserve">%s</t></is></c>`, ref, escapeXML(escapeCodes(text)))
 		}
 		rows.WriteString(`</row>`)
 	}
@@ -107,6 +121,21 @@ func sheetXML(ns string, sheet Sheet) string {
 	}
 	return out + `<sheetData>` + rows.String() + `</sheetData></worksheet>`
 }
+
+// escapeCodes keeps text like _x0041_, which Excel reads as the letter with that
+// number, the way it is.
+func escapeCodes(s string) string {
+	var b strings.Builder
+	for i := range len(s) {
+		if s[i] == '_' && letterCode.MatchString(s[i:min(i+7, len(s))]) {
+			b.WriteString("_x005F")
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
+}
+
+var letterCode = regexp.MustCompile(`^_x[0-9A-Fa-f]{4}_`)
 
 func escapeXML(s string) string {
 	var b strings.Builder

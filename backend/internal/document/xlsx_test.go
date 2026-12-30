@@ -40,13 +40,13 @@ func TestColumnNames(t *testing.T) {
 }
 
 func TestXlsxKeepsTextAsText(t *testing.T) {
-	wide := make([]string, maxColumns+2)
+	wide := make([]Cell, maxColumns+2)
 	for i := range wide {
-		wide[i] = "x"
+		wide[i] = Cell{i, "x"}
 	}
 	data, err := Xlsx([]Sheet{
-		{Name: "Page 1", Rows: [][]string{{"Año <b>", "", "12.50"}, {`=HYPERLINK("http://x")`, "a\x00b"}}},
-		{Name: "Page & 2", Rows: [][]string{wide}},
+		{Name: "Page 1", Rows: [][]Cell{{{0, "Año <b>"}, {2, "12.50"}}, {{0, `=HYPERLINK("http://x")`}, {1, "a\x00b"}, {2, "a_x0041_x000d_ _x00_"}}}},
+		{Name: "Page & 2", Rows: [][]Cell{wide}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -71,6 +71,7 @@ func TestXlsxKeepsTextAsText(t *testing.T) {
 	first := parts["xl/worksheets/sheet1.xml"]
 	for _, want := range []string{
 		`<c r="A1" t="inlineStr"><is><t xml:space="preserve">Año &lt;b&gt;</t></is></c><c r="C1" s="3"><v>12.50</v></c>`,
+		`<c r="C2" t="inlineStr"><is><t xml:space="preserve">a_x005F_x0041_x005F_x000d_ _x00_</t></is></c>`,
 		`<c r="A2" t="inlineStr"><is><t xml:space="preserve">=HYPERLINK(&#34;http://x&#34;)</t></is></c>`,
 	} {
 		if !strings.Contains(first, want) {
@@ -85,5 +86,11 @@ func TestXlsxKeepsTextAsText(t *testing.T) {
 	}
 	if book := parts["xl/workbook.xml"]; !strings.Contains(book, `name="Page &amp; 2"`) {
 		t.Errorf("workbook = %s", book)
+	}
+}
+
+func TestXlsxRefusesMoreRowsThanExcelTakes(t *testing.T) {
+	if _, err := Xlsx([]Sheet{{Name: "Page 1", Rows: make([][]Cell, maxRows+1)}}); err != ErrTooLarge {
+		t.Errorf("err = %v", err)
 	}
 }

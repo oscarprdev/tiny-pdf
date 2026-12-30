@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"tinypdf/internal/document"
 )
 
 // at writes text on a flowPDF page, x and y from its bottom left corner.
@@ -34,6 +36,13 @@ func TestSheetsFindTheCells(t *testing.T) {
 			at(72, 700, "One") + at(180, 700, "Two") + at(400, 700, "3") +
 			at(72, 685, "Four") + at(180, 685, "Five") + at(400, 685, "9"),
 			[][]string{{"Both of these columns together here", "", "Total"}, {"One", "Two", "3"}, {"Four", "Five", "9"}}},
+		{"one value in a row with room around", at(72, 700, "Item") + at(200, 700, "Units") + at(300, 700, "Price") +
+			at(72, 680, "Ink") + at(200, 680, "12") + at(300, 680, "3.50") + at(300, 660, "42.00") +
+			at(72, 640, "Pens") + at(300, 640, "1.00") + at(72, 620, "Text after it, that is not in the table"),
+			[][]string{{"Item", "Units", "Price"}, {"Ink", "12", "3.50"}, {"", "", "42.00"}, {"Pens", "", "1.00"}, {"Text after it, that is not in the table"}}},
+		{"two columns that are never both filled", at(72, 700, "01/02") + at(150, 700, "Rent") + at(300, 700, "500.00") + at(480, 700, "900.00") +
+			at(72, 685, "02/02") + at(150, 685, "Pay") + at(390, 685, "700.00") + at(480, 685, "1600.00"),
+			[][]string{{"01/02", "Rent", "500.00", "", "900.00"}, {"02/02", "Pay", "", "700.00", "1600.00"}}},
 		{"words of a sentence", at(72, 700, "These") + at(101, 700, "words") + at(133, 700, "belong together"),
 			[][]string{{"These words belong together"}}},
 		{"nothing", "", nil},
@@ -46,15 +55,26 @@ func TestSheetsFindTheCells(t *testing.T) {
 			sheets := d.Sheets()
 			if tt.want == nil {
 				if len(sheets) != 0 {
-					t.Errorf("sheets = %q", sheets)
+					t.Errorf("sheets = %v", sheets)
 				}
 				return
 			}
-			if len(sheets) != 1 || sheets[0].Name != "Page 1" || !reflect.DeepEqual(sheets[0].Rows, tt.want) {
-				t.Errorf("sheets = %q\nwant %q", sheets, tt.want)
+			if len(sheets) != 1 || sheets[0].Name != "Page 1" || !reflect.DeepEqual(filled(sheets[0].Rows), tt.want) {
+				t.Errorf("sheets = %v\nwant %q", sheets, tt.want)
 			}
 		})
 	}
+}
+
+// filled is rows with "" for each empty cell before one that isn't.
+func filled(rows [][]document.Cell) [][]string {
+	out := make([][]string, len(rows))
+	for i, row := range rows {
+		for _, c := range row {
+			out[i] = append(append(out[i], make([]string, c.Column-len(out[i]))...), c.Text)
+		}
+	}
+	return out
 }
 
 // However the cells lie, none is lost and those of a row stay apart and in order.
@@ -74,14 +94,35 @@ func TestSheetsLoseNoCell(t *testing.T) {
 		t.Fatalf("%d rows", len(rows))
 	}
 	for i, row := range rows {
-		var filled []string
-		for _, text := range row {
-			if text != "" {
-				filled = append(filled, text)
+		var texts []string
+		for j, c := range row {
+			texts = append(texts, c.Text)
+			if j > 0 && c.Column <= row[j-1].Column {
+				t.Errorf("row %d = %v", i, row)
 			}
 		}
-		if want := fmt.Sprintf("r%dc0 r%dc1 r%dc2 r%dc3 r%dc4", i, i, i, i, i); strings.Join(filled, " ") != want {
-			t.Errorf("row = %q", row)
+		if want := fmt.Sprintf("r%dc0 r%dc1 r%dc2 r%dc3 r%dc4", i, i, i, i, i); strings.Join(texts, " ") != want {
+			t.Errorf("row = %v", row)
 		}
+	}
+}
+
+// A row takes the room of its cells, not that of the columns before them.
+func TestWideSheetsStaySmall(t *testing.T) {
+	const n = 4000
+	rows := []tableRow{{y: 0, size: 10}}
+	for i := range n {
+		rows[0].cells = append(rows[0].cells, cell{float64(i * 40), float64(i*40 + 10), "x"})
+	}
+	for i := range n {
+		rows = append(rows, tableRow{float64(12 * (i + 1)), 10, []cell{{(n - 1) * 40, (n-1)*40 + 10, "y"}}})
+	}
+	cells := 0
+	out := layRows(rows)
+	for _, row := range out {
+		cells += len(row)
+	}
+	if cells != 2*n || out[n][0] != (document.Cell{Column: n - 1, Text: "y"}) {
+		t.Errorf("%d cells, the last %v", cells, out[n])
 	}
 }

@@ -48,7 +48,10 @@ func saysIn(t *testing.T, data []byte) string {
 	var b strings.Builder
 	for _, sheet := range doc.Sheets() {
 		for _, row := range sheet.Rows {
-			b.WriteString(strings.Join(row, "|") + "\n")
+			for _, c := range row {
+				b.WriteString(c.Text + "|")
+			}
+			b.WriteString("\n")
 		}
 	}
 	return b.String()
@@ -88,7 +91,7 @@ func hasMagenta(img image.Image) bool {
 // askedFor is what officeDocs asks for at base.
 func askedFor(t *testing.T) map[string][]byte {
 	t.Helper()
-	book, err := document.Xlsx([]document.Sheet{{Name: "Page", Rows: [][]string{{secretText}}}})
+	book, err := document.Xlsx([]document.Sheet{{Name: "Page", Rows: [][]document.Cell{{{Text: secretText}}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,11 +186,30 @@ func TestADocumentGetsNoLocalFile(t *testing.T) {
 	}
 }
 
+// A picture that says it is a PNG and is a drawing, which can show other files.
+func TestAPictureInAPageIsWhatItSays(t *testing.T) {
+	sandbox := nativetest.Sandbox(t, native.LibreOffice{}, native.PDFToPPM{})
+	dir, err := os.MkdirTemp("/usr/share", "tinypdf-test-")
+	if err != nil {
+		t.Skip(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	os.Chmod(dir, 0o755)
+	if err := os.WriteFile(filepath.Join(dir, "pic.png"), magentaPicture(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	page := []byte(`<!DOCTYPE html><html><body><p>Señal</p><img src="data:image/png;base64,` + drawingOf("file://"+dir+"/pic.png") + `" width="90" height="90"></body></html>`)
+	if !showsMagenta(t, sandbox, nativetest.Unshut(t, "a.html", page)) {
+		t.Error("the drawing shows no picture outside, so this proves nothing")
+	}
+	checkNothingGotIn(t, sandbox, "html", page)
+}
+
 // aTable is a PDF of two pages, the first with a table.
 func aTable(t *testing.T, sandbox native.Runner) []byte {
 	t.Helper()
 	return pdfOf(t, sandbox, "a.html", []byte(`<html><body><h1>Año nuevo</h1><p>Una línea de texto.</p>
-<table border="1" width="100%"><tr><td>Item</td><td>Units</td><td>Price</td></tr><tr><td>Paper clips</td><td>12</td><td>1,234.50</td></tr><tr><td>Ink</td><td>007</td><td>1.234</td></tr></table>
+<table border="1" width="100%"><tr><td>Item</td><td>Units</td><td>Price</td></tr><tr><td>Paper clips</td><td>12</td><td>1,234.50</td></tr><tr><td>Ink</td><td>007</td><td>1.234</td></tr><tr><td>a_x0041_.txt</td><td>3</td><td>9</td></tr></table>
 <p style="page-break-before: always">Second page</p></body></html>`))
 }
 
@@ -212,7 +234,7 @@ func TestExcelFilesAreReadBackByLibreOffice(t *testing.T) {
 	r := csv.NewReader(bytes.NewReader(back.Files["a.csv"]))
 	r.FieldsPerRecord = -1
 	rows, err := r.ReadAll()
-	want := [][]string{{"Año nuevo", "", ""}, {"Una línea de texto.", "", ""}, {"Item", "Units", "Price"}, {"Paper clips", "12", "1,234.50"}, {"Ink", "007", "1.234"}}
+	want := [][]string{{"Año nuevo", "", ""}, {"Una línea de texto.", "", ""}, {"Item", "Units", "Price"}, {"Paper clips", "12", "1,234.50"}, {"Ink", "007", "1.234"}, {"a_x0041_.txt", "3", "9"}}
 	if err != nil || !reflect.DeepEqual(rows, want) {
 		t.Errorf("rows = %q, %v\nwant %q", rows, err, want)
 	}
