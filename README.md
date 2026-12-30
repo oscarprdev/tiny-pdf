@@ -237,7 +237,7 @@ It is `POST /api/pdfs/{id}/tools/ocr` with `{"languages": ["eng", "spa"]}` (Engl
 
 - **Which pages:** those that write no text of their own. A page that already has text is left as it is, even if it also has a scanned picture with words in it. Text only in comments, stamps or filled form fields does not count, and neither does a watermark added by this app. When there is nothing to add, no file is made.
 - **Limits:** 20 pages without text at a time, in a PDF of up to 500 pages and 50 MB (the new one too). Pages are read at 300 dots per inch, fewer for a very large page, and one over 50 inches on a side is refused. Each step on a page gets 90 seconds and the whole request 4 minutes. A slow server or dense pages can run out of that time: split the PDF first.
-- **In the new PDF**, digital signatures do not verify.
+- **Signed PDFs:** the new file doesn’t carry a valid signature, so it asks first. See [Signed PDFs](#signed-pdfs).
 - **Accuracy** depends on the scan: turned, faint or handwritten text is often read badly or not at all.
 - **Word and HTML** made from the new PDF have the recognized text instead of the picture of the page.
 - **In the app**, the page view draws JPEG and lossless (Flate) pictures only. A scan stored another way, like fax or JBIG2, shows as a blank page there with its text still selectable; other PDF readers show it.

@@ -502,3 +502,27 @@ func TestOCRTextStaysOutOfSightInSlides(t *testing.T) {
 		}
 	}
 }
+
+// A signed scan is only copied by those who say its signature may be left
+// behind, as with the other tools.
+func TestOCRAsksBeforeCopyingASignedPDF(t *testing.T) {
+	signed := classic(
+		"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+		"<< /FT /Sig /T (signature) /V << /Type /Sig /ByteRange [0 10 20 30] /Contents <00> >> >>",
+	)
+	runner := &fakeOCR{layer: recognizedHello}
+	c, _ := compressServer(t, runner, "lea-ocr")
+	id := uploadPDF(t, c, signed)
+
+	body := c.call("POST", "/api/pdfs/"+id+"/tools/ocr", nil, http.StatusPreconditionRequired)
+	if !strings.Contains(string(body), "digitally signed") || len(runner.jobs) != 0 {
+		t.Errorf("answer = %s, ran %q", body, runner.tools)
+	}
+	var out ocrAnswer
+	json.Unmarshal(c.call("POST", "/api/pdfs/"+id+"/tools/ocr?signed=break", nil, http.StatusCreated), &out)
+	if len(out.Files) != 1 {
+		t.Errorf("files = %+v", out.Files)
+	}
+}
