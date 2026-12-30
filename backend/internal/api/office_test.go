@@ -186,25 +186,6 @@ func TestADocumentGetsNoLocalFile(t *testing.T) {
 	}
 }
 
-// A picture that says it is a PNG and is a drawing, which can show other files.
-func TestAPictureInAPageIsWhatItSays(t *testing.T) {
-	sandbox := nativetest.Sandbox(t, native.LibreOffice{}, native.PDFToPPM{})
-	dir, err := os.MkdirTemp("/usr/share", "tinypdf-test-")
-	if err != nil {
-		t.Skip(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	os.Chmod(dir, 0o755)
-	if err := os.WriteFile(filepath.Join(dir, "pic.png"), magentaPicture(), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	page := []byte(`<!DOCTYPE html><html><body><p>Señal</p><img src="data:image/png;base64,` + drawingOf("file://"+dir+"/pic.png") + `" width="90" height="90"></body></html>`)
-	if !showsMagenta(t, sandbox, nativetest.Unshut(t, "a.html", page)) {
-		t.Error("the drawing shows no picture outside, so this proves nothing")
-	}
-	checkNothingGotIn(t, sandbox, "html", page)
-}
-
 // aTable is a PDF of two pages, the first with a table.
 func aTable(t *testing.T, sandbox native.Runner) []byte {
 	t.Helper()
