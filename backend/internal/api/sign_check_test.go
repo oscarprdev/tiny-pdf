@@ -382,3 +382,29 @@ func TestASignatureOverSomethingElseIsNeverIntact(t *testing.T) {
 		}
 	}
 }
+
+// Text in UTF-16 has the byte of a line feed in many characters.
+func TestANameWithSuchBytesIsNoObstacle(t *testing.T) {
+	const shang = "<FEFF4E0A>" // 上
+	data := classic(
+		"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [4 0 R 5 0 R] >>",
+		"<< /Type /Annot /Subtype /Widget /Rect [0 0 0 0] /FT /Tx /T "+shang+" >>",
+		"<< /Type /Annot /Subtype /Text /Rect [0 0 9 9] /T "+shang+" /Contents (a note) >>",
+	)
+	fake := &signer{}
+	c := signServer(t, fake, "cyn-check")
+	c.tool(uploadPDF(t, c, data), "sign", myCertificate, http.StatusCreated)
+
+	t.Run("with the real programs", func(t *testing.T) {
+		sandbox := nativetest.Sandbox(t, native.Certutil{}, native.PK12Util{}, native.PDFSig{})
+		c := signServer(t, sandbox, "cyn-real")
+		me := identity(t, sandbox, "CN=Ana Signer")
+		made := c.tool(uploadPDF(t, c, data), "sign", signOptions{Certificate: me.p12, Password: p12Password}, http.StatusCreated).Files[0]
+		got := askCheck(t, c, made.ID).Info.Signatures
+		if len(got) != 1 || got[0].Integrity != "intact" || got[0].Signer != "Ana Signer" {
+			t.Errorf("signatures = %+v", got)
+		}
+	})
+}

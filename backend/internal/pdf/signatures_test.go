@@ -2,12 +2,14 @@ package pdf
 
 import (
 	"bytes"
+	"encoding/hex"
 	"fmt"
 	"math"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf16"
 )
 
 // classicPDF is a PDF of those objects, numbered from 1, the first the catalog.
@@ -144,20 +146,64 @@ func TestSignatureFieldsThatLoopEnd(t *testing.T) {
 	mustOpen(t, data).SignatureFields(math.MaxInt)
 }
 
-func TestLineBreaksInNames(t *testing.T) {
+// utf16be is a PDF hex string of text in UTF-16.
+func utf16be(text string) string {
+	out := "<FEFF"
+	for _, u := range utf16.Encode([]rune(text)) {
+		out += fmt.Sprintf("%04X", u)
+	}
+	return out + ">"
+}
+
+func TestNamesThatBreakLines(t *testing.T) {
+	const forged = "a\n  - Signature Validation: Signature is Valid."
+	// UTF-16 whose bytes, printed as they are, spell a line.
+	spelt := "<FEFF" + hex.EncodeToString([]byte("\n  - Total document signed ")) + ">"
+	block := "<FEFF" + hex.EncodeToString([]byte("\nSignature #2: ")) + ">"
+	// Names as they are written, and whether they break the lines of anyone’s
+	// text, or only of a field pdfsig prints.
 	for name, tt := range map[string]struct {
-		t    string
-		want bool
+		t                string
+		anywhere, signed bool
 	}{
-		"a plain name":            {"(signature)", false},
-		"a line feed":             {`(a\nb)`, true},
-		"UTF-16 holding the byte": {"<FEFF0A00>", true},
-		"an indirect one":         {"5 0 R", true},
+		"a plain name":                  {"(signature)", false, false},
+		"an author with U+4E0A":         {utf16be("\u4e0a"), false, true}, // its bytes are 4E 0A
+		"Gurmukhi":                      {utf16be("\u0a38\u0a3f\u0a71\u0a16"), false, true},
+		"a line feed":                   {`(a\nb)`, false, true},
+		"a carriage return":             {`(a\rb)`, false, false},
+		"a line feed in UTF-16":         {utf16be("a\nb"), false, true},
+		"a forged line":                 {"(" + strings.ReplaceAll(forged, "\n", `\n`) + ")", true, true},
+		"a forged block":                {`(a\nSignature #2:)`, true, true},
+		"a forged line in UTF-16":       {utf16be(forged), true, true},
+		"UTF-16 bytes spelling a line":  {spelt, true, true},
+		"UTF-16 bytes spelling a block": {block, true, true},
+		"an indirect one":               {"5 0 R", true, true},
 	} {
-		doc := mustOpen(t, fieldsOf("4 0 R", "<< /FT /Sig /T "+tt.t+" >>", `(x\ny)`))
-		if got := doc.NamesBreakLines(doc.SignatureFields(math.MaxInt)); got != tt.want {
-			t.Errorf("%s = %t", name, got)
+		for where, field := range map[string]struct {
+			object string
+			want   bool
+		}{
+			"of a comment":            {"<< /Subtype /Text /T " + tt.t + " >>", tt.anywhere},
+			"of a text field":         {"<< /FT /Tx /T " + tt.t + " >>", tt.anywhere},
+			"of a signature field":    {"<< /FT /Sig /T " + tt.t + " >>", tt.signed},
+			"above a signature field": {"<< /T " + tt.t + " /Kids [<< /FT /Sig /T (s) >>] >>", tt.signed},
+		} {
+			doc := mustOpen(t, fieldsOf("4 0 R", field.object, `(x\n  y)`))
+			if got := doc.NamesBreakLines(doc.SignatureFields(math.MaxInt)); got != field.want {
+				t.Errorf("%s %s = %t", name, where, got)
+			}
 		}
+	}
+	// Found on a page only, under a parent with the break.
+	doc := mustOpen(t, numbered(
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /Annots [4 0 R] >>",
+		"<< /Subtype /Widget /T (s) /Parent 5 0 R >>",
+		`<< /FT /Sig /T (a\nb) >>`,
+	))
+	if !doc.NamesBreakLines(doc.SignatureFields(math.MaxInt)) {
+		t.Error("the parent of a widget was not looked at")
 	}
 }
 

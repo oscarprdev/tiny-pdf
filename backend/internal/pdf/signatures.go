@@ -3,6 +3,7 @@ package pdf
 import (
 	"bytes"
 	"slices"
+	"strings"
 )
 
 // What the file says about its own signatures. None of it says that a signature
@@ -20,6 +21,9 @@ type Signature struct {
 	// the first byte of the file. Without it they prove nothing.
 	Sane  bool
 	Whole bool // Sane, and nothing has been added to the file since
+	// lineFeed says the field, or one above it, has a name with a line feed.
+	// pdfsig prints it, so what it says can't be read line by line.
+	lineFeed bool
 }
 
 // maxFieldNodes is how many fields, widgets and parents are looked at. A file
@@ -57,6 +61,8 @@ type signatureSearch struct {
 	left     int  // what may still be looked at
 	cut      bool // something was left out
 	compared map[comparison]bool
+	// Names already looked at.
+	lineFeeds map[*byte]bool
 }
 
 // comparison is a signature held against a piece of the file.
@@ -68,12 +74,12 @@ type comparison struct {
 // SignatureFields reads the signature fields. It stops once more than limit of
 // them are signed.
 func (d *Doc) SignatureFields(limit int) SignatureFields {
-	s := &signatureSearch{d: d, limit: limit, counted: map[Ref]bool{}, walked: map[Ref]bool{}, left: maxFieldNodes, compared: map[comparison]bool{}}
+	s := &signatureSearch{d: d, limit: limit, counted: map[Ref]bool{}, walked: map[Ref]bool{}, left: maxFieldNodes, compared: map[comparison]bool{}, lineFeeds: map[*byte]bool{}}
 	for _, f := range d.array(d.acroForm()["Fields"]) {
 		if !s.spend() {
 			break
 		}
-		s.walk(f, "", nil, 0)
+		s.walk(f, "", nil, false, 0)
 	}
 	lists := map[Ref]bool{} // pages may share one list of annotations
 	for _, pg := range d.pages() {
@@ -93,6 +99,19 @@ func (d *Doc) SignatureFields(limit int) SignatureFields {
 	return SignatureFields{Fields: s.found, Complete: !s.cut}
 }
 
+func (s *signatureSearch) hasLineFeed(o Object) bool {
+	t, ok := s.d.Resolve(o).(String)
+	if !ok || len(t) == 0 {
+		return false
+	}
+	found, done := s.lineFeeds[&t[0]]
+	if !done {
+		found = bytes.IndexByte(t, '\n') >= 0
+		s.lineFeeds[&t[0]] = found
+	}
+	return found
+}
+
 // spend takes one from the budget, and tells whether there was one.
 func (s *signatureSearch) spend() bool {
 	if s.left <= 0 {
@@ -105,7 +124,7 @@ func (s *signatureSearch) spend() bool {
 
 // walk goes down the field tree, handing each field the type and the value it
 // inherits. Kids with a name are fields, the others are widgets of this one.
-func (s *signatureSearch) walk(o Object, ft Name, v Object, depth int) {
+func (s *signatureSearch) walk(o Object, ft Name, v Object, lineFeed bool, depth int) {
 	dict := s.d.dict(o)
 	if dict == nil {
 		return
@@ -126,6 +145,7 @@ func (s *signatureSearch) walk(o Object, ft Name, v Object, depth int) {
 	if value, ok := dict["V"]; ok {
 		v = value
 	}
+	lineFeed = lineFeed || s.hasLineFeed(dict["T"])
 	group := false
 	for _, k := range s.d.array(dict["Kids"]) {
 		if !s.spend() {
@@ -133,11 +153,11 @@ func (s *signatureSearch) walk(o Object, ft Name, v Object, depth int) {
 		}
 		if s.d.dict(k)["T"] != nil {
 			group = true
-			s.walk(k, ft, v, depth+1)
+			s.walk(k, ft, v, lineFeed, depth+1)
 		}
 	}
 	if !group {
-		s.add(o, ft, v)
+		s.add(o, ft, v, lineFeed)
 	}
 }
 
@@ -169,10 +189,10 @@ func (s *signatureSearch) widget(o Object) {
 		}
 		dict = s.d.dict(dict["Parent"])
 	}
-	s.add(o, ft, v)
+	s.add(o, ft, v, false)
 }
 
-func (s *signatureSearch) add(o Object, ft Name, v Object) {
+func (s *signatureSearch) add(o Object, ft Name, v Object, lineFeed bool) {
 	if ft != "Sig" || s.signed > s.limit {
 		return
 	}
@@ -183,6 +203,15 @@ func (s *signatureSearch) add(o Object, ft Name, v Object) {
 		s.counted[ref] = true
 	}
 	sig := s.signature(v)
+	// The names over it are those of its parents, however it was reached.
+	for i, dict := 0, s.d.dict(o); dict != nil && !lineFeed; i, dict = i+1, s.d.dict(dict["Parent"]) {
+		if i == 32 || !s.spend() {
+			s.cut = true
+			break
+		}
+		lineFeed = s.hasLineFeed(dict["T"])
+	}
+	sig.lineFeed = lineFeed
 	s.found = append(s.found, sig)
 	if sig.Signed {
 		// One past the limit says it has been passed, and nothing more is read.
@@ -245,10 +274,16 @@ func (s *signatureSearch) holds(from, to int, contents String) bool {
 	return same
 }
 
-// NamesBreakLines tells whether something in the file has a name that would
-// break output read line by line. pdfsig prints the names of fields, and UTF-16
-// ones as their bytes, so it is the bytes that count.
+// NamesBreakLines tells whether a name in the file would get in the way of
+// reading what pdfsig prints line by line. It prints the names of the signature
+// fields, UTF-16 ones as their bytes, so a line feed in one of those is enough.
+// A name anywhere else only matters when it looks like a line pdfsig would
+// write, as anything else makes what it prints unreadable. Many characters of
+// other scripts have the byte of a line feed in UTF-16. fields are those of d.
 func (d *Doc) NamesBreakLines(fields SignatureFields) bool {
+	if slices.ContainsFunc(fields.Fields, func(s Signature) bool { return s.lineFeed }) {
+		return true
+	}
 	seen := map[*byte]bool{} // a long name shared by many is read once
 	var breaks func(o Object) bool
 	breaks = func(o Object) bool {
@@ -256,7 +291,7 @@ func (d *Doc) NamesBreakLines(fields SignatureFields) bool {
 		case Dict:
 			if t, ok := d.Resolve(v["T"]).(String); ok && len(t) > 0 && !seen[&t[0]] {
 				seen[&t[0]] = true
-				if bytes.ContainsAny(t, "\r\n") {
+				if forgesLine(t) {
 					return true
 				}
 			}
@@ -274,6 +309,22 @@ func (d *Doc) NamesBreakLines(fields SignatureFields) bool {
 	}
 	for n := range d.reachable() {
 		if breaks(d.object(n)) {
+			return true
+		}
+	}
+	return false
+}
+
+// forgesLine tells whether a name has what starts a line of pdfsig: a new line
+// with two spaces or the start of a block.
+func forgesLine(name String) bool {
+	// Without that byte there is no new line, written or read.
+	if bytes.IndexByte(name, '\n') < 0 {
+		return false
+	}
+	// Both as it is written and as it reads.
+	for _, s := range []string{string(name), decodeText(name)} {
+		if strings.Contains(s, "\n  ") || strings.Contains(s, "\nSignature #") {
 			return true
 		}
 	}

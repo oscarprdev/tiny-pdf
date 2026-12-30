@@ -276,7 +276,7 @@ func TestSignRefusesBeforeRunningAnything(t *testing.T) {
 	}
 	certified := store1("1-certified.pdf", catalog("/Perms << /DocMDP 4 0 R >>",
 		"<< /Type /Sig /Reference [<< /TransformMethod /DocMDP /TransformParams << /P 1 >> >>] >>"))
-	names := store1("2-names.pdf", catalog("/AcroForm << /Fields [4 0 R] >>", `<< /FT /Tx /T (a\nb) >>`))
+	names := store1("2-names.pdf", catalog("/AcroForm << /Fields [4 0 R] >>", `<< /FT /Tx /T (a\n  b) >>`))
 	locked := store1("3-locked.pdf", protectedSample())
 	long := store1("4-long.pdf", pagesFixture(maxSignPages+1))
 
