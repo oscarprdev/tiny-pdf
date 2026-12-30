@@ -30,6 +30,28 @@ jobs:
       - name: Unit tests
         run: go test ./...
 
+  # The same tests next to the real programs, where a missing one fails, and the
+  # image that is deployed.
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build the test image
+        run: docker build --target test -t tiny-pdf-test .
+      - name: Tests with the tools, as root like the server
+        run: docker run --rm tiny-pdf-test go test -timeout 10m ./...
+      - name: Tests of the sandbox, as an ordinary user
+        run: docker run --rm --user 1000:1000 -e HOME=/tmp tiny-pdf-test go test -timeout 10m ./internal/native/...
+      - name: Build the final image
+        run: docker build -t tiny-pdf .
+      - name: The binary runs on the final image
+        # Started as a worker with nothing to do, which ends with 1. A binary that
+        # can't be loaded ends with 126 or 127.
+        run: |
+          code=0; docker run --rm tiny-pdf /app/tiny-pdf pdf-worker </dev/null || code=$?
+          test "$code" = 1
+
   frontend:
     runs-on: ubuntu-latest
     defaults:

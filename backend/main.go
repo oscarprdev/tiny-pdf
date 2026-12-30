@@ -31,11 +31,17 @@ import (
 
 	"tinypdf/internal/api"
 	"tinypdf/internal/auth"
+	"tinypdf/internal/native"
 	"tinypdf/internal/save"
 	"tinypdf/internal/storage"
 )
 
 func main() {
+	// A step of running a tool, which gets no settings either.
+	if code, done := native.Dispatch(os.Args); done {
+		os.Exit(code)
+	}
+	native.Harden()
 	// Started by the server itself to work on one request with a PDF in it. This
 	// comes before anything reads settings: a worker gets none.
 	if len(os.Args) > 1 {
@@ -67,7 +73,8 @@ func main() {
 	handler := api.New(store, os.Getenv("STATIC_DIR"), verifier).WithSaver(newSaver()).
 		WithClientIPHeader(clientIPHeader(os.Getenv("CLIENT_IP_HEADER"), os.Getenv("RAILWAY_ENVIRONMENT_NAME"))).
 		WithGuestRunner(api.NewSubprocess(executable, api.GuestWorkerArg)).
-		WithPDFWorker(api.NewPDFSubprocess(executable, api.PDFWorkerArg))
+		WithPDFWorker(api.NewPDFSubprocess(executable, api.PDFWorkerArg)).
+		WithTools(newTools(), api.NewToolSubprocess(executable, api.PDFWorkerArg), api.NewGuestToolSubprocess(executable, api.GuestWorkerArg))
 	quota, err := userQuota(os.Getenv("USER_QUOTA_MB"))
 	if err != nil {
 		log.Fatal(err)
@@ -116,6 +123,17 @@ func newAuth() auth.Verifier {
 	appID := env("AUTH_APP_ID", "tiny-pdf")
 	log.Printf("sign-in through %s as %s", url, appID)
 	return auth.NewManager(url, appID, nil)
+}
+
+// newTools picks what runs the programs of the tools: a sandbox, or nothing
+// where one can't be made.
+func newTools() native.Runner {
+	sandbox := native.NewSandbox()
+	if err := sandbox.Check(); err != nil {
+		log.Printf("the tools that need a program are off: %v", err)
+		return native.Off{}
+	}
+	return sandbox
 }
 
 // newSaver picks where Save puts a copy: the root of the my-r2-bucket

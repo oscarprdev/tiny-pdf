@@ -1,6 +1,10 @@
 package api
 
-import "time"
+import (
+	"time"
+
+	"tinypdf/internal/native"
+)
 
 // Every limit of the API. What the parser allows a single file is in
 // pdf/limits.go.
@@ -72,6 +76,35 @@ const (
 	pdfTimeout         = 60 * time.Second // working, once one has started
 	maxPDFWorkerMemory = 768 << 20
 )
+
+// The tools, see tools.go.
+const (
+	usualToolTime  = 2 * time.Minute // for one that doesn't say
+	maxToolTime    = 4 * time.Minute // with the waits around it, still less than proxies allow
+	usualToolPages = 500
+	// A tool that runs no program shares the processes that view and edit, and
+	// has to be done before pdfTimeout or guestTimeout ends them.
+	lightToolTime      = 45 * time.Second
+	guestLightToolTime = 25 * time.Second
+	// What a worker gets on top of the time of its tool, to read the file, to
+	// wait for the turn to store the result and to store it.
+	toolGrace = 30 * time.Second
+)
+
+// The processes of the tools that run programs. They come on top of the others,
+// which view and edit, and each has a program beside it (native.Limits).
+const (
+	toolWorkers   = 2                // for those signed in, one per user
+	toolQueueWait = 30 * time.Second // waiting for one
+
+	guestToolWorkers        = 1
+	guestToolTime           = time.Minute // whatever the tool says
+	guestToolSlots          = 2           // requests held at once
+	guestToolSlotsPerClient = 1
+)
+
+// The most a program may use for a guest.
+var guestPrograms = native.Limits{Memory: 512 << 20, Output: 64 << 20, Processes: 64}
 
 // What a request may write. Variables, so tests can lower them.
 var (

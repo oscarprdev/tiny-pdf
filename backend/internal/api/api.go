@@ -21,6 +21,7 @@ import (
 
 	"tinypdf/internal/auth"
 	"tinypdf/internal/document"
+	"tinypdf/internal/native"
 	"tinypdf/internal/pdf"
 	"tinypdf/internal/save"
 	"tinypdf/internal/storage"
@@ -30,7 +31,7 @@ const busy = "The server is busy with other files. Try again in a moment."
 
 // Version is bumped whenever the frontend needs new endpoints, so the UI
 // can tell when it is talking to an older backend that is still running.
-const Version = 20
+const Version = 21
 
 var (
 	validID = regexp.MustCompile(`^[0-9]+-[A-Za-z0-9._-]+\.pdf$`)
@@ -58,7 +59,12 @@ type Server struct {
 	upMu   sync.Mutex // guards recent
 	recent map[string]recentUpload
 
+	runner     native.Runner // runs the programs of the tools, see tools.go
+	toolWorker PDFWorker     // where signed-in requests to tools that need one are worked on
+	guestTools GuestRunner   // the same for guests
+
 	guests      *gate       // the guest requests being held
+	guestToolIn *gate       // and those to tools that need a program
 	guestRunner GuestRunner // where guest requests are worked on
 	isGuest     bool        // the throwaway server of a guest request, see guest.go
 
@@ -86,10 +92,11 @@ func New(store storage.Storage, staticDir string, verifier auth.Verifier) *Serve
 		verifier = auth.Open{}
 	}
 	s := &Server{store: storage.PerOwner(store), staticDir: staticDir, auth: verifier, saver: save.Off{}, recent: map[string]recentUpload{},
-		guests: newGate(guestSlots, guestSlotsPerClient), guestPace: guestBodyPace, replyPace: replyPace,
+		guests: newGate(guestSlots, guestSlotsPerClient), guestToolIn: newGate(guestToolSlots, guestToolSlotsPerClient), guestPace: guestBodyPace, replyPace: replyPace,
 		bodyPace: bodyPace, bodies: newGate(bodySlots, bodySlotsPerUser)}
 	s.guestRunner = inProcess{s}
 	s.pdfWorker = inProcessPDF{s}
+	s.WithTools(native.Off{}, s.pdfWorker, s.guestRunner)
 	return s.WithExporters(document.Docx{})
 }
 
@@ -168,7 +175,7 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if r.URL.Path == "/api/health" {
 		// auth is null when no sign-in is needed; otherwise where the UI signs in.
-		reply(w, http.StatusOK, map[string]any{"version": Version, "storage": s.store.Name(), "auth": s.auth.Config()})
+		reply(w, http.StatusOK, map[string]any{"version": Version, "storage": s.store.Name(), "auth": s.auth.Config(), "tools": s.offered()})
 		return
 	}
 	if r.URL.Path == "/api/guest" {
@@ -177,7 +184,8 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 	}
 	docs := r.URL.Path == "/api/docs" || strings.HasPrefix(r.URL.Path, "/api/docs/")
 	me := r.URL.Path == "/api/me"
-	if !docs && !me && !strings.HasPrefix(r.URL.Path, "/api/pdfs") {
+	tools := under(r.URL.Path, "/api/tools")
+	if !docs && !me && !tools && !strings.HasPrefix(r.URL.Path, "/api/pdfs") {
 		fail(w, http.StatusNotFound, "not found")
 		return
 	}
@@ -204,6 +212,13 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	// without counting against any limit.
 	if r.Method != http.MethodPost && r.Method != http.MethodPut && r.Method != http.MethodPatch {
 		r.Body, r.ContentLength = http.NoBody, 0
+	}
+	// Who may not use a tool is told so before anything is read.
+	var t *Tool
+	if _, id, ok := toolPath(r); ok {
+		if t = s.toolFor(w, r.Method, id, s.isGuest); t == nil {
+			return
+		}
 	}
 	if r.Method == http.MethodGet {
 		s.run(w, r)
@@ -234,10 +249,17 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "the request was cut short")
 		return
 	}
-	if !s.checkSentPDF(w, r, body) {
+	if t == nil && !s.checkSentPDF(w, r, body) {
 		return
 	}
 	r.Body = io.NopCloser(bytes.NewReader(body))
+	if t.native() {
+		// It changes no file, so it doesn't hold up the caller's changes either.
+		files := &inTurn{Storage: s.store, turns: &s.edits, owner: owner}
+		defer files.release()
+		s.toolWorker.Work(w, r, files)
+		return
+	}
 	done, ok := s.edits.take(r.Context(), owner)
 	if !ok {
 		fail(w, http.StatusServiceUnavailable, busy)
@@ -249,7 +271,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 
 // run answers a request, in a worker when it has to open a PDF.
 func (s *Server) run(w http.ResponseWriter, r *http.Request) {
-	if opensPDF(r.URL.Path) {
+	if opensPDF(r) {
 		s.pdfWorker.Work(w, r, s.store)
 		return
 	}
@@ -257,15 +279,18 @@ func (s *Server) run(w http.ResponseWriter, r *http.Request) {
 }
 
 // opensPDF tells whether a request has a PDF to work on. The others only move
-// bytes around. It reads the path as files does.
-func opensPDF(path string) bool {
-	if under(path, "/api/docs") {
+// bytes around.
+func opensPDF(r *http.Request) bool {
+	if under(r.URL.Path, "/api/docs") {
 		return false
 	}
-	_, sub, _ := strings.Cut(strings.Trim(strings.TrimPrefix(path, "/api/pdfs"), "/"), "/")
+	if _, _, ok := toolPath(r); ok {
+		return true
+	}
+	_, sub := pdfPath(r.URL.Path)
 	parts := strings.Split(sub, "/")
 	switch parts[0] {
-	case "fields", "pages", "text", "cut", "merge", "combine", "split", "convert", "parts", "images":
+	case "fields", "pages", "text", "cut", "merge", "combine", "split", "parts", "images":
 		return true
 	case "history": // history/{version}/pages, images/{n} and changes
 		return len(parts) > 2 && parts[2] != "restore"
@@ -293,14 +318,17 @@ func (s *Server) checkSentPDF(w http.ResponseWriter, r *http.Request, body []byt
 	return true
 }
 
-// files serves /api/pdfs and /api/docs out of the store of s.
+// files serves /api/pdfs, /api/docs and the tools out of the store of s.
 func (s *Server) files(w http.ResponseWriter, r *http.Request) {
 	if under(r.URL.Path, "/api/docs") {
 		s.docs(w, r)
 		return
 	}
-	path := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/pdfs"), "/")
-	id, sub, _ := strings.Cut(path, "/")
+	if id, tool, ok := toolPath(r); ok {
+		s.tool(w, r, id, tool)
+		return
+	}
+	id, sub := pdfPath(r.URL.Path)
 	if id != "" && !validID.MatchString(id) {
 		fail(w, http.StatusBadRequest, "invalid id")
 		return
@@ -339,8 +367,6 @@ func (s *Server) files(w http.ResponseWriter, r *http.Request) {
 		s.combine(w, r, id)
 	case sub == "cut" && r.Method == http.MethodPost:
 		s.cut(w, r, id)
-	case sub == "convert" && r.Method == http.MethodPost:
-		s.convert(w, r, id)
 	case strings.HasPrefix(sub, "parts/"):
 		s.part(w, r, id, strings.TrimPrefix(sub, "parts/"))
 	case strings.HasPrefix(sub, "images/") && r.Method == http.MethodGet:

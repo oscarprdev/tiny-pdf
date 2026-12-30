@@ -9,14 +9,21 @@ import { currentUser, guestChoice, setGuestChoice, signOut as endSession, token,
 import { guestStore } from "@/lib/guest";
 import { leave } from "@/lib/leave";
 import { clearTabs } from "@/lib/tabs";
+import type { ToolSupport } from "@/lib/tools";
 import { BootScreen } from "./boot-screen";
 import { Login } from "./login";
 import { SessionContext } from "./session";
 
+/** What the backend says of itself. */
+interface Server {
+  outdated: boolean;
+  tools: Record<string, ToolSupport>;
+}
+
 type Boot =
   | { kind: "error"; message: string }
-  | { kind: "open"; outdated: boolean } // the backend needs no sign-in
-  | { kind: "auth"; config: AuthConfig; user: User | null; guest: boolean; access: Access; outdated: boolean };
+  | ({ kind: "open" } & Server) // the backend needs no sign-in
+  | ({ kind: "auth"; config: AuthConfig; user: User | null; guest: boolean; access: Access } & Server);
 
 // One request to the backend and Auth Manager per page load. It never
 // rejects: a failure is a Boot of its own kind, so the gate can show it.
@@ -26,14 +33,14 @@ const boot = () => (booting ??= fetchBoot());
 async function fetchBoot(): Promise<Boot> {
   try {
     const health = await api.health();
-    const outdated = health.version < BACKEND_VERSION;
-    if (!health.auth) return { kind: "open", outdated };
+    const server = { outdated: health.version < BACKEND_VERSION, tools: health.tools };
+    if (!health.auth) return { kind: "open", ...server };
     const user = await currentUser(health.auth);
     // Tabs name files, so they don't outlive who opened them: a session that
     // ended while the page was closed, or a guest who signed in, leaves none.
     if (user ? guestChoice() : !guestChoice()) clearTabs();
     if (user) setGuestChoice(false); // a session that still works wins
-    return { kind: "auth", config: health.auth, user, guest: !user && guestChoice(), access: await accessOf(user), outdated };
+    return { kind: "auth", config: health.auth, user, guest: !user && guestChoice(), access: await accessOf(user), ...server };
   } catch (e) {
     return { kind: "error", message: errorText(e) };
   }
@@ -111,6 +118,7 @@ function Gate({ children }: { children: ReactNode }) {
     guest,
     store: guest ? guestStore : serverStore,
     outdated: result.outdated,
+    tools: result.tools,
     admin: access.admin,
     canSave: access.save,
     signIn: () => switchGuest(false),

@@ -1,37 +1,31 @@
-import { ArrowLeftRight, FileType, Merge, Split, type LucideIcon } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import type { ComponentType } from "react";
 
+export type ToolId = "convert" | "compress" | "organize" | "split" | "merge" | "protect" | "sign" | "watermark" | "ocr";
+
+/** An action of the left sidebar. It works on the PDF that is open. */
 export interface Tool {
-  id: "convert" | "split" | "merge";
+  id: ToolId;
   label: string;
   icon: LucideIcon;
+  Panel: ComponentType<{ pdfId: string }>; // the body of the right panel
+  backend?: string; // the backend tool that decides who may use it; without it, everyone
 }
 
-/** The actions of the left sidebar. They work on the PDF that is open. */
-export const TOOLS: readonly Tool[] = [
-  { id: "convert", label: "Convert", icon: ArrowLeftRight },
-  { id: "split", label: "Split", icon: Split },
-  { id: "merge", label: "Merge", icon: Merge },
-];
-
-export type ToolId = Tool["id"];
-
-export type SplitMode = "pages" | "ranges";
-
-/** The ways to split a PDF. The id is the mode the backend is asked for. */
-export const SPLIT_MODES: readonly { id: SplitMode; label: string; hint: string }[] = [
-  { id: "pages", label: "Every page", hint: "One PDF for each page." },
-  { id: "ranges", label: "Page ranges", hint: "Choose the pages for each PDF." },
-];
-
-export interface Format {
-  id: "docx";
-  label: string;
-  extension: string;
-  hint: string;
-  icon: LucideIcon;
+/** A backend tool, as GET /api/health lists it. */
+export interface ToolSupport {
+  guests: boolean;
+  available: boolean; // the server has the programs it runs
 }
 
-/** What a PDF can be converted to. The id is the format the backend is asked for. */
-export const FORMATS: readonly Format[] = [
-  { id: "docx", label: "Word document", extension: ".docx", hint: "Text and pictures you can edit here or in Word.", icon: FileType },
-];
+export type ToolAccess = "ok" | "sign-in" | "unavailable";
+
+/**
+ * Whether a backend tool can be used; the backend enforces it, this only lets
+ * the UI say why not. A tool the backend doesn't list is unavailable, and a
+ * guest is only asked to sign in for one that would then work.
+ */
+export function toolAccess(support: ToolSupport | undefined, guest: boolean): ToolAccess {
+  if (!support?.available) return "unavailable";
+  return guest && !support.guests ? "sign-in" : "ok";
+}

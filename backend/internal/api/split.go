@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"tinypdf/internal/pdf"
 )
@@ -129,42 +128,25 @@ func (s *Server) split(w http.ResponseWriter, r *http.Request, id string) {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	parts := make([][]byte, len(ranges))
+	base := cleanName(displayName(id), ".pdf")
+	parts := make([]NewFile, len(ranges))
 	total := 0
 	for i, rg := range ranges {
-		if parts[i], err = src.ExtractPages(rg.indexes()); err != nil {
+		part, err := src.ExtractPages(rg.indexes())
+		if err != nil {
 			fail(w, http.StatusUnprocessableEntity, err.Error())
 			return
 		}
-		if total += len(parts[i]); total > maxSplitTotal {
+		parts[i] = NewFile{rg.name(base), part}
+		if total += len(part); total > maxSplitTotal {
 			fail(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("Those PDFs would add up to more than %d MB. Pick fewer pages.", maxSplitTotal>>20))
 			return
 		}
 	}
-	// Room for the files and their first versions.
-	if err := s.room(r.Context(), 2*total); err != nil {
+	files, err := s.storeNew(r.Context(), parts)
+	if err != nil {
 		storeFail(w, err)
 		return
-	}
-
-	// The first PDF gets the newest id, so a list that shows the newest first reads in page order.
-	base := cleanName(displayName(id), ".pdf")
-	now := time.Now()
-	stamp := now.UnixMilli()
-	files := make([]File, len(ranges))
-	var stored []string
-	for i, rg := range ranges {
-		newID := fmt.Sprintf("%d-%s.pdf", stamp+int64(len(ranges)-1-i), rg.name(base))
-		if err := s.store.Put(r.Context(), newID, parts[i]); err != nil {
-			s.undo(r.Context(), stored)
-			storeFail(w, err)
-			return
-		}
-		stored = append(stored, newID)
-		files[i] = File{ID: newID, Name: displayName(newID), Size: int64(len(parts[i])), Updated: now}
-	}
-	for i, f := range files {
-		s.record(r.Context(), f.ID, nil, parts[i], "upload", time.Now())
 	}
 	reply(w, http.StatusCreated, files)
 }

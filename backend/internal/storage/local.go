@@ -17,11 +17,13 @@ type Local struct {
 	dir string
 }
 
-// NewLocal creates the folder if needed.
+// NewLocal creates the folder if needed. Only the user of the server may look
+// into it.
 func NewLocal(dir string) (*Local, error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
+	os.Chmod(dir, 0o700) // one from before; the server can also use a folder it doesn't own
 	return &Local{dir: dir}, nil
 }
 

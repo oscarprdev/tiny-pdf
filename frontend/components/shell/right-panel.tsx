@@ -1,11 +1,10 @@
 "use client";
 
 import { X } from "lucide-react";
-import { ConvertPanel } from "@/components/tools/convert-panel";
-import { MergePanel } from "@/components/tools/merge-panel";
-import { SplitPanel } from "@/components/tools/split-panel";
+import { TOOLS } from "@/components/tools/registry";
+import { ToolGate } from "@/components/tools/tool-gate";
+import { useToolAccess } from "@/components/tools/use-tool-access";
 import { Button } from "@/components/ui/button";
-import { TOOLS } from "@/lib/tools";
 import { useActivePdf } from "@/lib/use-active-file";
 import { useWorkspace } from "./workspace";
 
@@ -17,8 +16,11 @@ import { useWorkspace } from "./workspace";
 export function RightPanel() {
   const activePdf = useActivePdf();
   const { tool, setTool } = useWorkspace();
+  const accessTo = useToolAccess();
   const current = TOOLS.find((t) => t.id === tool);
   if (!activePdf || !current) return null;
+  const { label, Panel, backend } = current;
+  const access = accessTo(backend);
 
   return (
     <aside
@@ -27,19 +29,17 @@ export function RightPanel() {
     >
       <header className="flex items-center justify-between gap-2">
         <h2 id="panel-heading" className="text-base font-medium">
-          {current.label}
+          {label}
         </h2>
         <Button variant="ghost" size="icon-sm" aria-label="Close panel" onClick={() => setTool(null)}>
           <X />
         </Button>
       </header>
-      {current.id === "convert" ? (
-        // A new PDF is a new panel, so the result of the last conversion does not follow it.
-        <ConvertPanel key={activePdf} pdfId={activePdf} />
-      ) : current.id === "split" ? (
-        <SplitPanel key={activePdf} pdfId={activePdf} />
+      {access === "ok" ? (
+        // A new PDF is a new panel, so the result of the last run does not follow it.
+        <Panel key={activePdf} pdfId={activePdf} />
       ) : (
-        <MergePanel key={activePdf} pdfId={activePdf} />
+        <ToolGate label={label} access={access} />
       )}
     </aside>
   );
