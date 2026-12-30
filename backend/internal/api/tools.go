@@ -388,13 +388,15 @@ func toolFail(w http.ResponseWriter, err error) {
 	}
 }
 
-// safeName is the name of a sent file, extension included, fit for a path.
+// safeName is the name of a sent file, fit for a path. Its extension stays, as it
+// says what the file is, also when nothing else of the name can.
 func safeName(raw string) string {
-	name := strings.Trim(unsafe.ReplaceAllString(filepath.Base(raw), "-"), "-.")
-	if name == "" {
-		return "document"
+	ext := strings.Trim(unsafe.ReplaceAllString(filepath.Ext(raw), "-"), "-.")
+	name := cleanName(raw, filepath.Ext(raw))
+	if ext == "" {
+		return name
 	}
-	return name
+	return name + "." + ext
 }
 
 // storeNew adds PDFs to the caller's files, all or none, each with its first
