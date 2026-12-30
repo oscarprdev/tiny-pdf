@@ -10,10 +10,16 @@ import (
 	"slices"
 )
 
-// The quality an image recompressed here keeps: its pixel size, and at least
-// this peak signal-to-noise ratio, in dB, against the image as it was. One that
-// can't be made smaller within it stays as it is.
-const minPSNR = 35
+// The quality an image recompressed here keeps: its pixel size, and in every
+// qualityBlock by qualityBlock square at least a peak signal-to-noise ratio of
+// minPSNR dB, over red, green and blue together, against the image as it was.
+// An average over the whole image would let a small stamp on a white page pay
+// for the paper around it. One that can't be made smaller within it stays as it
+// is.
+const (
+	minPSNR      = 35
+	qualityBlock = 16 // as large as the squares JPEG keeps one color sample for, four times over
+)
 
 // The JPEG qualities tried, smallest first. The first that stays within minPSNR
 // is used.
@@ -28,13 +34,18 @@ var (
 )
 
 // RecompressImages re-encodes the JPEG images that can be made at least a tenth
-// smaller within minPSNR, and says how many it did. Only plain 8-bit gray and
-// RGB ones are touched; see recompressible.
+// smaller within the quality bound, and says how many it did. Only plain 8-bit
+// gray and RGB ones are touched; see recompressible. Masks stay exact.
 //
 // The new images are appended as an incremental update, so the old ones are
 // still in the file: it is meant to be written out again by something that
-// drops them, like qpdf. Without a change it returns the file as it was.
+// drops them, like qpdf. Without a change it returns the file as it was, as it
+// does for one whose cross-reference table had to be rebuilt, which an update
+// has nothing to point back to.
 func (d *Doc) RecompressImages(ctx context.Context) ([]byte, int, error) {
+	if d.rebuilt() {
+		return d.data, 0, nil
+	}
 	live := d.reachable()
 	nums := make([]int, 0, len(live))
 	for n := range live {
@@ -56,6 +67,8 @@ func (d *Doc) RecompressImages(ctx context.Context) ([]byte, int, error) {
 			}
 		}
 	}
+
+	d.addSoftMaskGroups(nums, masks)
 
 	u := d.newUpdate()
 	looked, pixels := 0, 0
@@ -90,6 +103,64 @@ func (d *Doc) RecompressImages(ctx context.Context) ([]byte, int, error) {
 		return d.data, 0, nil
 	}
 	return u.bytes(), len(u.objs), nil
+}
+
+// rebuilt says whether Open found the objects by scanning the file, because its
+// cross-reference table is broken. It asks what Open asked.
+func (d *Doc) rebuilt() bool {
+	again := &Doc{data: d.data}
+	again.reset()
+	return again.loadXref() != nil || again.dict(again.trailer["Root"]) == nil
+}
+
+// addSoftMaskGroups adds to masks everything a soft mask group is drawn with: a
+// form whose picture, images and all, is the transparency of something else.
+func (d *Doc) addSoftMaskGroups(live []int, masks map[int]bool) {
+	seen := map[int]bool{}
+	var inGroup func(o Object)
+	inGroup = func(o Object) {
+		switch v := o.(type) {
+		case Ref:
+			if !seen[v.Num] {
+				seen[v.Num], masks[v.Num] = true, true
+				inGroup(d.object(v.Num))
+			}
+		case Array:
+			for _, e := range v {
+				inGroup(e)
+			}
+		case Dict:
+			for _, e := range v {
+				inGroup(e)
+			}
+		case *Stream:
+			inGroup(v.Dict)
+		}
+	}
+	// A graphics state can be written inside whatever uses it.
+	var find func(o Object)
+	find = func(o Object) {
+		switch v := o.(type) {
+		case Dict:
+			// The soft mask of an image is a stream; of a graphics state, a
+			// dictionary that names its group.
+			if mask, ok := d.Resolve(v["SMask"]).(Dict); ok {
+				inGroup(mask["G"])
+			}
+			for _, e := range v {
+				find(e)
+			}
+		case Array:
+			for _, e := range v {
+				find(e)
+			}
+		case *Stream:
+			find(v.Dict)
+		}
+	}
+	for _, n := range live {
+		find(d.object(n))
+	}
 }
 
 // recompressible says whether an image can be re-encoded without changing what
@@ -182,7 +253,8 @@ func (d *Doc) components(o Object) int {
 	return 0
 }
 
-// smallerJPEG re-encodes a JPEG at least a tenth smaller, within minPSNR.
+// smallerJPEG re-encodes a JPEG at least a tenth smaller, within the quality
+// bound.
 func smallerJPEG(data []byte, width, height, comps int) ([]byte, bool) {
 	original, err := jpeg.Decode(bytes.NewReader(data))
 	if err != nil {
@@ -204,23 +276,33 @@ func smallerJPEG(data []byte, width, height, comps int) ([]byte, bool) {
 	return nil, false
 }
 
-// closeness is the peak signal-to-noise ratio of b against a, in dB.
+// closeness is the peak signal-to-noise ratio of b against a, in dB, of the
+// block where they differ most. Blocks at the right and bottom edges are as
+// small as what is left of the picture.
 func closeness(a, b image.Image, width, height, comps int) float64 {
 	rowA, rowB := make([]byte, width*comps), make([]byte, width*comps)
-	var sum int
+	sums := make([]int, (width+qualityBlock-1)/qualityBlock) // squared differences, per block of a band
+	worst := 0.0                                             // mean squared difference
 	for y := range height {
 		if !samples(a, y, rowA) || !samples(b, y, rowB) {
 			return 0
 		}
 		for i, v := range rowA {
 			diff := int(v) - int(rowB[i])
-			sum += diff * diff
+			sums[i/comps/qualityBlock] += diff * diff
+		}
+		if rows := y%qualityBlock + 1; rows == qualityBlock || y == height-1 {
+			for i, sum := range sums {
+				columns := min(qualityBlock, width-i*qualityBlock)
+				worst = max(worst, float64(sum)/float64(rows*columns*comps))
+				sums[i] = 0
+			}
 		}
 	}
-	if sum == 0 {
+	if worst == 0 {
 		return math.Inf(1)
 	}
-	return 10 * math.Log10(255*255*float64(width*height*comps)/float64(sum))
+	return 10 * math.Log10(255*255/worst)
 }
 
 // samples writes one row of a decoded JPEG into row, as gray or RGB bytes.

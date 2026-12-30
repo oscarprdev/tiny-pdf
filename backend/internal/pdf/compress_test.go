@@ -141,21 +141,50 @@ func decoded(t *testing.T, data []byte) image.Image {
 	return img
 }
 
-// psnr measures how close two pictures are, from scratch so it does not share
-// a mistake with the code under test.
-func psnr(a, b image.Image) float64 {
-	var sum float64
+// worstBlock measures how close two pictures are in the 16 by 16 block where
+// they differ most, from scratch so it does not share a mistake with the code
+// under test.
+func worstBlock(a, b image.Image) float64 {
 	bounds := a.Bounds()
-	for y := range bounds.Dy() {
-		for x := range bounds.Dx() {
-			r1, g1, b1, _ := a.At(x, y).RGBA()
-			r2, g2, b2, _ := b.At(x, y).RGBA()
-			for _, d := range []float64{float64(r1>>8) - float64(r2>>8), float64(g1>>8) - float64(g2>>8), float64(b1>>8) - float64(b2>>8)} {
-				sum += d * d
+	worst := math.Inf(1)
+	for top := 0; top < bounds.Dy(); top += 16 {
+		for left := 0; left < bounds.Dx(); left += 16 {
+			var sum, count float64
+			for y := top; y < min(top+16, bounds.Dy()); y++ {
+				for x := left; x < min(left+16, bounds.Dx()); x++ {
+					r1, g1, b1, _ := a.At(x, y).RGBA()
+					r2, g2, b2, _ := b.At(x, y).RGBA()
+					for _, d := range []float64{float64(r1>>8) - float64(r2>>8), float64(g1>>8) - float64(g2>>8), float64(b1>>8) - float64(b2>>8)} {
+						sum += d * d
+						count++
+					}
+				}
+			}
+			if sum > 0 {
+				worst = min(worst, 10*math.Log10(255*255*count/sum))
 			}
 		}
 	}
-	return 10 * math.Log10(255*255/(sum/float64(3*bounds.Dx()*bounds.Dy())))
+	return worst
+}
+
+// detailed is a white page with a small patch of one pixel squares of two colors.
+func detailed(w, h int, at image.Point, cell int, one, other color.RGBA) *image.RGBA {
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	patch := image.Rect(at.X, at.Y, at.X+64, at.Y+32)
+	for y := range h {
+		for x := range w {
+			switch {
+			case !image.Pt(x, y).In(patch):
+				img.SetRGBA(x, y, color.RGBA{255, 255, 255, 255})
+			case (x/cell+y/cell)%2 == 0:
+				img.SetRGBA(x, y, one)
+			default:
+				img.SetRGBA(x, y, other)
+			}
+		}
+	}
+	return img
 }
 
 func TestRecompressImagesShrinksWithinTheQualityBound(t *testing.T) {
@@ -194,8 +223,91 @@ func TestRecompressImagesShrinksWithinTheQualityBound(t *testing.T) {
 			if a.Bounds() != b.Bounds() || a.ColorModel() != b.ColorModel() && tt.name == "gray" {
 				t.Errorf("shape changed: %v to %v", a.Bounds(), b.Bounds())
 			}
-			if got := psnr(a, b); got < minPSNR {
-				t.Errorf("PSNR = %.1f dB, want at least %v", got, minPSNR)
+			if got := worstBlock(a, b); got < minPSNR {
+				t.Errorf("worst block = %.1f dB, want at least %v", got, minPSNR)
+			}
+		})
+	}
+}
+
+// Most of a scanned page is paper: the little on it must not pay for the rest.
+func TestRecompressImagesKeepsSmallDetailOfAFlatPage(t *testing.T) {
+	const w, h = 327, 245 // neither is a whole number of blocks
+	white, black := color.RGBA{255, 255, 255, 255}, color.RGBA{0, 0, 0, 255}
+	red, blue := color.RGBA{200, 0, 0, 255}, color.RGBA{0, 0, 200, 255}
+	tests := []struct {
+		name       string
+		at         image.Point
+		cell       int
+		one, other color.RGBA
+	}{
+		{"fine red", image.Pt(96, 96), 1, red, white},
+		{"red on white", image.Pt(96, 96), 2, red, white},
+		{"red and blue", image.Pt(96, 96), 1, red, blue},
+		{"in the last blocks", image.Pt(w-64, h-32), 2, red, white},
+		{"black", image.Pt(96, 96), 1, black, white},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			data := picturesPDF(nil, imageObj(rgbDict(w, h, ""), jpegOf(t, detailed(w, h, tt.at, tt.cell, tt.one, tt.other), 98)))
+			out, n := recompress(t, data)
+			if n == 0 {
+				if !bytes.Equal(out, data) {
+					t.Error("the file changed without a recompressed image")
+				}
+				return
+			}
+			if got := worstBlock(decoded(t, stream(t, data, 6).Data), decoded(t, stream(t, out, 6).Data)); got < minPSNR {
+				t.Errorf("worst block = %.1f dB, want at least %v", got, minPSNR)
+			}
+		})
+	}
+}
+
+func TestRecompressImagesTriesAHigherQuality(t *testing.T) {
+	const w, h = 320, 240
+	black, white := color.RGBA{0, 0, 0, 255}, color.RGBA{255, 255, 255, 255}
+	original := jpegOf(t, detailed(w, h, image.Pt(100, 100), 1, black, white), 98)
+	if got := worstBlock(decoded(t, original), decoded(t, jpegOf(t, decoded(t, original), 75))); got >= minPSNR {
+		t.Fatalf("quality 75 keeps %.1f dB, so this tests nothing", got)
+	}
+	data := picturesPDF(nil, imageObj(rgbDict(w, h, ""), original))
+	out, n := recompress(t, data)
+	if n != 1 || !bytes.Equal(stream(t, out, 6).Data, jpegOf(t, decoded(t, original), 85)) {
+		t.Errorf("recompressed %d images, want one at quality 85", n)
+	}
+}
+
+func TestClosenessIsThatOfTheWorstBlock(t *testing.T) {
+	// off differs from a gray picture by 10 levels inside r.
+	off := func(w, h int, r image.Rectangle) (a, b *image.Gray) {
+		a, b = image.NewGray(image.Rect(0, 0, w, h)), image.NewGray(image.Rect(0, 0, w, h))
+		for y := range h {
+			for x := range w {
+				if image.Pt(x, y).In(r) {
+					b.SetGray(x, y, color.Gray{10})
+				}
+			}
+		}
+		return a, b
+	}
+	const tenLevels = 28.13 // dB
+	tests := []struct {
+		name string
+		w, h int
+		off  image.Rectangle
+		want float64
+	}{
+		{"the same", 40, 40, image.Rectangle{}, math.Inf(1)},
+		{"one whole block", 40, 40, image.Rect(16, 16, 32, 32), tenLevels},
+		{"the partial block at the corner", 40, 40, image.Rect(32, 32, 40, 40), tenLevels},
+		{"smaller than a block", 4, 3, image.Rect(0, 0, 4, 3), tenLevels},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a, b := off(tt.w, tt.h, tt.off)
+			if got := closeness(a, b, tt.w, tt.h, 1); got != tt.want && math.Abs(got-tt.want) > 0.01 {
+				t.Errorf("closeness = %.2f, want %.2f", got, tt.want)
 			}
 		})
 	}
@@ -269,6 +381,61 @@ func TestRecompressImagesLeavesMasksAlone(t *testing.T) {
 		t.Run(key, func(t *testing.T) {
 			data := picturesPDF([]string{alpha}, imageObj("/Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray /"+key+" 100 0 R", []byte{0}))
 			if _, n := recompress(t, data); n != 0 {
+				t.Errorf("recompressed %d images", n)
+			}
+		})
+	}
+}
+
+func TestRecompressImagesLeavesSoftMaskGroupsAlone(t *testing.T) {
+	const w, h = 320, 240
+	dict := fmt.Sprintf("/Width %d /Height %d /BitsPerComponent 8 /ColorSpace /DeviceGray /Filter /DCTDecode", w, h)
+	img := imageObj(dict, jpegOf(t, gray(w, h), 98))
+	form := func(resources string) string {
+		return streamObj("/Type /XObject /Subtype /Form /BBox [0 0 1 1] /Group << /S /Transparency >> /Resources << "+resources+" >>", "")
+	}
+	state := "<< /Type /ExtGState /SMask << /S /Luminosity /G 100 0 R >> >>"
+	// The page draws the image, object 6, and a form, object 7.
+	tests := []struct {
+		name  string
+		form  string
+		extra []string
+		want  int
+	}{
+		{"drawn by the group", form("/ExtGState << /GS " + state + " >>"),
+			[]string{form("/XObject << /Im 6 0 R >>")}, 0},
+		{"state of its own", form("/ExtGState << /GS 101 0 R >>"),
+			[]string{form("/XObject << /Im 6 0 R >>"), state}, 0},
+		{"drawn by a form inside the group", form("/ExtGState << /GS " + state + " >>"),
+			[]string{form("/XObject << /Inner 101 0 R >>"), form("/XObject << /Im 6 0 R >>")}, 0},
+		{"drawn by a plain form", form("/XObject << /Im 6 0 R >>"), nil, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, n := recompress(t, picturesPDF(tt.extra, img, tt.form)); n != tt.want {
+				t.Errorf("recompressed %d images, want %d", n, tt.want)
+			}
+		})
+	}
+}
+
+// An update points back at the table before it, which such a file doesn't have.
+func TestRecompressImagesLeavesAFileWithABrokenTableAlone(t *testing.T) {
+	good := picturesPDF(nil, imageObj(rgbDict(320, 240, ""), jpegOf(t, photo(320, 240), 98)))
+	at := bytes.LastIndex(good, []byte("startxref"))
+	tests := []struct {
+		name string
+		end  string
+	}{
+		{"offset past the end", "startxref\n99999999\n%%EOF\n"},
+		{"offset of no table", "startxref\n3\n%%EOF\n"},
+		{"no offset", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			data := append(bytes.Clone(good[:at]), tt.end...)
+			out, n := recompress(t, data)
+			if n != 0 || !bytes.Equal(out, data) {
 				t.Errorf("recompressed %d images", n)
 			}
 		})
