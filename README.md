@@ -160,6 +160,16 @@ With a PDF open, **Split** in the sidebar opens the right panel. Choose **Every 
 
 With a PDF open, **Merge** in the sidebar opens the right panel with the other PDFs of your library. Tick the ones to add: they go after the open PDF in the order you tick them, and a number on each shows its place (up to 20 at a time). Press **Merge** to make a **new PDF** named after the open one (`report-merged.pdf`). The PDFs that went in are never changed, and the panel links to the new one. Form fields of every PDF stay fillable.
 
+### Compress
+
+With a PDF open, **Compress** in the sidebar makes a **new, smaller PDF** (`report-compressed.pdf`) and shows the size before and after. The PDF is never changed, and guests can use it too. It is `POST /api/pdfs/{id}/tools/compress`, which answers `{"files", "info": {"before", "after", "images"}}`; it needs [qpdf](https://qpdf.sourceforge.io) on the server.
+
+- **What gets smaller:** objects are packed into compressed streams, streams are compressed harder (losslessly), what is no longer used is dropped, and JPEG photos are re-encoded.
+- **Image quality:** a re-encoded image keeps its width and height in pixels, and every 16×16 pixel block of it (smaller at the edges) stays at 35 dB PSNR or better, over red, green and blue together, against the image before. A scan with small coloured or very fine detail that can’t keep that is left as it is. An image is only replaced when that makes it at least 10% smaller.
+- **Left as they are:** lossless images, JPEG 2000, fax and JBIG2 scans, CMYK, indexed and spot colors, masks (soft mask groups included), images inside the page content, and every image of a PDF whose cross-reference table is broken. Images are not downsampled, and fonts are not subset or merged.
+- **Limits:** 500 pages; images up to 20 megapixels, and 200 megapixels per PDF (the rest stay as they are); 2 minutes, 1 for a guest. Signed and encrypted PDFs are refused, and so is one that qpdf finds errors in.
+- **Nothing to gain:** when the result would not be smaller, no file is made.
+
 ### Protect
 
 With a PDF open, **Protect** in the sidebar opens the right panel. It makes a **new PDF** (`report-protected.pdf`), encrypted with AES-256 by qpdf; the original stays as it is, **without protection**. It is open to guests too, takes PDFs of up to 2000 pages, and needs qpdf 11.7 or later on the server.

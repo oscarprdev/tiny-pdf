@@ -22,21 +22,21 @@ import (
 	"tinypdf/internal/storage"
 )
 
-// lockedSample passes for an encrypted PDF: its trailer says it is one.
-func lockedSample() []byte {
+// protectedSample passes for an encrypted PDF: its trailer says it is one.
+func protectedSample() []byte {
 	return bytes.Replace(pdf.Sample(false), []byte("/Root 1 0 R"), []byte("/Root 1 0 R /Encrypt << >>"), 1)
 }
 
-// fakeQPDF keeps the jobs it is given and leaves out behind, unless it is nil.
-type fakeQPDF struct {
+// protectingQPDF keeps the jobs it is given and leaves out behind, unless it is nil.
+type protectingQPDF struct {
 	mu   sync.Mutex
 	out  []byte
 	jobs []native.Job
 }
 
-func (*fakeQPDF) Available(native.Tool) error { return nil }
+func (*protectingQPDF) Available(native.Tool) error { return nil }
 
-func (f *fakeQPDF) Run(_ context.Context, _ native.Tool, job native.Job) (native.Result, error) {
+func (f *protectingQPDF) Run(_ context.Context, _ native.Tool, job native.Job) (native.Result, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.jobs = append(f.jobs, job)
@@ -47,26 +47,26 @@ func (f *fakeQPDF) Run(_ context.Context, _ native.Tool, job native.Job) (native
 	return res, nil
 }
 
-// syncBuffer takes what is logged, also while a request is still ending.
-type syncBuffer struct {
+// protectLog takes what is logged, also while a request is still ending.
+type protectLog struct {
 	mu sync.Mutex
 	b  bytes.Buffer
 }
 
-func (s *syncBuffer) Write(p []byte) (int, error) {
+func (s *protectLog) Write(p []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.b.Write(p)
 }
 
-func (s *syncBuffer) String() string {
+func (s *protectLog) String() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.b.String()
 }
 
 func TestProtectHandsQPDFThePasswordsInASecretFile(t *testing.T) {
-	fake := &fakeQPDF{out: lockedSample()}
+	fake := &protectingQPDF{out: protectedSample()}
 	s := New(testStore(t), "", signIn(t))
 	s.WithTools(fake, s.pdfWorker, s.guestTools)
 	c := as(t, s, "mia-protect")
@@ -115,7 +115,7 @@ func TestProtectHandsQPDFThePasswordsInASecretFile(t *testing.T) {
 }
 
 func TestProtectRefusesBeforeRunningAnything(t *testing.T) {
-	fake := &fakeQPDF{out: lockedSample()}
+	fake := &protectingQPDF{out: protectedSample()}
 	s := New(testStore(t), "", signIn(t))
 	s.WithTools(fake, s.pdfWorker, s.guestTools)
 	c := as(t, s, "noa-protect")
@@ -162,7 +162,7 @@ func TestProtectRefusesBeforeRunningAnything(t *testing.T) {
 }
 
 func TestProtectKeepsOnlyWhatIsEncrypted(t *testing.T) {
-	fake := &fakeQPDF{}
+	fake := &protectingQPDF{}
 	s := New(testStore(t), "", signIn(t))
 	s.WithTools(fake, s.pdfWorker, s.guestTools)
 	c := as(t, s, "ola-protect")
@@ -182,7 +182,7 @@ func TestProtectKeepsOnlyWhatIsEncrypted(t *testing.T) {
 	}
 
 	// A protected PDF can't be protected again.
-	fake.out = lockedSample()
+	fake.out = protectedSample()
 	made := c.tool(id, "protect", options, http.StatusCreated).Files[0]
 	runs := len(fake.jobs)
 	if body := c.call("POST", "/api/pdfs/"+made.ID+"/tools/protect", options, http.StatusUnprocessableEntity); !strings.Contains(string(body), pdf.ErrEncrypted.Error()) {
@@ -194,7 +194,7 @@ func TestProtectKeepsOnlyWhatIsEncrypted(t *testing.T) {
 }
 
 func TestProtectKeepsNoPassword(t *testing.T) {
-	logged := &syncBuffer{}
+	logged := &protectLog{}
 	log.SetOutput(logged)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	dir := t.TempDir()
@@ -203,7 +203,7 @@ func TestProtectKeepsNoPassword(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := New(store, "", signIn(t))
-	s.WithTools(&fakeQPDF{out: lockedSample()}, s.pdfWorker, s.guestTools)
+	s.WithTools(&protectingQPDF{out: protectedSample()}, s.pdfWorker, s.guestTools)
 	c := as(t, s, "pia-protect")
 	id := uploaded(t, c)
 	before := c.call("GET", "/api/pdfs/"+id, nil, http.StatusOK)
