@@ -23,7 +23,7 @@ export const heightRatio = (page: Size, picture: Size) => (page.width * picture.
 
 /** The narrowest and widest the stamp can be and stay inside the page. */
 export function widthRange(ratio: number) {
-  const most = Math.min(1, 1 / ratio) - EPSILON;
+  const most = Math.min(1, 1 / ratio) * (1 - EPSILON); // relative: a very flat page leaves little
   return [Math.min(SMALLEST, most), most] as const;
 }
 
