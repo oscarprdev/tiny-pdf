@@ -13,6 +13,7 @@ import (
 	"math"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -21,8 +22,10 @@ import (
 // What a page drew before is moved as it is into a form XObject, which has its
 // own resources and its own graphics state, so nothing it sets, leaves open or
 // names reaches what is drawn after it. The page then draws the form and the
-// mark. The result is a new file holding only what is still in use, never an
-// update appended to the original, which cutting off would bring back.
+// mark. A page marked before keeps its form and its marks and draws one more, so
+// that marking again doesn't bury what was there. The result is a new file
+// holding only what is still in use, never an update appended to the original,
+// which cutting off would bring back.
 
 // Pictures a stamp may be made of. Their size is read before they are decoded.
 const (
@@ -281,13 +284,15 @@ const (
 
 	// What may be inflated to look through the pages, all together.
 	maxMarkedContent = 512 << 20
-	maxOpenMarks     = 1024 // marked-content sequences a page may leave open
-	maxJPEGScans     = 100  // far more than a progressive picture has
-	maxPageStreams   = 8192 // content streams one page may list
+	maxOpenMarks     = 1024     // marked-content sequences a page may leave open
+	maxJPEGScans     = 100      // far more than a progressive picture has
+	maxPageStreams   = 8192     // content streams one page may list
+	maxMarkedTail    = 64 << 10 // bytes of marks a page is read back with
 )
 
-// Names the pages refer to the mark by. The pages get new resources holding
-// only these, so they can't meet the names of the document.
+// Names the pages refer to the mark by, numbered for the marks after the first.
+// The pages get new resources holding only these, so they can't meet the names
+// of the document.
 const (
 	markPage  = Name("TinyWmPage")
 	markImage = Name("TinyWmImage")
@@ -371,10 +376,11 @@ type watermarker struct {
 	state     Ref
 	taken     map[int]bool // numbers the document refers to, defined or not
 	forms     map[[sha256.Size]byte]markedForm
-	resources map[uintptr]Ref // resources written in the page tree, given a number
-	tails     map[string]Ref  // what pages draw themselves, shared when the same
-	copied    int             // bytes of page content held by the forms
-	inflated  int             // bytes inflated so far
+	opens     map[Ref]int               // marked content left open by forms of pages marked before
+	resources map[uintptr]Ref           // resources written in the page tree, given a number
+	tails     map[[sha256.Size]byte]Ref // what pages draw themselves, shared when the same
+	copied    int                       // bytes of page content held by the forms
+	inflated  int                       // bytes inflated so far
 }
 
 type markedForm struct {
@@ -390,7 +396,8 @@ func (d *Doc) Watermark(ctx context.Context, stamp Stamp, p Placement, limit int
 		return nil, err
 	}
 	m := &watermarker{d: d, u: d.newUpdate(), stamp: stamp, p: p, limit: limit, taken: taken,
-		forms: map[[sha256.Size]byte]markedForm{}, resources: map[uintptr]Ref{}, tails: map[string]Ref{}}
+		forms: map[[sha256.Size]byte]markedForm{}, opens: map[Ref]int{},
+		resources: map[uintptr]Ref{}, tails: map[[sha256.Size]byte]Ref{}}
 	// New objects go right after the ones there are, whatever /Size claims.
 	m.u.next = 1
 	for n := range d.xref {
@@ -503,34 +510,50 @@ func (m *watermarker) addShared() {
 func (m *watermarker) page(pg page) error {
 	d := m.d
 	media, seen := d.visible(pg)
-	form, err := m.wrap(pg, media)
+	drawn, res, err := m.earlier(pg)
 	if err != nil {
 		return err
 	}
+	var draw bytes.Buffer
+	draw.Write(drawn)
+	if drawn == nil {
+		form, err := m.wrap(pg, media)
+		if err != nil {
+			return err
+		}
+		res = Dict{}
+		if form.ref.Num != 0 {
+			res["XObject"] = Dict{markPage: form.ref}
+			fmt.Fprintf(&draw, "q /%s Do Q\n", markPage)
+			draw.WriteString(strings.Repeat("EMC\n", form.open))
+		}
+	}
 	pd := m.u.edit(widget{pg.ref, pg.dict, true})
 
-	var draw bytes.Buffer
-	xobjects := Dict{}
-	res := Dict{"ExtGState": Dict{markState: m.state}}
-	if form.ref.Num != 0 {
-		xobjects[markPage] = form.ref
-		fmt.Fprintf(&draw, "q /%s Do Q\n", markPage)
-		draw.WriteString(strings.Repeat("EMC\n", form.open))
+	// The names of this mark: the first ones no earlier mark has.
+	states, xobjects, fonts := subDict(res, "ExtGState"), subDict(res, "XObject"), subDict(res, "Font")
+	state, img, font := markState, markImage, markFont
+	for n := 2; states[state] != nil || xobjects[img] != nil || fonts[font] != nil; n++ {
+		number := Name(strconv.Itoa(n))
+		state, img, font = markState+number, markImage+number, markFont+number
 	}
+	states[state] = m.state
+	res["ExtGState"] = states
 
 	rotate := pg.rotate
 	if pic := m.stamp.picture; pic != nil {
 		at, w, h := place(seen, rotate, float64(pic.h)/float64(pic.w), m.p)
 		unit := matrix{w, 0, 0, h, -w / 2, -h / 2}.mul(at)
-		xobjects[markImage] = m.image
-		fmt.Fprintf(&draw, "q /%s gs %s cm /%s Do Q\n", markState, unit, markImage)
+		xobjects[img] = m.image
+		fmt.Fprintf(&draw, "q /%s gs %s cm /%s Do Q\n", state, unit, img)
 	} else {
 		width := helveticaWidth(m.stamp.text)
 		at, w, h := place(seen, rotate, (helvAscent+helvDescent)/width, m.p)
-		res["Font"] = Dict{markFont: m.font}
+		fonts[font] = m.font
+		res["Font"] = fonts
 		// The text state is set in full, whatever a reader let through.
 		fmt.Fprintf(&draw, "q /%s gs %s cm %s g BT /%s %s Tf 0 Tc 0 Tw 100 Tz 0 Ts 0 Tr %s %s Td ",
-			markState, at, fnum(stampGray), markFont, fnum(w/width), fnum(-w/2), fnum(-h/2+h*helvDescent/(helvAscent+helvDescent)))
+			state, at, fnum(stampGray), font, fnum(w/width), fnum(-w/2), fnum(-h/2+h*helvDescent/(helvAscent+helvDescent)))
 		writeString(&draw, m.stamp.text)
 		draw.WriteString(" Tj ET Q\n")
 	}
@@ -538,10 +561,11 @@ func (m *watermarker) page(pg page) error {
 		res["XObject"] = xobjects
 	}
 
-	tail, ok := m.tails[draw.String()]
+	key := sha256.Sum256(draw.Bytes())
+	tail, ok := m.tails[key]
 	if !ok {
 		tail = m.add(flateStream(draw.Bytes()))
-		m.tails[draw.String()] = tail
+		m.tails[key] = tail
 	}
 	pd["Contents"], pd["Resources"] = tail, res
 	// Both may still show the page without its mark; the tags now belong to
@@ -550,6 +574,14 @@ func (m *watermarker) page(pg page) error {
 		delete(pd, k)
 	}
 	return nil
+}
+
+// subDict is the dictionary res has under k, or a new one.
+func subDict(res Dict, k Name) Dict {
+	if d, ok := res[k].(Dict); ok {
+		return d
+	}
+	return Dict{}
 }
 
 // wrap moves what a page draws into a form, shared with the pages that draw the

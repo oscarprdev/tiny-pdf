@@ -877,3 +877,132 @@ func TestImageStampBoundsTheScansOfAJPEG(t *testing.T) {
 		t.Errorf("%d scans: %v", maxJPEGScans+1, err)
 	}
 }
+
+const bodyFont = "/Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >>"
+
+func forms(out []byte) int { return bytes.Count(out, []byte("/Subtype /Form")) }
+
+// Watermarking again adds a mark; it doesn't put what was there one level deeper.
+func TestWatermarkCanBeRepeated(t *testing.T) {
+	for name, content := range map[string]string{
+		"a page with text":         "BT /F1 12 Tf 20 30 Td (body) Tj ET",
+		"marked content left open": "/A BMC BT /F1 12 Tf 20 30 Td (body) Tj ET",
+		"a blank page":             "",
+	} {
+		t.Run(name, func(t *testing.T) {
+			out := onePage(bodyFont, content)
+			var texts []string
+			for i := range 12 {
+				stamp := textStamp(t, fmt.Sprintf("Óscar (%d) \\", i))
+				if i%3 == 2 {
+					stamp = halfStamp(t)
+				} else {
+					texts = append(texts, fmt.Sprintf(">Óscar (%d) \\<", i))
+				}
+				out = watermarked(t, out, stamp, Placement{Size: 0.5, Opacity: 0.3, Rotation: float64(i*7) - 40})
+			}
+			d := mustOpen(t, out)
+			pages, _ := d.Pages(func(int) string { return "picture" })
+			if content != "" {
+				texts = append(texts, ">body<")
+				doc, _, err := d.Extract()
+				if err != nil || !strings.Contains(fmt.Sprintf("%+v", doc), "body") {
+					t.Errorf("Convert lost the text: %v", err)
+				}
+				if n := forms(out); n != 1 {
+					t.Errorf("%d forms", n)
+				}
+			}
+			for _, want := range texts {
+				if !strings.Contains(pages[0].SVG, want) {
+					t.Errorf("%s is gone", want)
+				}
+			}
+			if n := strings.Count(pages[0].SVG, "<image "); n != 4 {
+				t.Errorf("%d pictures", n)
+			}
+		})
+	}
+}
+
+func TestWatermarkCanBeRepeatedAfterOrganizing(t *testing.T) {
+	once := watermarked(t, pagesPDF(3), textStamp(t, "ONE"), middle)
+	out := watermarked(t, organize(t, once, pick(2, 0)...), textStamp(t, "TWO"), middle)
+	pages, _ := mustOpen(t, out).Pages(nil)
+	for i, body := range []string{">Page 3<", ">Page 1<"} {
+		for _, want := range []string{body, ">ONE<", ">TWO<"} {
+			if !strings.Contains(pages[i].SVG, want) {
+				t.Errorf("page %d lost %s", i+1, want)
+			}
+		}
+	}
+	if n := forms(out); n != 2 {
+		t.Errorf("%d forms", n)
+	}
+}
+
+// Only what is exactly as this tool writes it is taken as a page it marked.
+func TestWatermarkWrapsWhatOnlyLooksMarked(t *testing.T) {
+	const (
+		do    = "q /TinyWmPage Do Q\n"
+		mark  = "q /TinyWmGS gs 1 0 0 1 5 5 cm 0.5 g BT /TinyWmFont 12 Tf 0 Tc 0 Tw 100 Tz 0 Ts 0 Tr 0 0 Td (old) Tj ET Q\n"
+		form  = "<< /Type /XObject /Subtype /Form /BBox [0 0 9 9] /Resources << >> /Length 1 >>\nstream\nn\nendstream"
+		open  = "<< /Type /XObject /Subtype /Form /BBox [0 0 9 9] /Resources << >> /Length 6 >>\nstream\n/A BMC\nendstream"
+		bare  = "<< /Type /XObject /Subtype /Form /BBox [0 0 9 9] /Length 1 >>\nstream\nn\nendstream"
+		image = "<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 /Length 1 >>\nstream\n0\nendstream"
+	)
+	picture := "q /TinyWmGS gs 1 0 0 1 5 5 cm /TinyWmImage Do Q\n"
+	marked := func(content, page, picture string) []byte {
+		return buildPDF("",
+			"<< /Type /Catalog /Pages 2 0 R >>",
+			"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+			"<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /ExtGState << /TinyWmGS << /ca 0 >> >> /XObject << /TinyWmPage 5 0 R /TinyWmImage 6 0 R >> >> >>",
+			streamObj("", content),
+			page,
+			picture,
+		)
+	}
+	tests := map[string]struct {
+		content, page, picture string
+		taken                  bool
+	}{
+		"as written":                   {do + mark + picture, form, image, true},
+		"marks alone":                  {mark, form, image, true},
+		"the open sequences closed":    {do + "EMC\n" + mark, open, image, true},
+		"an operator between":          {do + "0 0 0 0 0 0 cm\n" + mark, form, image, false},
+		"an operator after":            {do + mark + "/OC /hidden BDC\n", form, image, false},
+		"a mark never restored":        {do + strings.TrimSuffix(mark, "Q\n"), form, image, false},
+		"an operator inside a mark":    {do + strings.Replace(mark, "0.5 g", "0.5 g /OC /h BDC", 1), form, image, false},
+		"a string that ends early":     {do + strings.Replace(mark, "(old)", "(o) Tj ET /A BMC (ld)", 1), form, image, false},
+		"nothing but the old content":  {do, form, image, false},
+		"sequences left open":          {do + mark, open, image, false},
+		"sequences closed too often":   {do + "EMC\n" + mark, form, image, false},
+		"an image as the old content":  {do + mark, image, image, false},
+		"old content with no names":    {do + mark, bare, image, false},
+		"a form as the picture":        {do + picture, form, open, false},
+		"more marks than are followed": {do + strings.Repeat(mark, maxMarkedTail/len(mark)+1), form, image, false},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			out := watermarked(t, marked(tt.content, tt.page, tt.picture), textStamp(t, "NEW"), middle)
+			d := mustOpen(t, out)
+			own := pageContent(t, d, 0)
+			if tt.taken {
+				added, ok := strings.CutPrefix(own, tt.content)
+				if !ok || !strings.Contains(added, "(NEW)") {
+					t.Fatalf("page draws %q", own)
+				}
+				// The new mark has names of its own, so nothing old changes it.
+				pages, _ := d.Pages(nil)
+				if !regexp.MustCompile(`fill-opacity="0.3"[^>]*>NEW<`).MatchString(pages[0].SVG) {
+					t.Errorf("the new mark: %s", pages[0].SVG)
+				}
+				return
+			}
+			_, whole := wrapped(t, d, 0)
+			if data, err := d.decode(whole); err != nil || string(data) != tt.content {
+				t.Errorf("the form holds %q, %v", data, err)
+			}
+		})
+	}
+}

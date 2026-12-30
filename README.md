@@ -194,6 +194,7 @@ With a PDF open, **Watermark** in the sidebar makes a **new PDF** (`report-water
 - **Pictures** are PNG or JPEG, up to 2 MB, 4096 pixels a side and 4 megapixels. Transparency is kept. A JPEG saved in more than about 100 passes is refused.
 - **Limits:** PDFs of up to 500 pages, and the new one stays within 50 MB. Encrypted PDFs are refused, and so are those with a part that can’t be read, which the new file would lose.
 - **In the new PDF**, comments and form fields are drawn over the mark, as over the rest of the page. Digital signatures do not verify, accessibility tags are lost, XFA is dropped, and the text that was on the pages can no longer be changed with the text-edit API.
+- **Watermarking again** adds a mark over the ones already there.
 
 ## How it works
 
