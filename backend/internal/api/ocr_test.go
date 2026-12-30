@@ -5,6 +5,7 @@ import (
 	"compress/zlib"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image/color"
 	"image/jpeg"
@@ -25,10 +26,12 @@ import (
 // fakeOCR answers the runs of pdftoppm with a picture, and those of Tesseract
 // with layer, and keeps the jobs it was given.
 type fakeOCR struct {
-	layer []byte
-	err   error // from Tesseract
-	jobs  []native.Job
-	tools []string
+	layer     []byte
+	err       error // from Tesseract
+	drawErr   error // from pdftoppm
+	noPicture bool  // pdftoppm ends well and writes nothing
+	jobs      []native.Job
+	tools     []string
 }
 
 func (f *fakeOCR) Available(native.Tool) error { return nil }
@@ -37,6 +40,9 @@ func (f *fakeOCR) Run(_ context.Context, tool native.Tool, job native.Job) (nati
 	f.jobs, f.tools = append(f.jobs, job), append(f.tools, tool.Name())
 	switch tool.(type) {
 	case native.PDFToPPM:
+		if f.drawErr != nil || f.noPicture {
+			return native.Result{}, f.drawErr
+		}
 		return native.Result{Files: map[string][]byte{"page.png": []byte("a picture")}}, nil
 	case native.Tesseract:
 		if f.err != nil {
@@ -287,11 +293,14 @@ func TestOCRStoresNothingWhenAProgramFails(t *testing.T) {
 		runner *fakeOCR
 		want   string
 	}{
-		"too slow":        {&fakeOCR{err: native.ErrTimeout}, "took too long"},
-		"too much memory": {&fakeOCR{err: native.ErrMemory}, "too complex"},
-		"failed":          {&fakeOCR{err: &native.ExitError{Tool: "Tesseract", Code: 1}}, "couldn’t be processed"},
-		"nothing written": {&fakeOCR{}, "couldn’t be processed"},
-		"not a PDF":       {&fakeOCR{layer: []byte("%PDF-1.7 and nothing else")}, "couldn’t be processed"},
+		"too slow":         {&fakeOCR{err: native.ErrTimeout}, "took too long"},
+		"too much memory":  {&fakeOCR{err: native.ErrMemory}, "too complex"},
+		"failed":           {&fakeOCR{err: &native.ExitError{Tool: "Tesseract", Code: 1}}, "couldn’t be processed"},
+		"nothing written":  {&fakeOCR{}, "couldn’t be processed"},
+		"not a PDF":        {&fakeOCR{layer: []byte("%PDF-1.7 and nothing else")}, "couldn’t be processed"},
+		"drawing too slow": {&fakeOCR{drawErr: native.ErrTimeout}, "took too long"},
+		"drawing failed":   {&fakeOCR{drawErr: &native.ExitError{Tool: "pdftoppm", Code: 1}}, "couldn’t be processed"},
+		"no picture":       {&fakeOCR{layer: recognizedHello, noPicture: true}, "couldn’t be processed"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c, _ := compressServer(t, tt.runner, "fay-ocr")
@@ -305,6 +314,24 @@ func TestOCRStoresNothingWhenAProgramFails(t *testing.T) {
 				t.Errorf("files went from %d to %d", before, after)
 			}
 		})
+	}
+}
+
+func TestOCRSaysWhyAPDFCannotTakeText(t *testing.T) {
+	other := errors.New("something else")
+	for _, tt := range []struct {
+		err  error
+		want string // what the person is told; "" when err stays as it is
+	}{
+		{pdf.ErrUnmarkable, "Part of this PDF can’t be read, so text can’t be added to it."},
+		{pdf.ErrTooMuchToMark, "This PDF has too much on its pages to add text to."},
+		{pdf.ErrMarkedTooLarge, native.ErrOutput.Error()},
+		{other, ""},
+	} {
+		got := textLayerRefusal(tt.err)
+		if tt.want == "" && got != tt.err || tt.want != "" && got.Error() != tt.want {
+			t.Errorf("%v: %v", tt.err, got)
+		}
 	}
 }
 
@@ -674,6 +701,22 @@ func TestOCRTextStaysOutOfSightInSlides(t *testing.T) {
 		if !strings.Contains(run, `<a:alpha val="0"`) && !strings.Contains(run, "<a:noFill/>") {
 			t.Fatalf("visible text on the slide: %s", run)
 		}
+	}
+}
+
+// Leaving the text of a scan out of its slides writes it anew, which has the
+// limit of any new PDF.
+func TestSlidesOfAScanTooLargeToWriteAnew(t *testing.T) {
+	runner := &fakeOCR{}
+	c, _ := compressServer(t, runner, "pia-ocr")
+	id := uploadPDF(t, c, textLayer("BT 3 Tr /F 24 Tf 72 692 Td (Hello scan) Tj ET"))
+	old := maxPDFSize
+	maxPDFSize = 200
+	defer func() { maxPDFSize = old }()
+
+	body := c.call("POST", "/api/pdfs/"+id+"/convert?to=pptx", nil, http.StatusUnprocessableEntity)
+	if !strings.Contains(string(body), "too large to make slides") || len(runner.jobs) != 0 {
+		t.Errorf("answer = %s, ran %q", body, runner.tools)
 	}
 }
 
