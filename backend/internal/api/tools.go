@@ -101,14 +101,14 @@ func (in *ToolInput) Options(v any) error {
 // Base is the name of the file without its extension, to name new ones after.
 func (in *ToolInput) Base() string { return strings.TrimSuffix(in.Name, filepath.Ext(in.Name)) }
 
-// ToolResult is what a tool made: new PDFs, something to tell, or both.
+// ToolResult is what a tool made: new files, something to tell, or both.
 type ToolResult struct {
 	Files []NewFile
-	Info  any // sent to the page as JSON
+	Ext   string // the kind of the Files when they aren't PDFs, one of fileKinds: "xlsx"
+	Info  any    // sent to the page as JSON
 }
 
-// NewFile is a PDF to add to the caller's files. Its name may leave out ".pdf".
-// For other kinds of file, checkResult and storeNew are what has to know them.
+// NewFile is a file to add to the caller's. Its name may leave out the extension.
 type NewFile struct {
 	Name string
 	Data []byte
@@ -327,7 +327,12 @@ func (s *Server) tool(w http.ResponseWriter, r *http.Request, id, toolID string)
 	}
 	files := []File{}
 	if res != nil && len(res.Files) > 0 {
-		if files, err = s.storeNew(r.Context(), res.Files); err != nil {
+		if res.Ext == "" {
+			files, err = s.storeNew(r.Context(), res.Files)
+		} else {
+			files, err = s.storeOther(r.Context(), res.Ext, res.Files)
+		}
+		if err != nil {
 			storeFail(w, err)
 			return
 		}
@@ -349,8 +354,8 @@ func (t *Tool) checkResult(res *ToolResult) error {
 	}
 	total := 0
 	for _, f := range res.Files {
-		if !bytes.HasPrefix(f.Data, []byte("%PDF-")) {
-			return errors.New("a new file is not a PDF")
+		if !isKind(res.Ext, f.Data) {
+			return errors.New("a new file is not what it should be")
 		}
 		if len(f.Data) > maxPDFSize {
 			return native.ErrOutput

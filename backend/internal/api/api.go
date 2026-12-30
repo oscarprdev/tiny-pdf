@@ -31,7 +31,7 @@ const busy = "The server is busy with other files. Try again in a moment."
 
 // Version is bumped whenever the frontend needs new endpoints, so the UI
 // can tell when it is talking to an older backend that is still running.
-const Version = 23
+const Version = 24
 
 var (
 	validID = regexp.MustCompile(`^[0-9]+-[A-Za-z0-9._-]+\.pdf$`)
@@ -184,8 +184,9 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 	}
 	docs := r.URL.Path == "/api/docs" || strings.HasPrefix(r.URL.Path, "/api/docs/")
 	me := r.URL.Path == "/api/me"
+	files := under(r.URL.Path, "/api/files")
 	tools := under(r.URL.Path, "/api/tools")
-	if !docs && !me && !tools && !strings.HasPrefix(r.URL.Path, "/api/pdfs") {
+	if !docs && !me && !files && !tools && !strings.HasPrefix(r.URL.Path, "/api/pdfs") {
 		fail(w, http.StatusNotFound, "not found")
 		return
 	}
@@ -281,7 +282,7 @@ func (s *Server) run(w http.ResponseWriter, r *http.Request) {
 // opensPDF tells whether a request has a PDF to work on. The others only move
 // bytes around.
 func opensPDF(r *http.Request) bool {
-	if under(r.URL.Path, "/api/docs") {
+	if under(r.URL.Path, "/api/docs") || under(r.URL.Path, "/api/files") {
 		return false
 	}
 	if _, _, ok := toolPath(r); ok {
@@ -318,10 +319,14 @@ func (s *Server) checkSentPDF(w http.ResponseWriter, r *http.Request, body []byt
 	return true
 }
 
-// files serves /api/pdfs, /api/docs and the tools out of the store of s.
+// files serves /api/pdfs, /api/docs, /api/files and the tools out of the store of s.
 func (s *Server) files(w http.ResponseWriter, r *http.Request) {
 	if under(r.URL.Path, "/api/docs") {
 		s.docs(w, r)
+		return
+	}
+	if under(r.URL.Path, "/api/files") {
+		s.madeFiles(w, r)
 		return
 	}
 	if id, tool, ok := toolPath(r); ok {
