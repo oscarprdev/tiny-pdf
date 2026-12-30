@@ -1,4 +1,5 @@
+import { Shrink } from "lucide-react";
 import type { Tool } from "@/lib/tools";
+import { CompressPanel } from "./compress-panel";
 
-// The compress feature fills this in.
-export const tool: Tool | null = null;
+export const tool: Tool | null = { id: "compress", label: "Compress", icon: Shrink, Panel: CompressPanel, backend: "compress" };

@@ -160,6 +160,16 @@ With a PDF open, **Split** in the sidebar opens the right panel. Choose **Every 
 
 With a PDF open, **Merge** in the sidebar opens the right panel with the other PDFs of your library. Tick the ones to add: they go after the open PDF in the order you tick them, and a number on each shows its place (up to 20 at a time). Press **Merge** to make a **new PDF** named after the open one (`report-merged.pdf`). The PDFs that went in are never changed, and the panel links to the new one. Form fields of every PDF stay fillable.
 
+### Compress
+
+With a PDF open, **Compress** in the sidebar makes a **new, smaller PDF** (`report-compressed.pdf`) and shows the size before and after. The PDF is never changed, and guests can use it too. It is `POST /api/pdfs/{id}/tools/compress`, which answers `{"files", "info": {"before", "after", "images"}}`; it needs [qpdf](https://qpdf.sourceforge.io) on the server.
+
+- **What gets smaller:** objects are packed into compressed streams, streams are compressed harder (losslessly), what is no longer used is dropped, and JPEG photos are re-encoded.
+- **Image quality:** a re-encoded image keeps its width and height in pixels and stays at 35 dB PSNR or better against the one before. It is only replaced when that makes it at least 10% smaller.
+- **Left as they are:** lossless images, JPEG 2000, fax and JBIG2 scans, CMYK, indexed and spot colors, masks, and images inside the page content. Images are not downsampled, and fonts are not subset or merged.
+- **Limits:** 500 pages; images up to 20 megapixels, and 200 megapixels per PDF (the rest stay as they are); 2 minutes, 1 for a guest. Signed and encrypted PDFs are refused.
+- **Nothing to gain:** when the result would not be smaller, no file is made.
+
 ## How it works
 
 1. An upload is stored as `<timestamp>-<name>.pdf`. A conversion is stored as `docs/<timestamp>-<name>.docx.json` (the text as blocks of styled runs) with its pictures in `docs/<id>/`, and the `.docx` file is written from it on download.
