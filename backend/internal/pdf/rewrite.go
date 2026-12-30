@@ -12,7 +12,11 @@ func Updates(data []byte) int { return bytes.Count(data, []byte("%%EOF")) }
 // reachable lists the objects the document can get to from its catalog
 // and info dictionary. Anything else (pages that were removed, appearance
 // streams that were replaced) is garbage.
-func (d *Doc) reachable() map[int]bool {
+func (d *Doc) reachable() map[int]bool { return d.reachableWith(nil) }
+
+// reachableWith is reachable with the objects in changed in place of those of
+// the document.
+func (d *Doc) reachableWith(changed map[int]Object) map[int]bool {
 	seen := map[int]bool{}
 	var queue []int // found, not looked into yet: a chain of references can be any length
 	var walk func(o Object)
@@ -40,7 +44,11 @@ func (d *Doc) reachable() map[int]bool {
 	for len(queue) > 0 {
 		n := queue[len(queue)-1]
 		queue = queue[:len(queue)-1]
-		walk(d.object(n))
+		if o, ok := changed[n]; ok {
+			walk(o)
+		} else {
+			walk(d.object(n))
+		}
 	}
 	return seen
 }
@@ -49,12 +57,25 @@ func (d *Doc) reachable() map[int]bool {
 // version of each object that is still in use, dropping the history
 // incremental updates keep and whatever is no longer reachable.
 func (d *Doc) Rewrite() []byte {
+	out, _ := d.rewrite(nil, 0)
+	return out
+}
+
+// rewrite is Rewrite with the objects in changed added or put in place of those
+// of the document. A file that passes limit bytes, unless it is 0, is given up.
+func (d *Doc) rewrite(changed map[int]Object, limit int) ([]byte, error) {
 	var b bytes.Buffer
+	over := func() bool { return limit > 0 && b.Len() > limit }
 	b.WriteString("%PDF-1.7\n%\xe2\xe3\xcf\xd3\n")
-	live := d.reachable()
-	nums := make([]int, 0, len(d.xref))
+	live := d.reachableWith(changed)
+	nums := make([]int, 0, len(d.xref)+len(changed))
 	for n, e := range d.xref {
-		if e.typ != 0 && n > 0 && live[n] {
+		if _, ok := changed[n]; !ok && e.typ != 0 && n > 0 && live[n] {
+			nums = append(nums, n)
+		}
+	}
+	for n := range changed {
+		if live[n] {
 			nums = append(nums, n)
 		}
 	}
@@ -63,7 +84,10 @@ func (d *Doc) Rewrite() []byte {
 	written := map[int]entry{}
 	size := 1
 	for _, n := range nums {
-		o := d.object(n)
+		o, ok := changed[n]
+		if !ok {
+			o = d.object(n)
+		}
 		if o == nil {
 			continue
 		}
@@ -81,10 +105,13 @@ func (d *Doc) Rewrite() []byte {
 		writeObject(&b, o)
 		b.WriteString("\nendobj\n")
 		size = n + 1
+		if over() {
+			return nil, ErrMarkedTooLarge
+		}
 	}
 	xref := b.Len()
 	fmt.Fprintf(&b, "xref\n0 %d\n0000000000 65535 f\r\n", size)
-	for n := 1; n < size; n++ {
+	for n := 1; n < size && !over(); n++ {
 		if e, ok := written[n]; ok {
 			fmt.Fprintf(&b, "%010d %05d n\r\n", e.off, e.gen)
 		} else {
@@ -100,5 +127,8 @@ func (d *Doc) Rewrite() []byte {
 	b.WriteString("trailer\n")
 	writeObject(&b, trailer)
 	fmt.Fprintf(&b, "\nstartxref\n%d\n%%%%EOF\n", xref)
-	return b.Bytes()
+	if over() {
+		return nil, ErrMarkedTooLarge
+	}
+	return b.Bytes(), nil
 }
