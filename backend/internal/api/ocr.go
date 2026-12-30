@@ -145,9 +145,10 @@ func hasText(ctx context.Context, d *pdf.Doc) (bool, error) {
 // readPage draws the page, from 0, at dpi and has Tesseract write its text.
 func readPage(ctx context.Context, in *ToolInput, page int, dpi float64, language string) (*pdf.Doc, error) {
 	n := strconv.Itoa(page + 1)
-	// As the app shows it: cropped and turned.
+	// Cropped and turned, as the app shows it. Without comments, stamps and filled
+	// fields: they stay on the page as they are, and aren't part of the scan.
 	drawn, err := in.Runner.Run(ctx, native.PDFToPPM{}, native.Job{
-		Args:   []string{"-r", strconv.FormatFloat(dpi, 'f', 3, 64), "-cropbox", "-gray", "-png", "-f", n, "-l", n, "-singlefile", "in/a.pdf", "out/page"},
+		Args:   []string{"-r", strconv.FormatFloat(dpi, 'f', 3, 64), "-cropbox", "-hide-annotations", "-gray", "-png", "-f", n, "-l", n, "-singlefile", "in/a.pdf", "out/page"},
 		Files:  map[string][]byte{"a.pdf": in.Data},
 		Limits: native.Limits{Time: ocrPageTime},
 	})

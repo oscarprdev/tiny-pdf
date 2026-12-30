@@ -149,7 +149,7 @@ func TestOCRMakesANewPDFWithTheText(t *testing.T) {
 			t.Errorf("pdftoppm %s = %q, want %q", flag, got, want)
 		}
 	}
-	for _, arg := range []string{"-cropbox", "-gray", "-png", "-singlefile", "in/a.pdf", "out/page"} {
+	for _, arg := range []string{"-cropbox", "-hide-annotations", "-gray", "-png", "-singlefile", "in/a.pdf", "out/page"} {
 		if !slices.Contains(draw.Args, arg) {
 			t.Errorf("pdftoppm args %q are missing %s", draw.Args, arg)
 		}
@@ -415,8 +415,8 @@ func TestPagesTooHeavyToLookThroughAreRefused(t *testing.T) {
 
 // scanOf is a scanner's PDF of a page: nothing but its picture, as a JPEG. entries
 // are the boxes and rotation of the page, and place the cm that lays the picture
-// over what they show.
-func scanOf(t *testing.T, s *native.Sandbox, source []byte, entries, place string) []byte {
+// over what they show. more are further objects, numbered from 6.
+func scanOf(t *testing.T, s *native.Sandbox, source []byte, entries, place string, more ...string) []byte {
 	t.Helper()
 	res, err := s.Run(t.Context(), native.PDFToPPM{}, native.Job{
 		Args: []string{"-r", "200", "-gray", "-jpeg", "-singlefile", "in/a.pdf", "out/page"}, Files: map[string][]byte{"a.pdf": source},
@@ -436,13 +436,13 @@ func scanOf(t *testing.T, s *native.Sandbox, source []byte, entries, place strin
 		space = "/DeviceGray"
 	}
 	content := "q " + place + " cm /Im0 Do Q"
-	return classic(
+	return classic(append([]string{
 		"<< /Type /Catalog /Pages 2 0 R >>",
 		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-		"<< /Type /Page /Parent 2 0 R "+entries+" /Contents 4 0 R /Resources << /XObject << /Im0 5 0 R >> >> >>",
+		"<< /Type /Page /Parent 2 0 R " + entries + " /Contents 4 0 R /Resources << /XObject << /Im0 5 0 R >> >> >>",
 		fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(content), content),
 		fmt.Sprintf("<< /Type /XObject /Subtype /Image /Width %d /Height %d /BitsPerComponent 8 /ColorSpace %s /Filter /DCTDecode /Length %d >>\nstream\n%s\nendstream", is.Width, is.Height, space, len(picture), picture),
-	)
+	}, more...)...)
 }
 
 // printed is a Letter page with lines of text, in WinAnsi, from 100 points below
@@ -587,6 +587,27 @@ func TestOCRWithTesseract(t *testing.T) {
 				t.Errorf("again: %s", counts(again))
 			}
 		})
+	}
+}
+
+// A stamp, a comment or a filled field is not part of the scan, and has its text
+// already where it has any, so none of it goes into the text of the page.
+func TestOCRLeavesAnnotationsOutWithTesseract(t *testing.T) {
+	sandbox := nativetest.Sandbox(t, native.PDFToPPM{}, native.Tesseract{})
+	c, _ := compressServer(t, sandbox, "ned-ocr")
+	scan := scanOf(t, sandbox, printed("The quick brown fox jumps"), "/MediaBox [0 0 612 792] /Annots [6 0 R]", "612 0 0 792 0 0",
+		"<< /Type /Annot /Subtype /Stamp /Rect [72 300 540 380] /F 4 /AP << /N 7 0 R >> >>",
+		"<< /Type /XObject /Subtype /Form /BBox [0 0 468 80] /Resources << /Font << /F 8 0 R >> >> /Length 40 >>\nstream\nBT /F 48 Tf 8 24 Td (CONFIDENTIAL) Tj ET\nendstream",
+		"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+	)
+	mustRead(t, sandbox, scan)
+	out := askOCR(t, c, uploadPDF(t, c, scan), nil, http.StatusCreated)
+	if len(out.Files) != 1 {
+		t.Fatalf("files = %+v, %s", out.Files, counts(out))
+	}
+	got := text(t, c.call("GET", "/api/pdfs/"+out.Files[0].ID, nil, http.StatusOK))
+	if !strings.Contains(got, "quick") || strings.Contains(got, "CONFIDENTIAL") {
+		t.Errorf("text = %q, want that of the scan alone", got)
 	}
 }
 
