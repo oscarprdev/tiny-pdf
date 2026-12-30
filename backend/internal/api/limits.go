@@ -23,6 +23,7 @@ const (
 	maxSignPages   = 2000    // of the PDF
 	maxDrawing     = 1 << 20 // the PNG of a drawn signature
 	maxDrawingSide = 2400    // its width and height in pixels
+	maxSignatures  = 50      // checked in one PDF
 )
 
 // Guests: POST /api/guest.

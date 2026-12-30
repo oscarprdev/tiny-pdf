@@ -185,6 +185,7 @@ With a PDF open, **Protect** in the sidebar opens the right panel. It makes a **
 Signing works through the API and is open to guests; protected PDFs are refused until their password is removed.
 
 - **Draw** (`sign-draw`) puts a picture of a signature, a PNG with a transparent background, on one page of a **new PDF** (`report-signed.pdf`). It is a mark on the page, not a digital signature: nothing proves who drew it. The PNG takes up to 1 MB and 2400×2400 pixels, the PDF up to 2000 pages.
+- **Check** (`sign-check`) lists the digital signatures of a PDF: who the certificate says signed, when the signer says it was, whether what was signed is intact and whether the file changed afterwards. It needs Poppler’s `pdfsig` and NSS’s `certutil` on the server, takes up to 50 signatures and 2000 pages, and gets a minute. **It does not say who to trust:** no certificate is trusted and there is no network, so revocation is never checked; a certificate is only reported as expired or not verified. When the answer of `pdfsig` can’t be squared with the file, the signature is reported as unknown.
 
 ### Signed PDFs
 
@@ -241,6 +242,7 @@ Every `/api/pdfs`, `/api/docs` and `/api/me` request needs a session when sign-i
 | `POST` | `/api/pdfs/{id}/split` | Make new PDFs from pages: `{"mode": "pages"}` or `{"mode": "ranges", "ranges": "1-3, 5"}`. Replies with the new files; the PDF is not touched |
 | `POST` | `/api/pdfs/{id}/tools/protect` | Make an encrypted copy: `{"openPassword", "ownerPassword", "blockPrinting", "blockChanges"}`, each optional, but at least a password to open or something to block, and blocking needs an owner password that differs. Replies with the new file; needs qpdf (`501` without it) |
 | `POST` | `/api/pdfs/{id}/tools/sign-draw` | Make a copy with a drawn signature: `{"page", "x", "y", "width", "image"}`, page from 1, the place as fractions of the page as shown, the image a base64 PNG. Replies with the new file |
+| `POST` | `/api/pdfs/{id}/tools/sign-check` | Check the digital signatures: `{"files": [], "info": {"signatures": [{"signer", "subject", "date", "integrity", "changedAfter", "certificate"}], "empty"}}`, where `integrity` is `intact`, `altered`, `invalid` or `unknown`, `changedAfter` is `null` when it can’t be told and `certificate` is `expired` or `not-verified`. Needs `pdfsig` and `certutil` (`501` without them) |
 | `POST` | `/api/pdfs/{id}/convert?to=docx` | Create a document from the PDF (a new file, the PDF is not touched) |
 | `GET` | `/api/pdfs/{id}/history` | Versions, newest first |
 | `GET` | `/api/pdfs/{id}/history/{version}` | That version's PDF (`?download=1` for an attachment) |

@@ -58,6 +58,7 @@ backend/                 Go module "tinypdf", go 1.27, stdlib + lib/pq
     clients.go           the caller's address, and the limits counted by it (slots)
     pdfwork.go           signed-in PDF work in a child process that reaches the user's files through the server
     sign_draw.go         sign-draw: a drawn signature put on a page of a copy
+    sign_check.go        sign-check: pdfsig on the file, and how far what it prints is believed
     signed.go            a signed PDF is only changed, or made something from, with ?signed=break
     access.go            the admin role (the only one that may save to the bucket), GET /api/me
     guest.go             POST /api/guest: a file request run on the files sent with it, nothing kept

@@ -31,6 +31,9 @@ func (PDFInfo) Setup(string) Setup { return Setup{} }
 // Certutil and PK12Util, which is as private as the folder it is in.
 type PDFSig struct{}
 
-func (PDFSig) Name() string       { return "pdfsig" }
-func (PDFSig) Paths() []string    { return inBin("pdfsig") }
-func (PDFSig) Setup(string) Setup { return Setup{Args: []string{"-no-ocsp"}} }
+func (PDFSig) Name() string    { return "pdfsig" }
+func (PDFSig) Paths() []string { return inBin("pdfsig") }
+func (PDFSig) Setup(string) Setup {
+	// It prints when a PDF was signed in local time, without saying which.
+	return Setup{Args: []string{"-no-ocsp"}, Env: []string{"TZ=UTC"}}
+}
