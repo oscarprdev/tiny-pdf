@@ -14,6 +14,7 @@ import (
 
 	"tinypdf/internal/document"
 	"tinypdf/internal/native"
+	"tinypdf/internal/pdf"
 	"tinypdf/internal/storage"
 )
 
@@ -132,7 +133,9 @@ func picturesTooLarge(ext string) error {
 }
 
 // PowerPoint is made by LibreOffice, a slide for each page. It reads the page as
-// a drawing, so text is still text, each line in a box of its own.
+// a drawing, so text is still text, each line in a box of its own. It also paints
+// the text a page hides, as that of a recognized scan, so that is taken out of
+// what it reads.
 var _ = registerTool(Tool{
 	ID:     "convert/pptx",
 	Needs:  []native.Tool{native.LibreOffice{}},
@@ -143,9 +146,19 @@ var _ = registerTool(Tool{
 var slideFile = regexp.MustCompile(`^ppt/slides/slide[0-9]+\.xml$`)
 
 func toPptx(ctx context.Context, in *ToolInput) (*ToolResult, error) {
+	data, err := in.Doc.WithoutHiddenText(maxPDFSize)
+	if errors.Is(err, pdf.ErrMarkedTooLarge) {
+		return nil, Refuse("This PDF is too large to make slides from. Split it first.")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if data == nil {
+		data = in.Data
+	}
 	res, err := in.Runner.Run(ctx, native.LibreOffice{}, native.Job{
 		Args:   []string{"--infilter=impress_pdf_import", "--convert-to", "pptx:Impress MS PowerPoint 2007 XML", "--outdir", "out", "in/a.pdf"},
-		Files:  map[string][]byte{"a.pdf": in.Data},
+		Files:  map[string][]byte{"a.pdf": data},
 		Limits: native.Limits{Time: maxToolTime, Output: int64(maxPDFSize)},
 	})
 	if err != nil {

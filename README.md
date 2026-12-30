@@ -239,7 +239,7 @@ It is `POST /api/pdfs/{id}/tools/ocr` with `{"languages": ["eng", "spa"]}` (Engl
 - **Limits:** 20 pages without text at a time, in a PDF of up to 500 pages and 50 MB (the new one too). Pages are read at 300 dots per inch, fewer for a very large page, and one over 50 inches on a side is refused. Each step on a page gets 90 seconds and the whole request 4 minutes. A slow server or dense pages can run out of that time: split the PDF first.
 - **Signed PDFs:** the new file doesn’t carry a valid signature, so it asks first. See [Signed PDFs](#signed-pdfs).
 - **Accuracy** depends on the scan: turned, faint or handwritten text is often read badly or not at all.
-- **Word and HTML** made from the new PDF have the recognized text instead of the picture of the page.
+- **Word and HTML** made from the new PDF have the recognized text instead of the picture of the page. **Slides** keep the page as it looks and leave the hidden text out.
 - **In the app**, the page view draws JPEG and lossless (Flate) pictures only. A scan stored another way, like fax or JBIG2, shows as a blank page there with its text still selectable; other PDF readers show it.
 - **Searching** the library looks at file names, not at the text inside them.
 
