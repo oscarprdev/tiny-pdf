@@ -22,6 +22,17 @@ func sizedPDF(n int) []byte {
 	return data // the boxes are as long as the one they replace, so the offsets hold
 }
 
+// unindexed is a PDF of the objects, numbered from 1, without a cross-reference
+// table, which the server then builds itself.
+func unindexed(objs ...string) []byte {
+	var b strings.Builder
+	b.WriteString("%PDF-1.7\n")
+	for i, o := range objs {
+		fmt.Fprintf(&b, "%d 0 obj\n%s\nendobj\n", i+1, o)
+	}
+	return []byte(b.String())
+}
+
 // sizes are the shown pages of a PDF, as "width x height".
 func sizes(t *testing.T, data []byte) string {
 	t.Helper()
@@ -68,9 +79,23 @@ func TestOrganizeMakesANewPDF(t *testing.T) {
 
 func TestOrganizeSaysWhatItCannotDo(t *testing.T) {
 	c := as(t, New(testStore(t), "", signIn(t)), "ben-organize")
-	var src, long File
+	var src, long, unreadable, heavy File
 	json.Unmarshal(c.call("POST", "/api/pdfs?name=a.pdf", sizedPDF(3), http.StatusCreated), &src)
 	json.Unmarshal(c.call("POST", "/api/pdfs?name=long.pdf", pagesFixture(maxOrganize+1), http.StatusCreated), &long)
+	// The content of its first page is packed in a way the server can't unpack.
+	json.Unmarshal(c.call("POST", "/api/pdfs?name=unreadable.pdf", unindexed(
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+		"<< /Type /Page /Parent 2 0 R /Contents 5 0 R >>",
+		"<< /Type /Page /Parent 2 0 R >>",
+		"<< /Filter /LZWDecode /Length 2 >>\nstream\nxx\nendstream",
+	), http.StatusCreated), &unreadable)
+	// Its page has a note of 1 MB, which every copy of the page writes out again.
+	json.Unmarshal(c.call("POST", "/api/pdfs?name=heavy.pdf", unindexed(
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /Annots [<< /Subtype /Text /Rect [0 0 1 1] /Contents ("+strings.Repeat("a", 1<<20)+") >>] >>",
+	), http.StatusCreated), &heavy)
 
 	many := make([]pageWanted, maxOrganize+1)
 	for i := range many {
@@ -90,6 +115,8 @@ func TestOrganizeSaysWhatItCannotDo(t *testing.T) {
 		{"nothing changes", src.ID, wanted(pageWanted{Page: 1}, pageWanted{Page: 2}, pageWanted{Page: 3}), http.StatusUnprocessableEntity, "Nothing would change"},
 		{"too many pages asked for", src.ID, wanted(many...), http.StatusUnprocessableEntity, "up to 500"},
 		{"too many pages to read", long.ID, wanted(pageWanted{Page: 1}), http.StatusUnprocessableEntity, "501 pages"},
+		{"a page that can't be read", unreadable.ID, wanted(pageWanted{Page: 1}), http.StatusUnprocessableEntity, "Part of this PDF can’t be read, so pages can’t be left out of it."},
+		{"too much to copy", heavy.ID, wanted(many[:100]...), http.StatusUnprocessableEntity, "That’s too much to copy. Keep fewer copies."},
 		{"an unknown option", src.ID, []byte(`{"order": [1]}`), http.StatusBadRequest, "invalid options"},
 	}
 	for _, tt := range tests {
@@ -103,7 +130,7 @@ func TestOrganizeSaysWhatItCannotDo(t *testing.T) {
 	}
 	var list []File
 	json.Unmarshal(c.call("GET", "/api/pdfs", nil, http.StatusOK), &list)
-	if len(list) != 2 {
+	if len(list) != 4 {
 		t.Errorf("files = %+v", list)
 	}
 }
