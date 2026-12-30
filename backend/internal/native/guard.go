@@ -14,6 +14,7 @@ import (
 	"os/signal"
 	"path"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -231,7 +232,7 @@ func strays(places []string, dir string, user int, remove bool) (size int64, fil
 	for _, place := range places {
 		survey(place, func(root *os.Root, name string, info fs.FileInfo) bool {
 			owner, ok := info.Sys().(*syscall.Stat_t)
-			if !ok || int(owner.Uid) != user || filepath.Join(place, name) == dir {
+			if !ok || int(owner.Uid) != user || strings.HasPrefix(filepath.Join(place, name)+"/", dir+"/") {
 				return true
 			}
 			files++
