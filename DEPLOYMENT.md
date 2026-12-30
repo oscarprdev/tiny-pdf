@@ -8,6 +8,8 @@ A server without both `AUTH_URL` and `DATABASE_URL` listens on `127.0.0.1` only,
 
 Files stored by earlier versions (in the bucket, in R2 or on disk) are not moved into the database and no longer show in the app. They are not deleted. See “Files stored by earlier versions” in the README.
 
+The shared demo account is gone from the app, but it may still exist in Auth Manager, and sessions already handed out keep working until they are revoked. If you had it enabled: delete or ban the demo user in Auth Manager and revoke its sessions, delete its stored files, and remove `DEMO_EMAIL` and `DEMO_PASSWORD` from the service variables.
+
 ## Railway
 
 1. **Create the project**: “New Project” → “Deploy from GitHub repo” → your `tiny-pdf` repository. Railway builds the Dockerfile.

@@ -110,7 +110,7 @@ tiny-pdf signs users in through [Auth Manager](https://tiny-auth-manager.vercel.
 | `AUTH_URL` | Auth Manager URL, e.g. `https://tiny-auth-manager.vercel.app`. Empty means no sign-in |
 | `AUTH_APP_ID` | This app's slug in Auth Manager, default `tiny-pdf` |
 
-Register the app in the Auth Manager dashboard first (slug `tiny-pdf`, origins `https://tiny-pdf-production.up.railway.app` and `http://localhost:5173`).
+Register the app in the Auth Manager dashboard first (slug `tiny-pdf`, origins `https://tiny-pdf-production.up.railway.app` and `http://localhost:5173`). In development open the app as `localhost`, not the `127.0.0.1` address Next prints: the browser treats it as another origin.
 
 To make someone an admin, define a role called `admin` for tiny-pdf in the Auth Manager dashboard (under **Roles**) and give it to their membership of the app. They become a member when they first sign in. A role change can take a minute to apply, and the UI picks it up when the page is reloaded.
 
