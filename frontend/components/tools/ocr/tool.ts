@@ -1,4 +1,5 @@
+import { ScanText } from "lucide-react";
 import type { Tool } from "@/lib/tools";
+import { OcrPanel } from "./ocr-panel";
 
-// The OCR feature fills this in.
-export const tool: Tool | null = null;
+export const tool: Tool | null = { id: "ocr", label: "OCR", icon: ScanText, Panel: OcrPanel, backend: "ocr" };

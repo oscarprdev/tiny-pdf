@@ -217,6 +217,20 @@ With a PDF open, **Watermark** in the sidebar makes a **new PDF** (`report-water
 - **In the new PDF**, comments and form fields are drawn over the mark, as over the rest of the page. Digital signatures do not verify, accessibility tags are lost, XFA is dropped, and the text that was on the pages can no longer be changed with the text-edit API.
 - **Watermarking again** adds a mark over the ones already there.
 
+### OCR
+
+With a PDF open, **OCR** in the sidebar makes a **new PDF** (`report-ocr.pdf`) whose scanned text can be selected and searched. Choose **English**, **Spanish** or both. The pages look as they did: an invisible layer of text is laid over them, and the PDF is never changed. It needs a signed-in user, or an app without sign-in.
+
+It is `POST /api/pdfs/{id}/tools/ocr` with `{"languages": ["eng", "spa"]}` (English without a body), which answers `{"files", "info": {"pages", "recognized", "skipped", "empty"}}`. It needs [Tesseract](https://github.com/tesseract-ocr/tesseract) and [Poppler](https://poppler.freedesktop.org) on the server.
+
+- **Which pages:** those that write no text of their own. A page that already has text is left as it is, even if it also has a scanned picture with words in it. Text only in comments, stamps or filled form fields does not count, and neither does a watermark added by this app. When there is nothing to add, no file is made.
+- **Limits:** 20 pages without text at a time, in a PDF of up to 500 pages and 50 MB (the new one too). Pages are read at 300 dots per inch, fewer for a very large page, and one over 50 inches on a side is refused. Each step on a page gets 90 seconds and the whole request 4 minutes. A slow server or dense pages can run out of that time: split the PDF first.
+- **In the new PDF**, digital signatures do not verify.
+- **Accuracy** depends on the scan: turned, faint or handwritten text is often read badly or not at all.
+- **Word and HTML** made from the new PDF have the recognized text instead of the picture of the page.
+- **In the app**, the page view draws JPEG and lossless (Flate) pictures only. A scan stored another way, like fax or JBIG2, shows as a blank page there with its text still selectable; other PDF readers show it.
+- **Searching** the library looks at file names, not at the text inside them.
+
 ## How it works
 
 1. An upload is stored as `<timestamp>-<name>.pdf`. A conversion is stored as `docs/<timestamp>-<name>.docx.json` (the text as blocks of styled runs) with its pictures in `docs/<id>/`, and the `.docx` file is written from it on download. Any other format is stored as it is, at `files/<timestamp>-<name>.<ext>`, without versions.
@@ -269,6 +283,7 @@ Every `/api/pdfs`, `/api/docs`, `/api/files`, `/api/tools` and `/api/me` request
 | `POST` | `/api/pdfs/{id}/tools/watermark` | Make a watermarked copy: `{"text"}` or `{"image"}` (a PNG or JPEG in base64), and optionally `position` (`top-left` … `center` … `bottom-right`), `size`, `opacity` and `rotation`. The PDF is not touched |
 | `POST` | `/api/pdfs/{id}/split` | Make new PDFs from pages: `{"mode": "pages"}` or `{"mode": "ranges", "ranges": "1-3, 5"}`. Replies with the new files; the PDF is not touched |
 | `POST` | `/api/pdfs/{id}/tools/protect` | Make an encrypted copy: `{"openPassword", "ownerPassword", "blockPrinting", "blockChanges"}`, each optional, but at least a password to open or something to block, and blocking needs an owner password that differs. Replies with the new file; needs qpdf (`501` without it) |
+| `POST` | `/api/pdfs/{id}/tools/ocr` | Make a copy of a scanned PDF with selectable text: `{"languages"}`, any of `eng` and `spa`. Not for guests (`403`); needs Tesseract and Poppler (`501` without them). See [OCR](#ocr) |
 | `POST` | `/api/pdfs/{id}/convert?to=docx` | Create a document from the PDF (a new file, the PDF is not touched) |
 | `POST` | `/api/pdfs/{id}/convert?to={ext}` | The same for `xlsx`, `pptx`, `html`, `png` or `jpg`. Not for guests (`403`). Replies `{"files": [file]}`, a file of `/api/files` |
 | `POST` | `/api/tools/office-to-pdf?name=a.docx` | Make a PDF from a `.docx`, `.xlsx`, `.pptx` or `.html` file. Not for guests (`403`). The body is `{}` and a line break, then the file. Replies `{"files": [file]}` with the new PDF |
@@ -329,4 +344,4 @@ A request that fails answers its own status and `{"error"}`. Otherwise the answe
 - Uploads of encrypted PDFs are refused. A PDF made by Protect is kept: it shows as protected, and can be downloaded, renamed and deleted, but the other tools can’t work on it. Only FlateDecode streams are decoded, which covers the structural streams of nearly every form.
 - Pure XFA forms (no AcroForm fields) have nothing to fill. Hybrid forms get their XFA dropped on the first edit so viewers show the AcroForm values.
 - The page view uses the fonts installed on your computer, so a PDF set in a font you don't have (Calibri on a Mac, for example) shows a similar font. Every character stays in its exact position, and the downloaded PDF uses the real font.
-- Text inside scanned pages is an image and cannot be selected.
+- Text inside scanned pages is an image and cannot be selected until [OCR](#ocr) adds it.
