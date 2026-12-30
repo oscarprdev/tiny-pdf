@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"image"
 	"image/color"
+	"image/jpeg"
 	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -89,6 +91,18 @@ func TestWatermarkMakesANewPDF(t *testing.T) {
 	}
 }
 
+// manyScans is a JPEG that holds its picture a thousand times over.
+func manyScans(t *testing.T) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	if err := jpeg.Encode(&b, image.NewGray(image.Rect(0, 0, 8, 8)), nil); err != nil {
+		t.Fatal(err)
+	}
+	whole := b.Bytes()
+	at, end := bytes.Index(whole, []byte{0xff, 0xda}), len(whole)-2
+	return slices.Concat(whole[:at], bytes.Repeat(whole[at:end], 1000), whole[end:])
+}
+
 func TestWatermarkSaysWhatItCannotDo(t *testing.T) {
 	c := as(t, New(testStore(t), "", signIn(t)), "ben-watermark")
 	id := uploaded(t, c)
@@ -119,6 +133,7 @@ func TestWatermarkSaysWhatItCannotDo(t *testing.T) {
 		{"not a picture", image([]byte("GIF89a")), unprocessable, "PNG or JPEG"},
 		{"a heavy picture", image(append(bytes.Clone(picture), make([]byte, maxWatermarkImage)...)), unprocessable, "up to 2 MB"},
 		{"a wide picture", image(solidPNG(t, pdf.MaxStampSide+1, 1, color.NRGBA{A: 255})), unprocessable, "4096 pixels"},
+		{"a picture of endless scans", image(manyScans(t)), unprocessable, "too many passes"},
 		{"a damaged picture", image(picture[:len(picture)-20]), unprocessable, "damaged"},
 		{"an unknown option", text("tile", true), http.StatusBadRequest, "invalid options"},
 		{"a size that is no number", text("size", "big"), http.StatusBadRequest, "invalid options"},

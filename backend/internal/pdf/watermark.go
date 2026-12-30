@@ -3,6 +3,7 @@ package pdf
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"image"
@@ -33,6 +34,7 @@ var (
 	ErrPictureKind   = errors.New("pdf: the picture is not a PNG or a JPEG")
 	ErrPictureSize   = errors.New("pdf: the picture is too large")
 	ErrPictureBroken = errors.New("pdf: the picture is damaged")
+	ErrPictureScans  = errors.New("pdf: the picture has too many scans")
 
 	// ErrUnmarkable is returned when a page can't be taken as a whole.
 	ErrUnmarkable = errors.New("pdf: the pages cannot be watermarked")
@@ -96,6 +98,11 @@ func ImageStamp(data []byte) (Stamp, error) {
 		header = func() (image.Config, error) { return png.DecodeConfig(bytes.NewReader(data)) }
 		decode = func() (image.Image, error) { return png.Decode(bytes.NewReader(data)) }
 	case bytes.HasPrefix(data, []byte("\xff\xd8\xff")):
+		// A scan takes a few bytes and goes over the whole picture, and the
+		// decoder can't be stopped. No marker is inside what a scan holds.
+		if bytes.Count(data, []byte{0xff, 0xda}) > maxJPEGScans {
+			return Stamp{}, ErrPictureScans
+		}
 		header = func() (image.Config, error) { return jpeg.DecodeConfig(bytes.NewReader(data)) }
 		decode = func() (image.Image, error) { return jpeg.Decode(bytes.NewReader(data)) }
 		orientation = exifOrientation(data)
@@ -274,6 +281,8 @@ const (
 	// What may be inflated to look through the pages, all together.
 	maxMarkedContent = 512 << 20
 	maxOpenMarks     = 1024 // marked-content sequences a page may leave open
+	maxJPEGScans     = 100  // far more than a progressive picture has
+	maxPageStreams   = 8192 // content streams one page may list
 )
 
 // Names the pages refer to the mark by. The pages get new resources holding
@@ -359,7 +368,7 @@ type watermarker struct {
 	image     Ref
 	font      Ref
 	state     Ref
-	forms     map[string]markedForm
+	forms     map[[sha256.Size]byte]markedForm
 	resources map[uintptr]Ref // resources written in the page tree, given a number
 	tails     map[string]Ref  // what pages draw themselves, shared when the same
 	copied    int             // bytes of page content held by the forms
@@ -375,7 +384,7 @@ type markedForm struct {
 // bytes. The document is only read.
 func (d *Doc) Watermark(ctx context.Context, stamp Stamp, p Placement, limit int) ([]byte, error) {
 	m := &watermarker{d: d, u: d.newUpdate(), stamp: stamp, p: p, limit: limit,
-		forms: map[string]markedForm{}, resources: map[uintptr]Ref{}, tails: map[string]Ref{}}
+		forms: map[[sha256.Size]byte]markedForm{}, resources: map[uintptr]Ref{}, tails: map[string]Ref{}}
 	// New objects go right after the ones there are, whatever /Size claims.
 	m.u.next = 1
 	for n := range d.xref {
@@ -494,6 +503,9 @@ func (m *watermarker) wrap(pg page, media [4]float64) (markedForm, error) {
 	if items == nil {
 		items = Array{pg.dict["Contents"]}
 	}
+	if len(items) > maxPageStreams {
+		return markedForm{}, ErrTooMuchToMark
+	}
 	var refs []Ref
 	var streams []*Stream
 	for _, o := range items {
@@ -520,8 +532,9 @@ func (m *watermarker) wrap(pg page, media [4]float64) (markedForm, error) {
 	}
 	// Large enough for any page, and the same for most, so they can share it.
 	bbox := Array{tjNum(min(media[0], -32767)), tjNum(min(media[1], -32767)), tjNum(max(media[2], 32767)), tjNum(max(media[3], 32767))}
-	tags := pg.dict["StructParents"]
-	key := fmt.Sprint(refs, resources, bbox, tags)
+	tags, tagged := d.int(pg.dict["StructParents"])
+	// Hashed, as many pages may share a long list of streams.
+	key := sha256.Sum256(fmt.Append(nil, refs, resources, bbox, tags, tagged))
 	if f, ok := m.forms[key]; ok {
 		return f, nil
 	}
@@ -531,13 +544,15 @@ func (m *watermarker) wrap(pg page, media [4]float64) (markedForm, error) {
 	var content []byte // unpacked, when it can be
 	var readErr error
 	var parts [][]byte
+	size := 0 // of this page
 	for _, s := range streams {
 		data, err := d.decode(s)
 		if err != nil {
 			readErr = err
 			break
 		}
-		if m.inflated += len(data); m.inflated > maxMarkedContent || len(content)+len(data) > maxContent {
+		size += len(data)
+		if m.inflated += len(data); m.inflated > maxMarkedContent || size > maxContent {
 			return markedForm{}, ErrTooMuchToMark
 		}
 		parts = append(parts, data)
@@ -573,7 +588,7 @@ func (m *watermarker) wrap(pg page, media [4]float64) (markedForm, error) {
 	}
 	copied.Dict["Type"], copied.Dict["Subtype"] = Name("XObject"), Name("Form")
 	copied.Dict["BBox"], copied.Dict["Resources"] = bbox, resources
-	if tags != nil {
+	if tagged {
 		copied.Dict["StructParents"] = tags
 	}
 	f := markedForm{ref: m.u.add(copied), open: open}

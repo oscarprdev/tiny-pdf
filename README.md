@@ -191,7 +191,7 @@ With a PDF open, **Protect** in the sidebar opens the right panel. It makes a **
 With a PDF open, **Watermark** in the sidebar makes a **new PDF** (`report-watermarked.pdf`) with a mark on every page; the PDF is never changed, and guests can use it too. Choose a line of text or a picture, one of nine places, its size (of the page’s width), opacity and rotation. A mark that would not fit on a page is made smaller. It is placed on the page as it is shown, turned or cropped.
 
 - **Text** is one line of up to 100 characters in gray Helvetica, kept as text. What that font can’t write (Greek, Cyrillic, CJK, Arabic, emoji and so on) is drawn by your browser and added as a picture instead, which can’t be searched or selected.
-- **Pictures** are PNG or JPEG, up to 2 MB, 4096 pixels a side and 4 megapixels. Transparency is kept.
+- **Pictures** are PNG or JPEG, up to 2 MB, 4096 pixels a side and 4 megapixels. Transparency is kept. A JPEG saved in more than about 100 passes is refused.
 - **Limits:** PDFs of up to 500 pages, and the new one stays within 50 MB. Encrypted PDFs are refused.
 - **In the new PDF**, comments and form fields are drawn over the mark, as over the rest of the page. Digital signatures do not verify, accessibility tags may not carry over, XFA is dropped, and the text that was on the pages can no longer be changed with the text-edit API.
 

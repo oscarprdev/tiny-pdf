@@ -97,6 +97,8 @@ func (o watermarkOptions) stamp() (pdf.Stamp, error) {
 		return none, Refuse("The picture has to be a PNG or JPEG.")
 	case errors.Is(err, pdf.ErrPictureSize):
 		return none, Refuse("The picture can be up to %d pixels on a side and %d megapixels.", pdf.MaxStampSide, pdf.MaxStampPixels>>20)
+	case errors.Is(err, pdf.ErrPictureScans):
+		return none, Refuse("The picture is saved in too many passes. Save it again as a PNG.")
 	case errors.Is(err, pdf.ErrPictureBroken):
 		return none, Refuse("The picture is damaged.")
 	}

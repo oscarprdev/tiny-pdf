@@ -740,3 +740,49 @@ func TestImageStampRefusals(t *testing.T) {
 		})
 	}
 }
+
+func TestWatermarkBoundsTheContentOfOnePage(t *testing.T) {
+	quarter := flateStream(bytes.Repeat([]byte{'\n'}, maxContent/4+1))
+	src := buildPDF("",
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /Contents [4 0 R 4 0 R 4 0 R 4 0 R] >>",
+		streamObj("/Filter /FlateDecode", string(quarter.Data)),
+	)
+	_, err := mustOpen(t, src).Watermark(context.Background(), textStamp(t, "x"), middle, 50<<20)
+	if !errors.Is(err, ErrTooMuchToMark) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestWatermarkBoundsTheStreamsOfOnePage(t *testing.T) {
+	src := buildPDF("",
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /Contents ["+strings.Repeat("4 0 R ", maxPageStreams+1)+"] >>",
+		streamObj("", "n"),
+	)
+	_, err := mustOpen(t, src).Watermark(context.Background(), textStamp(t, "x"), middle, 50<<20)
+	if !errors.Is(err, ErrTooMuchToMark) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// scanned is a JPEG that holds its picture n times over.
+func scanned(t *testing.T, n int) []byte {
+	t.Helper()
+	whole := cornerJPEG(t, nil)
+	at := bytes.Index(whole, []byte{0xff, 0xda})
+	out := bytes.Clone(whole[:at])
+	out = append(out, bytes.Repeat(whole[at:len(whole)-2], n)...)
+	return append(out, 0xff, 0xd9)
+}
+
+func TestImageStampBoundsTheScansOfAJPEG(t *testing.T) {
+	if _, err := ImageStamp(scanned(t, maxJPEGScans)); err != nil {
+		t.Errorf("%d scans: %v", maxJPEGScans, err)
+	}
+	if _, err := ImageStamp(scanned(t, maxJPEGScans+1)); !errors.Is(err, ErrPictureScans) {
+		t.Errorf("%d scans: %v", maxJPEGScans+1, err)
+	}
+}
