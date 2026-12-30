@@ -11,8 +11,9 @@ import (
 	"strconv"
 )
 
-// ErrEncrypted is returned for password-protected/encrypted files.
-var ErrEncrypted = errors.New("pdf: encrypted PDFs are not supported")
+// ErrEncrypted is returned for password-protected/encrypted files. Its text is
+// shown to people as it is.
+var ErrEncrypted = errors.New("This PDF is protected, so its pages can’t be read here.")
 
 type xrefEntry struct {
 	typ      int // 0 free, 1 in file, 2 inside an object stream
@@ -47,7 +48,13 @@ func Open(data []byte) (*Doc, error) {
 	}
 	d := &Doc{data: data}
 	d.reset()
-	if err := d.loadXref(); err != nil || d.dict(d.trailer["Root"]) == nil {
+	err := d.loadXref()
+	// The catalog of an encrypted file may be in an object stream, which can't
+	// be read without the key, so this is asked before looking for it.
+	if err == nil && d.trailer["Encrypt"] != nil {
+		return nil, ErrEncrypted
+	}
+	if err != nil || d.dict(d.trailer["Root"]) == nil {
 		d.reset()
 		if err := d.reconstruct(); err != nil {
 			return nil, err

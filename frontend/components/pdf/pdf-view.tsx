@@ -1,6 +1,6 @@
 "use client";
 
-import { FileQuestion } from "lucide-react";
+import { FileQuestion, Lock } from "lucide-react";
 import Link from "next/link";
 import { Suspense, use, useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "@/components/auth/session";
@@ -9,7 +9,7 @@ import { PicturesNotice } from "@/components/pictures-notice";
 import { buttonClass } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { Page } from "@/lib/api";
+import { isProtected, type Page } from "@/lib/api";
 import { displayName } from "@/lib/format";
 import { openTab } from "@/lib/tabs";
 import { useActivePdf } from "@/lib/use-active-file";
@@ -35,7 +35,13 @@ function OpenPdf({ id }: { id: string }) {
   // The request starts here, outside the <Suspense>: a component that suspends
   // on its first render loses its state, so it could not hold the promise.
   const { store } = useSession();
-  const [pages] = useState(() => store.pages(id));
+  // A protected PDF has no pages to show, which is not a failure: null.
+  const [pages] = useState(() =>
+    store.pages(id).catch((e: unknown) => {
+      if (isProtected(e)) return null;
+      throw e;
+    }),
+  );
   const name = displayName(id);
 
   return (
@@ -55,7 +61,7 @@ function OpenPdf({ id }: { id: string }) {
   );
 }
 
-function Pages({ id, request }: { id: string; request: Promise<Page[]> }) {
+function Pages({ id, request }: { id: string; request: Promise<Page[] | null> }) {
   const pages = use(request);
   const { store } = useSession();
   const list = useRef<HTMLOListElement>(null);
@@ -65,6 +71,16 @@ function Pages({ id, request }: { id: string; request: Promise<Page[]> }) {
   // Only once it has loaded: an address can name a file that isn't the reader's.
   useEffect(() => openTab(id), [id]);
 
+  if (pages === null) {
+    return (
+      // The scroll container isn't flex, so this one is what centers the state.
+      <div className="flex h-full flex-col">
+        <EmptyState icon={Lock} title="This PDF is protected">
+          <p className="text-muted-foreground">Its pages can’t be shown here. Download it to open it in a PDF reader.</p>
+        </EmptyState>
+      </div>
+    );
+  }
   if (pages.length === 0) {
     return <p className="py-12 text-center text-muted-foreground">This PDF has no pages.</p>;
   }

@@ -118,4 +118,14 @@ func TestRejectsEncryptedAndJunk(t *testing.T) {
 	if _, err := Open(enc); err != ErrEncrypted {
 		t.Errorf("want ErrEncrypted, got %v", err)
 	}
+	// The catalog can't be resolved, as when it is in an encrypted object stream.
+	hidden := bytes.Replace(Sample(false), []byte("/Root 1 0 R"), []byte("/Root 999 0 R /Encrypt << >>"), 1)
+	for name, data := range map[string][]byte{
+		"a catalog to be found by scanning": hidden,
+		"no catalog to be found":            bytes.Replace(hidden, []byte("/Catalog"), []byte("/Cat4log"), 1),
+	} {
+		if _, err := Open(data); err != ErrEncrypted {
+			t.Errorf("%s: want ErrEncrypted, got %v", name, err)
+		}
+	}
 }
