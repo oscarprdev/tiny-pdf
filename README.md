@@ -156,7 +156,7 @@ Editing uses the browser's own editing (`contenteditable`), so it is a simple ed
 
 With a PDF open, **Organize** in the sidebar opens the right panel with a small drawing of every page. Move a page by dragging it or with its arrows, turn it clockwise, duplicate it or delete it. To extract pages, tick them and press **Keep only selected**. **Create PDF** makes a **new PDF** (`report-organized.pdf`); the PDF is never changed.
 
-The new PDF holds only what its pages use: what was drawn, noted or filled in on deleted pages alone is not in it. Form fields on the pages stay fillable, and the copies of a duplicated page share their values. Bookmarks, named links, page labels and accessibility tags are not carried over. It takes PDFs of up to 500 pages and makes up to 500, within the 50 MB of any PDF the server writes. Pages can't be left out of a PDF whose pages the server can't read.
+The new PDF holds only what its pages use: what was drawn, noted or filled in on deleted pages alone is not in it. Form fields on the pages stay fillable, and the copies of a duplicated page share their values. Bookmarks, named links, page labels and accessibility tags are not carried over. Digital signatures do not verify in the new file. It takes PDFs of up to 500 pages and makes up to 500, within the 50 MB of any PDF the server writes. Pages can't be left out of a PDF whose pages the server can't read.
 
 ### Split
 
