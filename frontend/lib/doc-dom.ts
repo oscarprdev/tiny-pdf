@@ -4,16 +4,17 @@ const TEXT_TAGS = new Set(["p", "h1", "h2", "h3"]);
 
 /**
  * Fills an element with the blocks of a document: a <p> or <h1> to <h3> for
- * each text block, a <figure> for each picture. Text goes in as text nodes,
- * never as markup, so nothing in a document can run as HTML.
+ * each text block, a <figure> for each picture, whose <img> names in
+ * data-picture what usePictures is to show. Text goes in as text nodes, never
+ * as markup, so nothing in a document can run as HTML.
  */
-export function renderBlocks(root: HTMLElement, blocks: DocBlock[], imageUrl: (name: string) => string) {
+export function renderBlocks(root: HTMLElement, blocks: DocBlock[], picture: (name: string) => string) {
   const doc = root.ownerDocument;
-  const nodes = blocks.map((b) => blockNode(doc, b, imageUrl));
-  root.replaceChildren(...(nodes.length > 0 ? nodes : [blockNode(doc, { kind: "p" }, imageUrl)]));
+  const nodes = blocks.map((b) => blockNode(doc, b, picture));
+  root.replaceChildren(...(nodes.length > 0 ? nodes : [blockNode(doc, { kind: "p" }, picture)]));
 }
 
-function blockNode(doc: Document, block: DocBlock, imageUrl: (name: string) => string): HTMLElement {
+function blockNode(doc: Document, block: DocBlock, picture: (name: string) => string): HTMLElement {
   if (block.kind === "img" && block.image) {
     const figure = doc.createElement("figure");
     figure.contentEditable = "false";
@@ -21,7 +22,7 @@ function blockNode(doc: Document, block: DocBlock, imageUrl: (name: string) => s
     figure.dataset.width = String(block.width ?? 0);
     figure.dataset.height = String(block.height ?? 0);
     const img = doc.createElement("img");
-    img.src = imageUrl(block.image);
+    img.dataset.picture = picture(block.image);
     img.alt = "Picture";
     // Points to CSS pixels, so the picture holds its place while it loads.
     if (block.width && block.height) {

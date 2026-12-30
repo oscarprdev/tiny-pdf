@@ -133,7 +133,6 @@ func (s *Server) docs(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case sub == "" && r.Method == http.MethodGet:
 		if d, ok := s.loadDoc(w, r, id); ok {
-			w.Header().Set("Cache-Control", "no-store")
 			reply(w, http.StatusOK, d)
 		}
 	case sub == "" && r.Method == http.MethodPut:
@@ -259,7 +258,6 @@ func (s *Server) downloadDoc(w http.ResponseWriter, r *http.Request, id string) 
 	}
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", displayName(id)))
-	w.Header().Set("Cache-Control", "no-store")
 	w.Write(file)
 }
 
@@ -273,6 +271,5 @@ func (s *Server) docImage(w http.ResponseWriter, r *http.Request, id, name strin
 		return
 	}
 	w.Header().Set("Content-Type", map[bool]string{true: "image/jpeg", false: "image/png"}[strings.HasSuffix(name, ".jpg")])
-	w.Header().Set("Cache-Control", "private, max-age=3600")
 	w.Write(data)
 }

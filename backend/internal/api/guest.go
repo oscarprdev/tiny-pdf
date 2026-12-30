@@ -80,7 +80,6 @@ func (s *Server) guest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	res, err := s.guestRunner.Run(r.Context(), r.Header.Get("Content-Type"), body)
-	w.Header().Set("Cache-Control", "no-store")
 	switch {
 	case errors.Is(err, errWorkerBusy):
 		fail(w, http.StatusServiceUnavailable, guestBusy)

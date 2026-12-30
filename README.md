@@ -112,7 +112,7 @@ Register the app in the Auth Manager dashboard first (slug `tiny-pdf`, origins `
 
 To make someone an admin, define a role called `admin` for tiny-pdf in the Auth Manager dashboard (under **Roles**) and give it to their membership of the app. They become a member when they first sign in. A role change can take a minute to apply, and the UI picks it up when the page is reloaded.
 
-How it works: the page signs in against Auth Manager directly and keeps the bearer token in `localStorage`. It sends the token to the backend on every request. The backend checks it with Auth Manager's `get-session` (answers are cached for a minute) and answers 401 when it is missing or expired. PDFs, downloads and page images are loaded by the browser itself, so on `GET` requests the token may also travel as `?token=`. `/api/health` is public and tells the UI where to sign in.
+How it works: the page signs in against Auth Manager directly and keeps the bearer token in `localStorage`. It sends the token to the backend on every request. The backend checks it with Auth Manager's `get-session` (answers are cached for a minute) and answers 401 when it is missing or expired. The token is only read from the `Authorization` header, never from the address, so the page fetches downloads and pictures itself and hands them to the browser as object URLs. Every `/api` answer is sent with `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`, so nothing of one account stays in the browser for the next. `/api/health` is public and tells the UI where to sign in.
 
 ## The app
 

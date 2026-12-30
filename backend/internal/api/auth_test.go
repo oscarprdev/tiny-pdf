@@ -67,7 +67,7 @@ func TestAPIRequiresSignIn(t *testing.T) {
 	if status, body := call(http.MethodGet, "/api/pdfs", "live"); status != http.StatusOK || body != "[]\n" {
 		t.Fatalf("live token: %d %s", status, body)
 	}
-	if status, _ := call(http.MethodGet, "/api/pdfs?token=live", ""); status != http.StatusOK {
+	if status, _ := call(http.MethodGet, "/api/pdfs?token=live", ""); status != http.StatusUnauthorized {
 		t.Fatalf("token in the URL on GET: %d", status)
 	}
 }

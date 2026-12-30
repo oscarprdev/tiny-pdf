@@ -2,9 +2,10 @@
 
 import { FileQuestion } from "lucide-react";
 import Link from "next/link";
-import { Suspense, use, useEffect, useState } from "react";
+import { Suspense, use, useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "@/components/auth/session";
 import { DownloadButton } from "@/components/download-button";
+import { PicturesNotice } from "@/components/pictures-notice";
 import { buttonClass } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -12,6 +13,7 @@ import type { Page } from "@/lib/api";
 import { displayName } from "@/lib/format";
 import { openTab } from "@/lib/tabs";
 import { useActivePdf } from "@/lib/use-active-file";
+import { usePictures } from "@/lib/use-pictures";
 
 /** The detail view of the PDF in the address: its pages, and a way to download it. */
 export function PdfView() {
@@ -55,6 +57,9 @@ function OpenPdf({ id }: { id: string }) {
 
 function Pages({ id, request }: { id: string; request: Promise<Page[]> }) {
   const pages = use(request);
+  const { store } = useSession();
+  const list = useRef<HTMLOListElement>(null);
+  const { failure, retry } = usePictures(list, store.picture);
 
   // Opening a PDF, by link or by address, gives it a tab that outlives this view.
   // Only once it has loaded: an address can name a file that isn't the reader's.
@@ -64,20 +69,36 @@ function Pages({ id, request }: { id: string; request: Promise<Page[]> }) {
     return <p className="py-12 text-center text-muted-foreground">This PDF has no pages.</p>;
   }
   return (
-    <ol className="flex flex-col items-center gap-4">
-      {pages.map((page, i) => (
-        <li key={i} className="w-full max-w-[860px]">
-          <div
-            className="pdf-page w-full rounded-xs bg-paper shadow-2xl shadow-black/40"
-            style={{ aspectRatio: `${page.width} / ${page.height}` }}
-            role="group"
-            aria-label={`Page ${i + 1} of ${pages.length}`}
-            // The backend draws the page and escapes its text, so this is its own markup.
-            dangerouslySetInnerHTML={{ __html: page.svg }}
-          />
-        </li>
-      ))}
-    </ol>
+    <>
+      <PicturesNotice failure={failure} onRetry={retry} />
+      <ol ref={list} className="flex flex-col items-center gap-4">
+        {pages.map((page, i) => (
+          <li key={i} className="w-full max-w-[860px]">
+            <PageSheet page={page} label={`Page ${i + 1} of ${pages.length}`} />
+          </li>
+        ))}
+      </ol>
+    </>
+  );
+}
+
+/** One page. Its drawing is put in once, so React never undoes the pictures filled into it. */
+function PageSheet({ page, label }: { page: Page; label: string }) {
+  const draw = useCallback(
+    (el: HTMLDivElement | null) => {
+      // The backend draws the page and escapes its text, so this is its own markup.
+      if (el) el.innerHTML = page.svg;
+    },
+    [page.svg],
+  );
+  return (
+    <div
+      ref={draw}
+      className="pdf-page w-full rounded-xs bg-paper shadow-2xl shadow-black/40"
+      style={{ aspectRatio: `${page.width} / ${page.height}` }}
+      role="group"
+      aria-label={label}
+    />
   );
 }
 

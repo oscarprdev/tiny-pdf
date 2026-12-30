@@ -30,7 +30,7 @@ const busy = "The server is busy with other files. Try again in a moment."
 
 // Version is bumped whenever the frontend needs new endpoints, so the UI
 // can tell when it is talking to an older backend that is still running.
-const Version = 19
+const Version = 20
 
 var (
 	validID = regexp.MustCompile(`^[0-9]+-[A-Za-z0-9._-]+\.pdf$`)
@@ -162,6 +162,10 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		s.static(w, r)
 		return
 	}
+	// Every user asks for the same addresses, so no answer may stay in the
+	// browser, where the next one to sign in would be given it.
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if r.URL.Path == "/api/health" {
 		// auth is null when no sign-in is needed; otherwise where the UI signs in.
 		reply(w, http.StatusOK, map[string]any{"version": Version, "storage": s.store.Name(), "auth": s.auth.Config()})
@@ -417,7 +421,6 @@ func servePDF(w http.ResponseWriter, r *http.Request, data []byte, filename stri
 	}
 	w.Header().Set("Content-Type", "application/pdf")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("%s; filename=%q", disposition, filename))
-	w.Header().Set("Cache-Control", "no-store")
 	w.Write(data)
 }
 
@@ -514,7 +517,6 @@ func renderPages(w http.ResponseWriter, data []byte, images func(*pdf.Doc) func(
 		return
 	}
 	pages, edits := doc.Pages(images(doc))
-	w.Header().Set("Cache-Control", "no-store")
 	reply(w, http.StatusOK, map[string]any{"pages": pages, "edits": edits, "parts": doc.Parts()})
 }
 
@@ -699,7 +701,6 @@ func serveImage(w http.ResponseWriter, data []byte, num string) {
 		return
 	}
 	w.Header().Set("Content-Type", mime)
-	w.Header().Set("Cache-Control", "private, max-age=3600")
 	w.Write(img)
 }
 

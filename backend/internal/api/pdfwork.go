@@ -132,10 +132,7 @@ func (p *PDFSubprocess) Work(w http.ResponseWriter, r *http.Request, store stora
 			return
 		}
 	}
-	// The worker is not given the sign-in token a page puts on image addresses.
-	query := r.URL.Query()
-	query.Del("token")
-	target := url.URL{Path: r.URL.Path, RawQuery: query.Encode()}
+	target := url.URL{Path: r.URL.Path, RawQuery: r.URL.RawQuery}
 	reply, err := p.do(r.Context(), pdfJob{Method: r.Method, URL: target.String(), Body: body}, store)
 	if err != nil {
 		failWork(w, "", err)

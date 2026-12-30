@@ -122,12 +122,10 @@ func TestAuthenticate(t *testing.T) {
 	if _, status, _ := Authenticate(m, req(http.MethodGet, "/api/pdfs", "Bearer broken")); status != http.StatusBadGateway {
 		t.Fatalf("auth manager down: status %d", status)
 	}
-	// The browser loads PDFs and images itself, so GET may carry the token in the URL...
-	if s, status, _ := Authenticate(m, req(http.MethodGet, "/api/pdfs/x.pdf?token=live", "")); status != 0 || s == nil {
-		t.Fatalf("query token on GET: status %d", status)
-	}
-	// ...but a token in the URL never authorizes a change.
-	if _, status, _ := Authenticate(m, req(http.MethodDelete, "/api/pdfs/x.pdf?token=live", "")); status != http.StatusUnauthorized {
-		t.Fatalf("query token on DELETE: status %d, want 401", status)
+	// Only the header counts: a token in the URL signs nobody in.
+	for _, method := range []string{http.MethodGet, http.MethodDelete} {
+		if _, status, _ := Authenticate(m, req(method, "/api/pdfs/x.pdf?token=live", "")); status != http.StatusUnauthorized {
+			t.Fatalf("query token on %s: status %d, want 401", method, status)
+		}
 	}
 }

@@ -1,5 +1,6 @@
 import { forget, token, type AuthConfig } from "./auth";
 import { fileKind } from "./files";
+import { displayName } from "./format";
 import { leave } from "./leave";
 
 export interface StoredFile {
@@ -45,7 +46,7 @@ export interface Access {
 export const NO_ACCESS: Access = { admin: false, save: false };
 
 /** API version this UI needs; must match Version in backend/internal/api. */
-export const BACKEND_VERSION = 19;
+export const BACKEND_VERSION = 20;
 
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -76,7 +77,8 @@ export async function apiError(res: Response) {
  */
 export const pageToken = typeof window === "undefined" ? "" : token();
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+/** A request with the token of the session. One the backend turns down is thrown. */
+async function send(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   if (pageToken) headers.set("Authorization", `Bearer ${pageToken}`);
   let res: Response;
@@ -90,20 +92,31 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     leave();
   }
   if (!res.ok) throw await apiError(res);
+  return res;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await send(path, init);
   return res.status === 204 ? (undefined as T) : res.json();
 }
 
-/** Adds the session token to a URL the browser loads itself (download, image), where no header can be set. */
-export function withToken(url: string): string {
-  if (!pageToken) return url;
-  const [path, hash = ""] = url.split("#");
-  return `${path}${path.includes("?") ? "&" : "?"}token=${encodeURIComponent(pageToken)}${hash && `#${hash}`}`;
+// The token only travels in a header, which the browser can't add to what it
+// loads by itself. So downloads and pictures are fetched here, and handed to
+// the browser as object URLs.
+async function fetchBlob(path: string, signal?: AbortSignal): Promise<Blob> {
+  const res = await send(path, { signal });
+  try {
+    return await res.blob();
+  } catch {
+    throw new Error(UNREACHABLE); // cut off halfway
+  }
 }
 
-/** The page images are loaded by the browser too, so their URLs carry the token. */
-function signImages(pages: Page[]): Page[] {
-  return pages.map((p) => ({ ...p, svg: p.svg.replace(/(href="[^"]*\/images\/\d+)"/g, (_, url) => `${withToken(url)}"`) }));
-}
+// The address of each picture of a page is moved out of href, where the browser
+// would ask for it at once, to data-picture, where usePictures finds it. The
+// text of a page is escaped, so only real markup can match.
+const holdPictures = (pages: Page[]): Page[] =>
+  pages.map((p) => ({ ...p, svg: p.svg.replace(/<image href="(\/api\/[^"]*\/images\/\d+)"/g, '<image data-picture="$1"') }));
 
 export type SplitHow = { mode: "pages" } | { mode: "ranges"; ranges: string };
 
@@ -115,6 +128,7 @@ export interface FileStore {
   /** The PDFs and the documents made from them. */
   list(): Promise<StoredFile[]>;
   upload(file: File): Promise<StoredFile>;
+  /** The pages of a PDF. A picture is either inside the SVG, or named by data-picture for picture() to fetch. */
   pages(id: string): Promise<Page[]>;
   /** Saves a PDF, or a document as its .docx file, to the computer. */
   download(id: string): Promise<void>;
@@ -126,21 +140,25 @@ export interface FileStore {
   combine(id: string, sources: string[]): Promise<StoredFile>;
   doc(id: string): Promise<WordDoc>;
   saveDoc(id: string, doc: WordDoc): Promise<void>;
-  /** The address of a document's picture, once doc() has loaded the document. */
-  docImageUrl(id: string, name: string): string;
+  /** What to ask picture() for to get a picture of a document. */
+  docPicture(id: string, name: string): string;
+  /** The bytes of a picture named by pages() or docPicture(). */
+  picture(ref: string, signal: AbortSignal): Promise<Blob>;
   /** Gives a PDF or a document a new name. Its id changes with it. */
   rename(id: string, name: string): Promise<StoredFile>;
   remove(id: string): Promise<void>;
 }
 
-/** Has the browser save what is at url. An empty name leaves it to the server. */
-export function saveAs(url: string, name = "") {
+/** Has the browser save data as a file of that name. */
+export function saveBlob(data: Blob, name: string) {
+  const url = URL.createObjectURL(data);
   const link = document.createElement("a");
   link.href = url;
   link.download = name;
   document.body.append(link);
   link.click();
   link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000); // the browser reads it after the click returns
 }
 
 /** Where a file lives in the API: PDFs under /pdfs, documents under /docs. */
@@ -166,11 +184,8 @@ export const serverStore: FileStore = {
       body: file,
       headers: { "Content-Type": "application/pdf" },
     }),
-  pages: async (id) => {
-    const res = await request<{ pages: Page[] }>(`/pdfs/${id}/pages`);
-    return signImages(res.pages);
-  },
-  download: async (id) => saveAs(withToken(`/api${fileUrl(id)}${fileKind(id) === "docx" ? "/download" : "?download=1"}`)),
+  pages: async (id) => holdPictures((await request<{ pages: Page[] }>(`/pdfs/${id}/pages`)).pages),
+  download: async (id) => saveBlob(await fetchBlob(`${fileUrl(id)}${fileKind(id) === "docx" ? "/download" : "?download=1"}`), displayName(id)),
   convert: (id, to) => request<StoredFile>(`/pdfs/${id}/convert?to=${encodeURIComponent(to)}`, { method: "POST" }),
   split: (id, how) => request<StoredFile[]>(`/pdfs/${id}/split`, sendJson("POST", how)),
   combine: (id, sources) => request<StoredFile>(`/pdfs/${id}/combine`, sendJson("POST", { sources })),
@@ -178,7 +193,8 @@ export const serverStore: FileStore = {
   saveDoc: async (id, doc) => {
     await request<StoredFile>(`/docs/${id}`, sendJson("PUT", doc));
   },
-  docImageUrl: (id, name) => withToken(`/api/docs/${id}/images/${name}`),
+  docPicture: (id, name) => `/api/docs/${id}/images/${name}`,
+  picture: (ref, signal) => fetchBlob(ref.replace(/^\/api/, ""), signal),
   rename: (id, name) => request<StoredFile>(fileUrl(id), sendJson("PATCH", { name })),
   remove: (id) => request<void>(fileUrl(id), { method: "DELETE" }),
 };

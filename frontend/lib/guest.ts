@@ -3,7 +3,7 @@
 // backend answers with the result and what changed, keeping nothing. No token
 // is ever sent.
 
-import { ApiError, apiError, fileUrl, saveAs, UNREACHABLE, type FileStore, type Page, type StoredFile, type WordDoc } from "./api";
+import { ApiError, apiError, fileUrl, saveBlob, UNREACHABLE, type FileStore, type Page, type StoredFile, type WordDoc } from "./api";
 import { fileKind } from "./files";
 import { displayName } from "./format";
 import { apply, read, replace, scan } from "./guest-db";
@@ -73,9 +73,6 @@ async function run(method: string, path: string, keys: string[], body?: Blob | s
 
 const json = async <T>(response: Promise<Blob>) => JSON.parse(await (await response).text()) as T;
 
-/** Addresses of the pictures of the documents opened so far, by storage key. */
-const pictures = new Map<string, string>();
-
 export const guestStore: FileStore = {
   // The same files the server would list, in the same order: PDFs then documents, newest first.
   list: async () => {
@@ -98,19 +95,13 @@ export const guestStore: FileStore = {
       fileKind(id) === "docx"
         ? await run("GET", `/docs/${id}/download`, await keysOf(id))
         : new Blob([(await need([id]))[0][1]], { type: "application/pdf" });
-    const url = URL.createObjectURL(data);
-    saveAs(url, displayName(id));
-    setTimeout(() => URL.revokeObjectURL(url), 60_000); // the browser reads it after the click returns
+    saveBlob(data, displayName(id));
   },
   convert: (id, to) => json<StoredFile>(run("POST", `/pdfs/${id}/convert?to=${encodeURIComponent(to)}`, [id])),
   split: (id, how) => json<StoredFile[]>(run("POST", `/pdfs/${id}/split`, [id], JSON.stringify(how))),
   combine: (id, sources) => json<StoredFile>(run("POST", `/pdfs/${id}/combine`, [id, ...sources], JSON.stringify({ sources }))),
   doc: async (id) => {
     const [[, text]] = await need([docKey(id)]);
-    for (const [key, { data }] of await scan(picturePrefix(id))) {
-      const type = key.endsWith(".png") ? "image/png" : "image/jpeg";
-      if (!pictures.has(key)) pictures.set(key, URL.createObjectURL(new Blob([data], { type })));
-    }
     return JSON.parse(await text.text()) as WordDoc;
   },
   // One transaction, so a save started as the page is hidden or closed has a
@@ -119,7 +110,11 @@ export const guestStore: FileStore = {
     const text = new Blob([JSON.stringify(doc)], { type: "application/json" });
     if (!(await replace(docKey(id), text))) throw missing();
   },
-  docImageUrl: (id, name) => pictures.get(picturePrefix(id) + name) ?? "",
+  docPicture: (id, name) => picturePrefix(id) + name,
+  picture: async (key) => {
+    const [[, data]] = await need([key]);
+    return new Blob([data], { type: key.endsWith(".png") ? "image/png" : "image/jpeg" });
+  },
   rename: async (id, name) => json<StoredFile>(run("PATCH", fileUrl(id), await keysOf(id), JSON.stringify({ name }))),
   remove: async (id) => apply([], await keysOf(id)),
 };

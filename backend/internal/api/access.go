@@ -40,6 +40,5 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	admin := isAdmin(r)
-	w.Header().Set("Cache-Control", "no-store")
 	reply(w, http.StatusOK, map[string]bool{"admin": admin, "save": admin && s.saver.Available()})
 }
