@@ -20,7 +20,7 @@ const SORTS = {
 
 type SortKey = keyof typeof SORTS;
 
-/** The uploaded PDFs, and the documents made from them, as a grid with a search and a sort above it. */
+/** The PDFs, and the files made from them, as a grid with a search and a sort above it. */
 export function Library() {
   const files = useFiles();
   const [query, setQuery] = useState("");

@@ -5,8 +5,8 @@ package native_test
 import (
 	"archive/zip"
 	"bytes"
-	"context"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -14,13 +14,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 
@@ -89,8 +87,8 @@ func TestLibreOfficeConverts(t *testing.T) {
 	if got := text(t, back); !strings.Contains(got, "Hello") {
 		t.Errorf("text = %q", got)
 	}
-	if left, _ := filepath.Glob("/tmp/OSL_PIPE_*"); len(left) > 0 && runtime.GOOS == "linux" {
-		t.Errorf("sockets left behind: %q", left)
+	if runtime.GOOS == "linux" {
+		checkSockets(t)
 	}
 	xlsx := file(t, run(t, s, native.LibreOffice{}, convert("a.csv", "xlsx", []byte("one,two\n1,2\n"))), "a.xlsx")
 	if !bytes.HasPrefix(xlsx, []byte("PK")) {
@@ -98,21 +96,32 @@ func TestLibreOfficeConverts(t *testing.T) {
 	}
 }
 
+// checkSockets looks for sockets nobody removed. The tests of other packages
+// have some of their own at the same time, which go when their run is over, and
+// those of a run outside the sandbox (nativetest.Unshut) may stay.
+func checkSockets(t *testing.T) {
+	t.Helper()
+	left, _ := filepath.Glob("/tmp/OSL_PIPE_*")
+	for end := time.Now().Add(30 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		left = slices.DeleteFunc(left, func(name string) bool {
+			_, err := os.Stat(name)
+			return err != nil || strings.HasPrefix(name, fmt.Sprintf("/tmp/OSL_PIPE_%d_", nativetest.Nobody))
+		})
+		if len(left) == 0 {
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatalf("sockets left behind: %q", left)
+		}
+	}
+}
+
 // loose is LibreOffice told to trust every document, so what holds is the sandbox.
 type loose struct{ native.LibreOffice }
 
-const trusting = `<?xml version="1.0" encoding="UTF-8"?>
-<oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
-<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>0</value></prop></item>
-<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="SecureURL" oor:op="fuse"><value><it>file:///</it></value></prop></item>
-<item oor:path="/org.openoffice.Office.Writer/Content/Update"><prop oor:name="Link" oor:op="fuse"><value>0</value></prop></item>
-<item oor:path="/org.openoffice.Office.Calc/Content/Update"><prop oor:name="Link" oor:op="fuse"><value>0</value></prop></item>
-</oor:items>
-`
-
 func (l loose) Setup(dir string) native.Setup {
 	setup := l.LibreOffice.Setup(dir)
-	setup.Files = map[string][]byte{"profile/user/registrymodifications.xcu": []byte(trusting)}
+	setup.Files = map[string][]byte{"profile/user/registrymodifications.xcu": []byte(nativetest.Trusting)}
 	return setup
 }
 
@@ -161,49 +170,6 @@ func linking(t *testing.T, link string) map[string][]byte {
 	return docs
 }
 
-const nobody = 65534
-
-// lend gives a folder of t.TempDir and files in it to the user that unshut runs as.
-func lend(t *testing.T, dir string, files ...string) {
-	t.Helper()
-	if err := os.Chmod(filepath.Dir(dir), 0o711); err != nil { // the way to it is root's
-		t.Fatal(err)
-	}
-	for _, name := range append(files, dir) {
-		if err := os.Chown(name, nobody, nobody); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
-// unshut converts a document with LibreOffice and no sandbox, to show that it
-// does ask for what the document links to.
-func unshut(t *testing.T, name string, data []byte) {
-	t.Helper()
-	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, name), data, 0o600)
-	var program string
-	for _, p := range (native.LibreOffice{}).Paths() {
-		if _, err := os.Stat(p); err == nil && program == "" {
-			program = p
-		}
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, program, "-env:UserInstallation=file://"+dir+"/profile", "--headless", "--convert-to", "pdf", "--outdir", dir, filepath.Join(dir, name))
-	cmd.Env = append(os.Environ(), "HOME="+dir, "SAL_USE_VCLPLUGIN=svp")
-	cmd.WaitDelay = time.Second // it may leave a child behind that holds its output
-	if os.Getuid() == 0 {
-		// As root it writes to the folders of the system, and leaves files there
-		// that keep it from starting for anybody else.
-		lend(t, dir, filepath.Join(dir, name))
-		cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: nobody, Gid: nobody}}
-	}
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("outside: %v %s", err, out)
-	}
-}
-
 func TestADocumentLoadsNothingFromTheNetwork(t *testing.T) {
 	s := nativetest.Sandbox(t, native.LibreOffice{})
 	var hits atomic.Int32
@@ -214,7 +180,7 @@ func TestADocumentLoadsNothingFromTheNetwork(t *testing.T) {
 	}))
 	defer srv.Close()
 	docs := linking(t, srv.URL+"/dot.png")
-	unshut(t, "img.html", docs["img.html"])
+	nativetest.Unshut(t, "img.html", docs["img.html"])
 	if hits.Load() == 0 {
 		t.Fatal("not even asked for outside, so this proves nothing")
 	}

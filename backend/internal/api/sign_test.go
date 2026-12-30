@@ -421,7 +421,7 @@ func TestSignWithPDFSig(t *testing.T) {
 	})
 	t.Run("edited after", func(t *testing.T) {
 		c := client{t, c.url}
-		out := c.call("POST", "/api/pdfs/"+signedID+"/tools/sign-draw?signed=break", drawn(drawing(200, 80, false)), http.StatusCreated)
+		out := c.call("POST", "/api/pdfs/"+signedID+"/tools/sign-draw?signed=break", drawn(inkPNG(200, 80, false)), http.StatusCreated)
 		var made toolAnswer
 		json.Unmarshal(out, &made)
 		check(t, made.Files[0].ID, "intact true")

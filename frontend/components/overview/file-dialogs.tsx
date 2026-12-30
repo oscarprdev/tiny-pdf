@@ -114,9 +114,9 @@ export function DeleteDialog({ file, onClose }: Props) {
   return (
     <Dialog title={`Delete “${file.name}”?`} onClose={onClose} busy={pending}>
       <p className="text-muted-foreground">
-        {fileKind(file.id) === "docx"
-          ? "It’s deleted for good. The PDF it was made from stays."
-          : "It’s deleted for good, with its history. Documents made from it stay."}
+        {fileKind(file.id) === "pdf"
+          ? "It’s deleted for good, with its history. Files made from it stay."
+          : "It’s deleted for good. The PDF it was made from stays."}
       </p>
       {error && (
         <p role="alert" className="text-destructive">

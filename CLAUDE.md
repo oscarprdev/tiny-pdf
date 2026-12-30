@@ -1,6 +1,6 @@
 # tiny-pdf
 
-Tiny PDF platform: upload, list, open and download PDFs, with tools to convert, split and merge them. Go stdlib backend and a Next.js frontend, built as a static export that the backend serves. Signed-in users' files are kept in Postgres (local disk without `DATABASE_URL`), a guest's in their browser; only an admin can also save a copy to a my-r2-bucket service.
+Tiny PDF platform: upload, list, open and download PDFs, with tools to convert (from and to Word, Excel, PowerPoint, HTML and pictures), split and merge them. Go stdlib backend and a Next.js frontend, built as a static export that the backend serves. Signed-in users' files are kept in Postgres (local disk without `DATABASE_URL`), a guest's in their browser; only an admin can also save a copy to a my-r2-bucket service.
 
 ## Rules
 
@@ -49,10 +49,12 @@ backend/                 Go module "tinypdf", go 1.27, stdlib + lib/pq
     signatures.go               the signature fields and whether their byte ranges can be trusted
     stamp.go                    draw a picture on a page as an incremental update (drawn signatures)
     extract_pages.go            take pages out as a new, standalone PDF (the Split tool)
+    table.go                    the text of each page as rows of cells, guessed from positions (PDF to Excel)
+    picture.go                  a one-page PDF from a JPG or a PNG
     extract.go                  text and images as a flowing document: lines, paragraphs and headings are guessed from positions
   internal/save/         save.Target: where Save puts a real copy of a file under its name (Bucket: my-r2-bucket root, Off)
-  internal/document/     the editable text of a converted PDF (blocks of styled runs), the Exporter interface, and docx.go (Word files)
-  internal/api/          REST under /api/pdfs (fields, pages, text, cut, merge, combine, parts, images, history, convert, split, save) and /api/docs (the converted documents: docs.go)
+  internal/document/     the editable text of a converted PDF (blocks of styled runs), the Exporter interface, docx.go (Word files), html.go and xlsx.go
+  internal/api/          REST under /api/pdfs (fields, pages, text, cut, merge, combine, parts, images, history, convert, split, save) /api/docs (the converted documents: docs.go) and /api/files (converted files that are only downloaded: files.go)
     limits.go            every limit of the API
     pace.go              deadlines that move with a transfer: stalled senders and readers are cut
     clients.go           the caller's address, and the limits counted by it (slots)
@@ -66,6 +68,8 @@ backend/                 Go module "tinypdf", go 1.27, stdlib + lib/pq
     split.go             split: new PDFs from page ranges or every page (the PDF is only read)
     combine.go           combine: a new PDF made of one PDF followed by others (the PDFs are only read)
     protect.go           tool: an encrypted copy of a PDF, made by qpdf (passwords only in its secret file)
+    convert.go           tools: a PDF to HTML, Excel, PowerPoint and pictures (Word is in docs.go)
+    topdf.go             tools: a sent Office, HTML or picture file to a PDF; cleanhtml.go rewrites a page before LibreOffice reads it
     manage.go            rename (PATCH: the name is part of the id, so the file moves) and delete of documents
     history.go           versions stored as history/<id>/<unixms>-<kind>.pdf
 frontend/                Next.js 16 (App Router) + Tailwind v4, static export; `next dev` proxies /api to :8080
@@ -78,7 +82,7 @@ frontend/                Next.js 16 (App Router) + Tailwind v4, static export; `
   components/tools/      the right-panel body of each tool (convert-panel, split-panel, merge-panel, protect-panel, sign-panel with its draw, certificate and check modes)
   components/ui/         button, input, skeleton, spinner, empty/error state, rail-tip, menu (popover API), dialog (<dialog> showModal)
   components/files-provider.tsx   the list request, read with use() under <Suspense>
-  components/download-button.tsx  Download, for a PDF or a document, with its error
+  components/download-button.tsx  Download, for any file, with its error (use-download.ts)
   components/file-error.tsx       the error boundary body of a file's view (gone: close its tab; failed: try again)
   lib/                   api.ts (FileStore, the server one), guest.ts + guest-db.ts (the guest one, in IndexedDB), auth.ts, tabs.ts (open tabs, localStorage store), tools.ts (tools, formats), files.ts (kinds, hrefs), signed.ts (asks before a signature is broken; components/signed-dialog), doc-dom.ts (document <-> DOM), format.ts
 ```

@@ -51,9 +51,9 @@ func TestADocumentPullsInNoLocalFile(t *testing.T) {
 	server := exec.Command("/bin/sleep", "300")
 	server.Env = []string{"DATABASE_URL=" + marker}
 	read := exec.Command("/bin/cat")
-	if os.Getuid() == 0 { // unshut has to be able to read all three
-		lend(t, dir, picture, private)
-		ordinary := &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: nobody, Gid: nobody}}
+	if os.Getuid() == 0 { // Unshut has to be able to read all three
+		nativetest.Lend(t, dir, picture, private)
+		ordinary := &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: nativetest.Nobody, Gid: nativetest.Nobody}}
 		server.SysProcAttr, read.SysProcAttr = ordinary, ordinary
 	}
 	if err := server.Start(); err != nil {
@@ -70,7 +70,7 @@ func TestADocumentPullsInNoLocalFile(t *testing.T) {
 	for _, secret := range []string{picture, private, environ} {
 		docs := linking(t, "file://"+secret)
 		times := opened(t, secret)
-		unshut(t, "img.html", docs["img.html"])
+		nativetest.Unshut(t, "img.html", docs["img.html"])
 		if times() == 0 {
 			t.Errorf("%s is not even opened outside, so this proves nothing", secret)
 		}

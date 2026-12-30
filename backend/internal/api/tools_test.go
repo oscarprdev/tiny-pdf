@@ -577,3 +577,14 @@ func TestAToolStoresInTheCallersTurn(t *testing.T) {
 		t.Error("the turn was not given back")
 	}
 }
+
+func TestASentFileKeepsItsExtension(t *testing.T) {
+	for raw, want := range map[string]string{
+		"../my plan.docx": "my-plan.docx", "報告.docx": "document.docx", ".docx": "document.docx", "año.v2.PNG": "a-o.v2.PNG",
+		"plan": "plan", "plan.": "plan", "": "document", "a.b/c": "c", "a.表": "a",
+	} {
+		if got := safeName(raw); got != want {
+			t.Errorf("safeName(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}
