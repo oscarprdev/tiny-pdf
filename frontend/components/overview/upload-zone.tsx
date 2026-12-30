@@ -142,8 +142,8 @@ export function UploadZone() {
             {progress.converting ? "Converting" : "Uploading"} {progress.done + 1} of {progress.total} · {progress.name}
           </p>
         )}
-        {errors.map((message) => (
-          <p key={message} role="alert" className="text-destructive">
+        {errors.map((message, i) => (
+          <p key={`${i} ${message}`} role="alert" className="text-destructive">
             {message}
           </p>
         ))}

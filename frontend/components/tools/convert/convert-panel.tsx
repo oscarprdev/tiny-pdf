@@ -2,7 +2,7 @@
 
 import { Check, FileText, Pencil } from "lucide-react";
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { useSession } from "@/components/auth/session";
 import { DownloadButton } from "@/components/download-button";
 import { useRefreshFiles } from "@/components/files-provider";
@@ -27,7 +27,9 @@ export function ConvertPanel({ pdfId }: { pdfId: string }) {
   const { store, signIn } = useSession();
   const accessTo = useToolAccess();
   const formats = FORMATS.map((format) => ({ ...format, icon: KINDS[format.id].icon, access: accessTo(`convert/${format.id}`) }));
-  const first = formats.find((f) => f.access === "ok");
+  const usable = formats.filter((f) => f.access === "ok");
+  const [picked, setPicked] = useState("");
+  const chosen = usable.find((f) => f.id === picked) ?? usable[0];
   const [result, convert, pending] = useActionState(async (_: Result, form: FormData): Promise<Result> => {
     try {
       const file = await store.convert(pdfId, String(form.get("format")));
@@ -53,7 +55,16 @@ export function ConvertPanel({ pdfId }: { pdfId: string }) {
             key={id}
             className="group flex cursor-pointer items-center gap-3 rounded-tile bg-secondary p-3 transition-colors hover:bg-accent has-checked:bg-accent has-disabled:cursor-default has-disabled:hover:bg-secondary has-focus-visible:ring-3 has-focus-visible:ring-ring/50"
           >
-            <input type="radio" name="format" value={id} defaultChecked={id === first?.id} disabled={access !== "ok"} className="sr-only" />
+            {/* React resets the form after each run, to the default: that has to be the last choice. */}
+            <input
+              type="radio"
+              name="format"
+              value={id}
+              defaultChecked={id === chosen?.id}
+              onChange={() => setPicked(id)}
+              disabled={access !== "ok"}
+              className="sr-only"
+            />
             <Icon aria-hidden="true" className="size-5 shrink-0 group-has-disabled:opacity-50" />
             <span className="flex min-w-0 flex-col">
               <span className="font-medium group-has-disabled:opacity-50">
@@ -76,7 +87,7 @@ export function ConvertPanel({ pdfId }: { pdfId: string }) {
         )}
       </fieldset>
 
-      <Button type="submit" disabled={pending || !first}>
+      <Button type="submit" disabled={pending || !chosen}>
         {pending && <Spinner />}
         {pending ? "Converting…" : "Convert"}
       </Button>
