@@ -109,11 +109,17 @@ function SignatureItem({ signature: { signer, date, integrity, changedAfter, cer
         <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
         {text}
       </p>
-      <p className="text-xs text-muted-foreground">
-        {changedAfter === null && "Whether the file was changed after this signature can’t be told."}
-        {changedAfter === true && "The file was changed after this signature. Adding another signature counts too."}
-        {changedAfter === false && "Nothing was added after signing"}
-      </p>
+      {changedAfter === true ? (
+        // As prominent as the line above: an intact signed part isn't an unchanged file.
+        <p className="flex items-start gap-2">
+          <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          The file was changed after this signature. Adding another signature counts too.
+        </p>
+      ) : (
+        <p className="text-xs text-muted-foreground">
+          {changedAfter === false ? "Nothing was added after signing" : "Whether the file was changed after this signature can’t be told."}
+        </p>
+      )}
       {certificate === "expired" && (
         <p className="flex items-start gap-2 text-xs">
           <TriangleAlert aria-hidden="true" className="size-4 shrink-0" />
