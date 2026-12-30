@@ -21,18 +21,17 @@ Files stored by earlier versions (in the bucket, in R2 or on disk) are not moved
    | `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` (a reference to the database service) |
    | `AUTH_URL` | `https://tiny-auth-manager.vercel.app` |
    | `AUTH_APP_ID` | Only if the slug is not `tiny-pdf` |
-   | `DEMO_EMAIL`, `DEMO_PASSWORD` | Optional demo account (`pnpm db:seed-demo` in Auth Manager) |
    | `BUCKET_URL`, `BUCKET_API_KEY` | Optional, for the admin's Save to the bucket |
 
    The driver asks for SSL (`sslmode=require`). If the database refuses it, the log says so at start; add `?sslmode=disable` to the URL for a server without SSL.
 
    Remove `BUCKET_FOLDER` and any `R2_*` variables: they are no longer read.
 
-4. **Set up Auth Manager**: register the app with `https://tiny-pdf-production.up.railway.app` as an origin. For admins, define a role called `admin` for tiny-pdf (under **Roles**) and give it to your user's membership. Don't give it to the demo account.
+4. **Set up Auth Manager**: register the app with `https://tiny-pdf-production.up.railway.app` as an origin. For admins, define a role called `admin` for tiny-pdf (under **Roles**) and give it to your user's membership.
 
 5. **Deploy**. Railway deploys on every push to `main`. The log should say `listening on :8080 (storage postgres)`. If it says `local development mode`, a variable is missing.
 
-Railway’s proxy gives the client’s address in `X-Real-IP`, which the per-client limits use with nothing to set. See “Client addresses” in the README for how to check that a caller can’t make it up.
+Railway’s proxy gives the client’s address in `X-Real-IP`, which the per-client limits use with nothing to set. See “Client addresses” in the README.
 
 ## Local build and run with Docker
 

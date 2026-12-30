@@ -3,24 +3,20 @@ package api
 import (
 	"context"
 	"net/http"
-	"strings"
 
 	"tinypdf/internal/auth"
 )
 
 // Who may do what. Every signed-in user works with their own files; only an
 // admin, the app role given in Auth Manager, may also save one to the bucket.
-// The shared demo account is never an admin, whatever Auth Manager says.
 
 const adminRole = "admin"
 
 type adminKey struct{}
 
 // withSession marks the request with what its session is allowed to do.
-func (s *Server) withSession(ctx context.Context, sess *auth.Session) context.Context {
-	demo := s.demo.Email()
-	shared := demo != "" && strings.EqualFold(sess.Email, demo)
-	return context.WithValue(ctx, adminKey{}, sess.Role == adminRole && !shared)
+func withSession(ctx context.Context, sess *auth.Session) context.Context {
+	return context.WithValue(ctx, adminKey{}, sess.Role == adminRole)
 }
 
 func isAdmin(r *http.Request) bool {

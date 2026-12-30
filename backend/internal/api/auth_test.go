@@ -94,77 +94,21 @@ func TestAPIOpenWithoutAuthManager(t *testing.T) {
 	}
 }
 
-func TestDemoLogin(t *testing.T) {
-	store, err := storage.NewLocal(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	manager := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("set-auth-token", "demo-token")
-	}))
-	defer manager.Close()
-	m := auth.NewManager(manager.URL, "tiny-pdf", manager.Client())
-
-	with := httptest.NewServer(New(store, "", m).WithDemo(auth.NewDemoAccount(m, "demo@example.com", "pw")))
-	defer with.Close()
-	res, err := http.Post(with.URL+"/api/demo-login", "application/json", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer res.Body.Close()
-	body, _ := io.ReadAll(res.Body)
-	if res.StatusCode != http.StatusOK || !strings.Contains(string(body), `"token":"demo-token"`) {
-		t.Fatalf("demo login = %d %s", res.StatusCode, body)
-	}
-	health, err := http.Get(with.URL + "/api/health")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer health.Body.Close()
-	hb, _ := io.ReadAll(health.Body)
-	if !strings.Contains(string(hb), `"demo":true`) {
-		t.Fatalf("health = %s, want demo true", hb)
-	}
-
-	without := httptest.NewServer(New(store, "", m))
-	defer without.Close()
-	res2, err := http.Post(without.URL+"/api/demo-login", "application/json", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer res2.Body.Close()
-	if res2.StatusCode != http.StatusNotFound {
-		t.Fatalf("no demo configured: %d, want 404", res2.StatusCode)
-	}
-}
-
-// When Auth Manager turns the demo sign-in down, the page is told why.
-func TestDemoLoginSaysWhyItFailed(t *testing.T) {
-	store, err := storage.NewLocal(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	manager := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusUnauthorized)
-		io.WriteString(w, `{"code":"INVALID_EMAIL_OR_PASSWORD","message":"Invalid email or password"}`)
-	}))
-	defer manager.Close()
-	m := auth.NewManager(manager.URL, "tiny-pdf", manager.Client())
-	srv := httptest.NewServer(New(store, "", m).WithDemo(auth.NewDemoAccount(m, "demo@example.com", "pw")))
+// Every visitor signs in as themselves or stays a guest: no account is shared.
+func TestThereIsNoDemoAccount(t *testing.T) {
+	srv := httptest.NewServer(New(testStore(t), "", signIn(t)))
 	defer srv.Close()
 
-	res, err := http.Post(srv.URL+"/api/demo-login", "application/json", nil)
+	if res := post(t, srv.URL+"/api/demo-login", nil); res.StatusCode != http.StatusNotFound {
+		t.Errorf("demo login = %d, want 404", res.StatusCode)
+	}
+	res, err := http.Get(srv.URL + "/api/health")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer res.Body.Close()
 	body, _ := io.ReadAll(res.Body)
-	if res.StatusCode != http.StatusBadGateway ||
-		!strings.Contains(string(body), "isn't available") ||
-		!strings.Contains(string(body), "Auth Manager answered 401 INVALID_EMAIL_OR_PASSWORD.") {
-		t.Fatalf("demo login = %d %s", res.StatusCode, body)
-	}
-	if strings.Contains(string(body), "pw") && strings.Contains(string(body), "demo@example.com") {
-		t.Fatalf("the answer leaks the credentials: %s", body)
+	if strings.Contains(string(body), "demo") {
+		t.Errorf("health = %s", body)
 	}
 }

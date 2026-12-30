@@ -194,7 +194,7 @@ func TestGuestCannotReachTheServer(t *testing.T) {
 		t.Fatalf("reached the bucket: %v", saver.types)
 	}
 	// Only the file routes can be asked for.
-	for _, path := range []string{"/api/me", "/api/health", "/api/guest", "/api/pdfsx", "/api/demo-login"} {
+	for _, path := range []string{"/api/me", "/api/health", "/api/guest", "/api/pdfsx"} {
 		asGuest(t, srv.URL, "GET", path, nil, nil, http.StatusBadRequest)
 	}
 	// A request and the slots are bounded.

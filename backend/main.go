@@ -5,8 +5,7 @@
 //
 // Sign-in goes through Auth Manager when AUTH_URL is set (AUTH_APP_ID is
 // this app's slug there, tiny-pdf by default); without it anyone can use
-// the API, which is fine on a laptop. DEMO_EMAIL and DEMO_PASSWORD add a
-// shared demo account the sign-in page offers in a toast.
+// the API, which is fine on a laptop.
 //
 // The server listens beyond this computer only when both AUTH_URL and
 // DATABASE_URL are set, so a deployment that lost one of them can't be reached
@@ -65,7 +64,7 @@ func main() {
 	if !production {
 		log.Print("local development mode (AUTH_URL and DATABASE_URL are not both set): only this computer can connect unless LISTEN_HOST says otherwise")
 	}
-	handler := api.New(store, os.Getenv("STATIC_DIR"), verifier).WithDemo(newDemo(verifier)).WithSaver(newSaver()).
+	handler := api.New(store, os.Getenv("STATIC_DIR"), verifier).WithSaver(newSaver()).
 		WithClientIPHeader(clientIPHeader(os.Getenv("CLIENT_IP_HEADER"), os.Getenv("RAILWAY_ENVIRONMENT_NAME"))).
 		WithGuestRunner(api.NewSubprocess(executable, api.GuestWorkerArg)).
 		WithPDFWorker(api.NewPDFSubprocess(executable, api.PDFWorkerArg))
@@ -105,18 +104,6 @@ func listenAddr(host, port string, production bool) string {
 		host = "127.0.0.1"
 	}
 	return net.JoinHostPort(host, port)
-}
-
-// newDemo enables the shared demo account when DEMO_EMAIL and DEMO_PASSWORD
-// are set and sign-in goes through Auth Manager.
-func newDemo(v auth.Verifier) auth.Demo {
-	manager, ok := v.(*auth.Manager)
-	email, password := strings.TrimSpace(os.Getenv("DEMO_EMAIL")), os.Getenv("DEMO_PASSWORD")
-	if !ok || email == "" || password == "" {
-		return auth.NoDemo{}
-	}
-	log.Printf("demo account enabled (%s)", email)
-	return auth.NewDemoAccount(manager, email, password)
 }
 
 // newAuth picks the sign-in strategy: Auth Manager when AUTH_URL is set, else open.

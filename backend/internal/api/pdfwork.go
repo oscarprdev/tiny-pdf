@@ -23,8 +23,8 @@ import (
 	"tinypdf/internal/storage"
 )
 
-// A signed-in user's PDF is as untrusted as a guest's, and anyone can sign up
-// or try the demo. So requests that open a PDF run in a process with the same
+// A signed-in user's PDF is as untrusted as a guest's, and anyone can sign
+// up. So requests that open a PDF run in a process with the same
 // kind of limits, see guestrun.go. That process has no environment: it reaches
 // the caller's files, and nothing else, by asking the server over its pipes.
 

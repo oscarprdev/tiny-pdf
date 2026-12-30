@@ -18,7 +18,7 @@ import (
 )
 
 // signIn stands in for Auth Manager: the token is the user's id. A token that
-// starts with "admin" has the admin role, one that starts with "demo" has no
+// starts with "admin" has the admin role, one that starts with "norole" has no
 // role at all, and every other one is a member.
 func signIn(t *testing.T) auth.Verifier {
 	t.Helper()
@@ -28,7 +28,7 @@ func signIn(t *testing.T) auth.Verifier {
 		switch {
 		case strings.HasPrefix(id, "admin"):
 			app = `{"role":"admin"}`
-		case strings.HasPrefix(id, "demo"):
+		case strings.HasPrefix(id, "norole"):
 			app = `null`
 		}
 		fmt.Fprintf(w, `{"user":{"id":%q,"email":%q},"app":%s}`, id, id+"@example.com", app)
@@ -93,8 +93,8 @@ func TestOnlyAnAdminSavesToTheBucket(t *testing.T) {
 	s := New(testStore(t), "", signIn(t)).WithSaver(saver)
 	nonce := fmt.Sprint(time.Now().UnixNano())
 
-	// A member, and a user with no role in the app, like the demo account.
-	for _, token := range []string{"member-" + nonce, "demo-" + nonce} {
+	// A member, and a user with no role in the app, like someone who just signed up.
+	for _, token := range []string{"member-" + nonce, "norole-" + nonce} {
 		c := as(t, s, token)
 		var up, conv File
 		json.Unmarshal(c.call(http.MethodPost, "/api/pdfs?name=Form.pdf", pdf.Sample(false), http.StatusCreated), &up)
@@ -129,19 +129,6 @@ func TestOnlyAnAdminSavesToTheBucket(t *testing.T) {
 	if health := string(admin.call(http.MethodGet, "/api/health", nil, http.StatusOK)); strings.Contains(health, `"save"`) {
 		t.Fatalf("health = %s", health)
 	}
-}
-
-func TestTheDemoAccountIsNeverAnAdmin(t *testing.T) {
-	m := signIn(t).(*auth.Manager)
-	saver := &fakeSaver{files: map[string][]byte{}, types: map[string]string{}}
-	// Auth Manager calls this user an admin, but it is the account everyone shares.
-	s := New(testStore(t), "", m).WithSaver(saver).WithDemo(auth.NewDemoAccount(m, "Admin-Shared@Example.com", "pw"))
-	c := as(t, s, "admin-shared")
-
-	if got := string(c.call(http.MethodGet, "/api/me", nil, http.StatusOK)); got != `{"admin":false,"save":false}`+"\n" {
-		t.Fatalf("me = %s", got)
-	}
-	c.call(http.MethodPost, "/api/pdfs/1-a.pdf/save", nil, http.StatusForbidden)
 }
 
 func TestUsersOnlyReachTheirOwnFiles(t *testing.T) {

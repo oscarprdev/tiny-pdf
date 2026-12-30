@@ -30,7 +30,7 @@ const busy = "The server is busy with other files. Try again in a moment."
 
 // Version is bumped whenever the frontend needs new endpoints, so the UI
 // can tell when it is talking to an older backend that is still running.
-const Version = 18
+const Version = 19
 
 var (
 	validID = regexp.MustCompile(`^[0-9]+-[A-Za-z0-9._-]+\.pdf$`)
@@ -50,7 +50,6 @@ type Server struct {
 	store     storage.Storage
 	staticDir string
 	auth      auth.Verifier                // who may call /api/pdfs
-	demo      auth.Demo                    // the shared demo account, if any
 	exporters map[string]document.Exporter // the formats a PDF converts to, by extension
 	saver     save.Target                  // where Save puts a copy of a file
 	edits     turns                        // each user's changes run one at a time
@@ -67,7 +66,6 @@ type Server struct {
 	replyPace    pace   // how fast a reply must be read
 	bodyPace     pace   // how fast a signed-in body must be sent
 	bodies       *gate  // the signed-in request bodies being held
-	demoRate     *rate  // how often the demo account is handed out
 	clientHeader string // where a proxy says who is calling
 }
 
@@ -87,9 +85,9 @@ func New(store storage.Storage, staticDir string, verifier auth.Verifier) *Serve
 	if verifier == nil {
 		verifier = auth.Open{}
 	}
-	s := &Server{store: storage.PerOwner(store), staticDir: staticDir, auth: verifier, demo: auth.NoDemo{}, saver: save.Off{}, recent: map[string]recentUpload{},
+	s := &Server{store: storage.PerOwner(store), staticDir: staticDir, auth: verifier, saver: save.Off{}, recent: map[string]recentUpload{},
 		guests: newGate(guestSlots, guestSlotsPerClient), guestPace: guestBodyPace, replyPace: replyPace,
-		bodyPace: bodyPace, bodies: newGate(bodySlots, bodySlotsPerUser), demoRate: newRate(demoLogins, demoLoginsPerClient, demoLoginWindow)}
+		bodyPace: bodyPace, bodies: newGate(bodySlots, bodySlotsPerUser)}
 	s.guestRunner = inProcess{s}
 	s.pdfWorker = inProcessPDF{s}
 	return s.WithExporters(document.Docx{})
@@ -166,11 +164,7 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/api/health" {
 		// auth is null when no sign-in is needed; otherwise where the UI signs in.
-		reply(w, http.StatusOK, map[string]any{"version": Version, "storage": s.store.Name(), "auth": s.auth.Config(), "demo": s.demo.Available()})
-		return
-	}
-	if r.URL.Path == "/api/demo-login" {
-		s.demoLogin(w, r)
+		reply(w, http.StatusOK, map[string]any{"version": Version, "storage": s.store.Name(), "auth": s.auth.Config()})
 		return
 	}
 	if r.URL.Path == "/api/guest" {
@@ -189,7 +183,7 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// From here on, storage only reaches the files of this user.
-	r = r.WithContext(s.withSession(storage.WithOwner(r.Context(), sess.UserID), sess))
+	r = r.WithContext(withSession(storage.WithOwner(r.Context(), sess.UserID), sess))
 	if me {
 		s.me(w, r)
 		return
@@ -854,42 +848,4 @@ func (s *Server) saveCopy(w http.ResponseWriter, r *http.Request, name, contentT
 	default:
 		reply(w, http.StatusOK, map[string]string{"name": name})
 	}
-}
-
-// WithDemo offers a shared demo account: POST /api/demo-login signs in with it.
-func (s *Server) WithDemo(d auth.Demo) *Server {
-	s.demo = d
-	return s
-}
-
-// demoLogin hands the page a token for the demo user, so its password stays here.
-func (s *Server) demoLogin(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		fail(w, http.StatusMethodNotAllowed, "use POST")
-		return
-	}
-	if !s.demo.Available() {
-		fail(w, http.StatusNotFound, "no demo account")
-		return
-	}
-	// Anyone may ask, and each time Auth Manager is asked too.
-	if wait, ok := s.demoRate.allow(s.client(r)); !ok {
-		w.Header().Set("Retry-After", strconv.Itoa(int(wait/time.Second)+1))
-		fail(w, http.StatusTooManyRequests, "Too many demo sign-ins. Try again in a minute.")
-		return
-	}
-	token, err := s.demo.SignIn(r.Context(), r.Header.Get("Origin"))
-	if err != nil {
-		log.Printf("demo sign-in: %v (check DEMO_EMAIL and DEMO_PASSWORD, that the user exists in Auth Manager, and that %q is one of the app's origins there)", err, r.Header.Get("Origin"))
-		// detail says what Auth Manager answered, so the person who runs the
-		// app can tell a wrong password from an unregistered origin.
-		detail := err.Error()
-		var refused *auth.SignInError
-		if errors.As(err, &refused) {
-			detail = "Auth Manager answered " + refused.Detail() + "."
-		}
-		reply(w, http.StatusBadGateway, map[string]string{"error": "The demo isn't available right now.", "detail": detail})
-		return
-	}
-	reply(w, http.StatusOK, map[string]string{"token": token})
 }

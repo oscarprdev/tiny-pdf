@@ -49,13 +49,6 @@ const (
 	bodySlotsPerUser = 2
 )
 
-// The shared demo account: sign-ins handed out in each window.
-const (
-	demoLogins          = 60 // in all
-	demoLoginsPerClient = 5
-	demoLoginWindow     = time.Minute
-)
-
 // The server's connections, for main.
 const (
 	ReadHeaderTimeout = 10 * time.Second

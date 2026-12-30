@@ -16,7 +16,7 @@ import { SessionContext } from "./session";
 type Boot =
   | { kind: "error"; message: string }
   | { kind: "open"; outdated: boolean } // the backend needs no sign-in
-  | { kind: "auth"; config: AuthConfig; demo: boolean; user: User | null; guest: boolean; access: Access; outdated: boolean };
+  | { kind: "auth"; config: AuthConfig; user: User | null; guest: boolean; access: Access; outdated: boolean };
 
 // One request to the backend and Auth Manager per page load. It never
 // rejects: a failure is a Boot of its own kind, so the gate can show it.
@@ -33,7 +33,7 @@ async function fetchBoot(): Promise<Boot> {
     // ended while the page was closed, or a guest who signed in, leaves none.
     if (user ? guestChoice() : !guestChoice()) clearTabs();
     if (user) setGuestChoice(false); // a session that still works wins
-    return { kind: "auth", config: health.auth, demo: health.demo, user, guest: !user && guestChoice(), access: await accessOf(user), outdated };
+    return { kind: "auth", config: health.auth, user, guest: !user && guestChoice(), access: await accessOf(user), outdated };
   } catch (e) {
     return { kind: "error", message: errorText(e) };
   }
@@ -99,7 +99,7 @@ function Gate({ children }: { children: ReactNode }) {
   if (result.kind === "auth" && !user && !guest) {
     // The address stays, so someone who opened a file's link lands on it.
     const signedIn = async () => window.location.reload();
-    return <Login config={result.config} demo={result.demo} onDone={signedIn} onGuest={() => switchGuest(true)} />;
+    return <Login config={result.config} onDone={signedIn} onGuest={() => switchGuest(true)} />;
   }
 
   const signOut = async () => {

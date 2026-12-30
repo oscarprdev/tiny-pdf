@@ -1,21 +1,19 @@
 "use client";
 
-import { X } from "lucide-react";
-import { useActionState, useState, useTransition } from "react";
+import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { errorText } from "@/lib/api";
-import { demoSignIn, forgotPasswordUrl, MIN_PASSWORD_LENGTH, signIn, signUp, type AuthConfig } from "@/lib/auth";
+import { forgotPasswordUrl, MIN_PASSWORD_LENGTH, signIn, signUp, type AuthConfig } from "@/lib/auth";
 
 interface Props {
   config: AuthConfig;
-  demo: boolean; // the backend offers a shared demo account
   onDone: () => Promise<void>; // the user is signed in
   onGuest: () => void; // use the app without signing in
 }
 
-export function Login({ config, demo, onDone, onGuest }: Props) {
+export function Login({ config, onDone, onGuest }: Props) {
   const [creating, setCreating] = useState(false);
 
   return (
@@ -31,7 +29,6 @@ export function Login({ config, demo, onDone, onGuest }: Props) {
           <p className="text-center text-xs text-muted-foreground">Guest files stay in this browser.</p>
         </div>
       </div>
-      {demo && <DemoToast onDone={onDone} />}
     </main>
   );
 }
@@ -132,45 +129,5 @@ function Field({ label, name, ...props }: { label: string; name: string } & Reac
       <span className="font-medium">{label}</span>
       <Input name={name} {...props} />
     </label>
-  );
-}
-
-function DemoToast({ onDone }: Pick<Props, "onDone">) {
-  const [open, setOpen] = useState(true);
-  const [error, setError] = useState("");
-  const [pending, start] = useTransition();
-
-  if (!open) return null;
-  return (
-    <div role="status" className="fixed end-4 bottom-4 flex w-80 max-w-[calc(100%-2rem)] flex-col gap-3 rounded-tile bg-popover p-4 shadow-2xl">
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <p className="font-medium">A demo account is ready</p>
-          <p className="text-muted-foreground">Try the app without creating an account.</p>
-        </div>
-        <Button variant="ghost" size="icon-sm" aria-label="Dismiss" onClick={() => setOpen(false)}>
-          <X />
-        </Button>
-      </div>
-      {error && <p className="text-destructive">{error}</p>}
-      <Button
-        variant="secondary"
-        disabled={pending}
-        onClick={() =>
-          start(async () => {
-            setError("");
-            try {
-              await demoSignIn();
-              await onDone();
-            } catch (e) {
-              setError(errorText(e));
-            }
-          })
-        }
-      >
-        {pending && <Spinner />}
-        Try demo
-      </Button>
-    </div>
   );
 }
