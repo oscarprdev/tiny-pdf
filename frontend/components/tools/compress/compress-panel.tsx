@@ -42,7 +42,7 @@ export function CompressPanel({ pdfId }: { pdfId: string }) {
     <form action={compress} className="flex min-h-0 flex-col gap-6">
       <div className="flex flex-col gap-2">
         <p className="text-muted-foreground">Makes a smaller copy of “{displayName(pdfId)}”. The PDF stays as it is.</p>
-        <p className="text-xs text-muted-foreground">Photos may lose a little quality. Text stays as sharp as it was.</p>
+        <p className="text-xs text-muted-foreground">Photos and scans may lose a little quality.</p>
       </div>
 
       <Button type="submit" disabled={pending}>
