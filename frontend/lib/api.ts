@@ -44,8 +44,14 @@ export interface ToolResult<Info = unknown> {
   info?: Info;
 }
 
-// A format made by a tool answers like one; the others answer the file itself.
-export const converted = (made: StoredFile | ToolResult) => ("files" in made ? made.files[0] : made);
+/** The one file a tool made. None is a failure, so it never looks like it worked. */
+export function madeFile({ files }: ToolResult): StoredFile {
+  if (!files[0]) throw new Error("No file was made. Try again.");
+  return files[0];
+}
+
+// A format made by a tool answers like one; Word answers the file itself.
+export const converted = (made: StoredFile | ToolResult) => ("files" in made ? madeFile(made) : made);
 
 /** What a tool that works on a sent file takes: its options on the first line, then the file. */
 export const uploadToolBody = (file: File, options: object = {}) => new Blob([JSON.stringify(options), "\n", file]);
@@ -141,12 +147,12 @@ export type SplitHow = { mode: "pages" } | { mode: "ranges"; ranges: string };
  * someone signed in (serverStore, below), in the browser for a guest (guest.ts).
  */
 export interface FileStore {
-  /** The PDFs and the documents made from them. */
+  /** The PDFs, the documents made from them and the files they were converted to. */
   list(): Promise<StoredFile[]>;
   upload(file: File): Promise<StoredFile>;
   /** The pages of a PDF. A picture is either inside the SVG, or named by data-picture for picture() to fetch. */
   pages(id: string): Promise<Page[]>;
-  /** Saves a PDF, or a document as its .docx file, to the computer. */
+  /** Saves a file to the computer, a document as its .docx file. */
   download(id: string): Promise<void>;
   /** Makes a new file of another format from a PDF. The PDF stays as it is. */
   convert(id: string, to: string): Promise<StoredFile>;
@@ -181,10 +187,14 @@ export function saveBlob(data: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000); // the browser reads it after the click returns
 }
 
-/** Where a file lives in the API: PDFs under /pdfs, documents under /docs. */
+/** Where a file lives in the API: PDFs under /pdfs, documents under /docs, and what is only downloaded under /files. */
 export function fileUrl(id: string) {
-  return `${fileKind(id) === "docx" ? "/docs" : "/pdfs"}/${id}`;
+  const kind = fileKind(id);
+  return `${kind === "docx" ? "/docs" : kind === "pdf" ? "/pdfs" : "/files"}/${id}`;
 }
+
+/** Where the bytes of a file are: a document's .docx is written when it is asked for. */
+const downloadUrl = (id: string) => `${fileUrl(id)}${fileKind(id) === "docx" ? "/download" : ""}`;
 
 const sendJson = (method: string, body: unknown): RequestInit => ({
   method,
@@ -195,8 +205,8 @@ const sendJson = (method: string, body: unknown): RequestInit => ({
 /** The files of someone signed in, or of everyone when the backend needs no sign-in. */
 export const serverStore: FileStore = {
   list: async () => {
-    const [pdfs, docs] = await Promise.all([request<StoredFile[]>("/pdfs"), request<StoredFile[]>("/docs")]);
-    return [...pdfs, ...docs];
+    const lists = await Promise.all(["/pdfs", "/docs", "/files"].map((path) => request<StoredFile[]>(path)));
+    return lists.flat();
   },
   upload: (file) =>
     request<StoredFile>(`/pdfs?name=${encodeURIComponent(file.name)}`, {
@@ -205,7 +215,7 @@ export const serverStore: FileStore = {
       headers: { "Content-Type": "application/pdf" },
     }),
   pages: async (id) => holdPictures((await request<{ pages: Page[] }>(`/pdfs/${id}/pages`)).pages),
-  download: async (id) => saveBlob(await fetchBlob(`${fileUrl(id)}${fileKind(id) === "docx" ? "/download" : "?download=1"}`), displayName(id)),
+  download: async (id) => saveBlob(await fetchBlob(downloadUrl(id)), displayName(id)),
   convert: async (id, to) => converted(await request(`/pdfs/${id}/convert?to=${encodeURIComponent(to)}`, { method: "POST" })),
   split: (id, how) => request<StoredFile[]>(`/pdfs/${id}/split`, sendJson("POST", how)),
   combine: (id, sources) => request<StoredFile>(`/pdfs/${id}/combine`, sendJson("POST", { sources })),
