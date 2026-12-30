@@ -96,18 +96,9 @@ func TestLibreOfficeConverts(t *testing.T) {
 // loose is LibreOffice told to trust every document, so what holds is the sandbox.
 type loose struct{ native.LibreOffice }
 
-const trusting = `<?xml version="1.0" encoding="UTF-8"?>
-<oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
-<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>0</value></prop></item>
-<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="SecureURL" oor:op="fuse"><value><it>file:///</it></value></prop></item>
-<item oor:path="/org.openoffice.Office.Writer/Content/Update"><prop oor:name="Link" oor:op="fuse"><value>0</value></prop></item>
-<item oor:path="/org.openoffice.Office.Calc/Content/Update"><prop oor:name="Link" oor:op="fuse"><value>0</value></prop></item>
-</oor:items>
-`
-
 func (l loose) Setup(dir string) native.Setup {
 	setup := l.LibreOffice.Setup(dir)
-	setup.Files = map[string][]byte{"profile/user/registrymodifications.xcu": []byte(trusting)}
+	setup.Files = map[string][]byte{"profile/user/registrymodifications.xcu": []byte(nativetest.Trusting)}
 	return setup
 }
 

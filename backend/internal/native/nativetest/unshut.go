@@ -18,6 +18,16 @@ import (
 // Nobody is the user Unshut runs LibreOffice as when the tests are root's.
 const Nobody = 65534
 
+// Trusting is a profile of LibreOffice that lets every document do what it wants.
+const Trusting = `<?xml version="1.0" encoding="UTF-8"?>
+<oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>0</value></prop></item>
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="SecureURL" oor:op="fuse"><value><it>file:///</it></value></prop></item>
+<item oor:path="/org.openoffice.Office.Writer/Content/Update"><prop oor:name="Link" oor:op="fuse"><value>0</value></prop></item>
+<item oor:path="/org.openoffice.Office.Calc/Content/Update"><prop oor:name="Link" oor:op="fuse"><value>0</value></prop></item>
+</oor:items>
+`
+
 // Lend gives a folder of t.TempDir and files in it to the user that Unshut runs as.
 func Lend(t testing.TB, dir string, files ...string) {
 	t.Helper()
@@ -31,12 +41,19 @@ func Lend(t testing.TB, dir string, files ...string) {
 	}
 }
 
-// Unshut makes a PDF of a document with LibreOffice and no sandbox, to show that
-// it does ask for what the document links to.
+// Unshut makes a PDF of a document with a trusting LibreOffice and no sandbox, to show
+// that it does ask for what the document links to.
 func Unshut(t testing.TB, name string, data []byte) []byte {
 	t.Helper()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	profile := filepath.Join(dir, "profile", "user")
+	if err := os.MkdirAll(profile, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(profile, "registrymodifications.xcu"), []byte(Trusting), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	var program string
@@ -53,7 +70,7 @@ func Unshut(t testing.TB, name string, data []byte) []byte {
 	if os.Getuid() == 0 {
 		// As root it writes to the folders of the system, and leaves files there
 		// that keep it from starting for anybody else.
-		Lend(t, dir, filepath.Join(dir, name))
+		Lend(t, dir, filepath.Join(dir, name), filepath.Dir(profile), profile, filepath.Join(profile, "registrymodifications.xcu"))
 		cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: Nobody, Gid: Nobody}}
 	}
 	if out, err := cmd.CombinedOutput(); err != nil {

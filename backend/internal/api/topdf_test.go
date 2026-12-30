@@ -242,7 +242,7 @@ func TestAnOfficeFileBecomesAPDF(t *testing.T) {
 		if !slices.Equal(job.Args, []string{want[0], "--convert-to", want[1], "--outdir", "out", "in/a." + ext}) {
 			t.Errorf("%s: args = %q", ext, job.Args)
 		}
-		if got := job.Files["a."+ext]; len(job.Files) != 1 || !bytes.HasSuffix(got, doc) {
+		if got := job.Files["a."+ext]; len(job.Files) != 1 || ext != "html" && !bytes.Equal(got, doc) {
 			t.Errorf("%s: LibreOffice was not given the file alone", ext)
 		}
 	}
@@ -309,21 +309,6 @@ func TestWhatLibreOfficeMakesIsChecked(t *testing.T) {
 		c, _, _ := officeServer(t, "quim-topdf", tt.out)
 		if body := c.sent("office-to-pdf", "a.docx", doc, http.StatusUnprocessableEntity); !strings.Contains(string(body), tt.want) {
 			t.Errorf("%s: %s", name, body)
-		}
-	}
-}
-
-func TestAPageWithoutACharsetIsTakenForUTF8(t *testing.T) {
-	const said = `<meta charset="utf-8">`
-	for page, want := range map[string]string{
-		"<p>año</p>":                          said + "<p>año</p>",
-		"\ufeff<p>año</p>":                    said + "<p>año</p>",
-		"<p>a\xf1o</p>":                       "<p>a\xf1o</p>", // Windows
-		`<meta charset="iso-8859-1"><p>a</p>`: `<meta charset="iso-8859-1"><p>a</p>`,
-		`<META content="text/html; CHARSET=utf-8"><p>a</p>`: `<META content="text/html; CHARSET=utf-8"><p>a</p>`,
-	} {
-		if got, err := checkHTML([]byte(page)); err != nil || string(got) != want {
-			t.Errorf("%q = %q, %v", page, got, err)
 		}
 	}
 }

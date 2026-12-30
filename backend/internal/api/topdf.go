@@ -7,9 +7,7 @@ import (
 	"errors"
 	"io"
 	"path/filepath"
-	"regexp"
 	"strings"
-	"unicode/utf8"
 
 	"tinypdf/internal/native"
 	"tinypdf/internal/pdf"
@@ -72,7 +70,9 @@ func officeToPDF(ctx context.Context, in *ToolInput) (*ToolResult, error) {
 	data := in.Data
 	var err error
 	if ext == "html" {
-		data, err = checkHTML(data)
+		var page string
+		page, err = readHTML(data)
+		data = cleanHTML(page)
 	} else {
 		err = checkOffice(data, kind)
 	}
@@ -162,20 +162,3 @@ func checkOffice(data []byte, kind officeKind) error {
 }
 
 var errMacros = Refuse("This file has macros. Save it without them and try again.")
-
-var (
-	htmlTag     = regexp.MustCompile(`(?i)<(!doctype\s+html|html|head|body|title|meta|div|p|h[1-6]|table|ul|ol|span|article|section|main)[\s>/]`)
-	htmlCharset = regexp.MustCompile(`(?i)<meta[^>]*charset|<\?xml[^>]*encoding`)
-)
-
-// checkHTML refuses what isn't a web page. One that doesn't say how its letters
-// are written is taken for UTF-8 when it can be, as browsers do.
-func checkHTML(data []byte) ([]byte, error) {
-	if bytes.IndexByte(data, 0) >= 0 || !htmlTag.Match(data) {
-		return nil, Refuse("This isn’t an HTML file, or it isn’t saved as UTF-8.")
-	}
-	if utf8.Valid(data) && !htmlCharset.Match(data) {
-		return append([]byte(`<meta charset="utf-8">`), bytes.TrimPrefix(data, []byte("\ufeff"))...), nil
-	}
-	return data, nil
-}
