@@ -7,12 +7,11 @@ import (
 	"slices"
 )
 
-// Organize makes a new PDF of the pages asked for: left in another order, some
-// left out, some repeated, some turned.
+// Organize makes a new PDF of the pages asked for, in the order given: a page
+// may be left out, repeated or turned.
 //
-// Unlike a page taken out in place, the result is built from nothing: only what
-// the chosen pages draw, their annotations and their form fields are copied
-// over. A reference to a page left out, to one of its annotations or to a field
+// The result is built from nothing: only what the chosen pages draw, their
+// annotations and their form fields are copied over. A reference to a page left out, to one of its annotations or to a field
 // that only it had is dropped wherever it is found, and shared resources are cut
 // down to what the chosen pages use. So nothing of a page left out is in the new
 // file. Bookmarks, named destinations, page labels, the structure tree and the

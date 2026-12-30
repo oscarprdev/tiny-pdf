@@ -143,18 +143,18 @@ func TestOrganizeAddsTheTurnToThePagesOwn(t *testing.T) {
 	}
 }
 
-// leaky is a document where the second page is referred to, or shares
+// crossReferenced is a document where the second page is referred to, or shares
 // something, in every way the parser may meet. Everything that belongs to that
-// page alone says SECRET.
-func leaky() []byte {
+// page alone says REMOVED.
+func crossReferenced() []byte {
 	form := func(resources, content string) string {
 		return streamObj("/Type /XObject /Subtype /Form /BBox [0 0 10 10] "+resources, content)
 	}
 	src := buildPDF("/Info 30 0 R",
 		// 1: catalog
-		"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [13 0 R 16 0 R] /DA (/F1 0 Tf 0 g) /DR 5 0 R /CO [16 0 R 13 0 R] /XFA (SECRET-XFA) >>"+
+		"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [13 0 R 16 0 R] /DA (/F1 0 Tf 0 g) /DR 5 0 R /CO [16 0 R 13 0 R] /XFA (REMOVED-XFA) >>"+
 			" /Outlines 20 0 R /Names << /Dests << /Names [(two) [4 0 R /Fit]] >> >> /OpenAction [4 0 R /Fit] /StructTreeRoot 22 0 R"+
-			" /Metadata 24 0 R /PageLabels << /Nums [1 << /P (SECRET-LABEL) >>] >> /Threads [25 0 R] /Lang (en) >>",
+			" /Metadata 24 0 R /PageLabels << /Nums [1 << /P (REMOVED-LABEL) >>] >> /Threads [25 0 R] /Lang (en) >>",
 		// 2: page tree, with resources every page shares
 		"<< /Type /Pages /Kids [3 0 R 4 0 R 6 0 R] /Count 3 /MediaBox [0 0 300 400] /Resources 5 0 R >>",
 		// 3: first page
@@ -166,44 +166,44 @@ func leaky() []byte {
 		// 6: third page
 		"<< /Type /Page /Parent 2 0 R /Contents 32 0 R >>",
 		streamObj("", "BT /F1 12 Tf 20 300 Td (Page 1) Tj ET /Mine Do"),
-		streamObj("", "BT /F1 12 Tf 20 300 Td (SECRET-CONTENT) Tj ET /Theirs Do"),
+		streamObj("", "BT /F1 12 Tf 20 300 Td (REMOVED-CONTENT) Tj ET /Theirs Do"),
 		// 9-12: links from the first page, and a note on the second
 		"<< /Type /Annot /Subtype /Link /Rect [0 0 1 1] /Dest [4 0 R /Fit] >>",
 		"<< /Type /Annot /Subtype /Link /Rect [0 0 1 1] /A << /S /GoTo /D [6 0 R /Fit] >> >>",
 		"<< /Type /Annot /Subtype /Text /Rect [0 0 1 1] /Contents (a reply) /IRT 12 0 R >>",
-		"<< /Type /Annot /Subtype /Text /Rect [0 0 1 1] /Contents (SECRET-NOTE) /P 4 0 R >>",
+		"<< /Type /Annot /Subtype /Text /Rect [0 0 1 1] /Contents (REMOVED-NOTE) /P 4 0 R >>",
 		// 13-15: a field with a widget on both pages
 		"<< /FT /Tx /T (both) /V (hello) /Kids [14 0 R 15 0 R] >>",
 		"<< /Type /Annot /Subtype /Widget /Parent 13 0 R /Rect [0 0 50 10] /P 3 0 R /A << /S /ResetForm /Fields [16 0 R 13 0 R] >> >>",
 		"<< /Type /Annot /Subtype /Widget /Parent 13 0 R /Rect [0 0 50 10] /P 4 0 R /AP << /N 33 0 R >> >>",
 		// 16-17: a field of the second page alone
-		"<< /FT /Tx /T (theirs) /V (SECRET-VALUE) /Kids [17 0 R] >>",
+		"<< /FT /Tx /T (theirs) /V (REMOVED-VALUE) /Kids [17 0 R] >>",
 		"<< /Type /Annot /Subtype /Widget /Parent 16 0 R /Rect [0 0 50 10] /P 4 0 R >>",
 		"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
 		// 19: a form of the first page, with the shared resources as its own
 		form("/Resources 5 0 R", "/Nested Do"),
 		// 20-21: bookmarks
 		"<< /Type /Outlines /First 21 0 R /Last 21 0 R >>",
-		"<< /Title (SECRET-BOOKMARK) /Parent 20 0 R /Dest [4 0 R /Fit] >>",
+		"<< /Title (REMOVED-BOOKMARK) /Parent 20 0 R /Dest [4 0 R /Fit] >>",
 		// 22-23: structure tree
 		"<< /Type /StructTreeRoot /K 23 0 R >>",
-		"<< /Type /StructElem /S /P /P 22 0 R /Pg 4 0 R /Alt (SECRET-ALT) >>",
-		streamObj("/Type /Metadata /Subtype /XML", "SECRET-XMP"),
+		"<< /Type /StructElem /S /P /P 22 0 R /Pg 4 0 R /Alt (REMOVED-ALT) >>",
+		streamObj("/Type /Metadata /Subtype /XML", "REMOVED-XMP"),
 		// 25-27: an article thread
-		"<< /Type /Thread /F 26 0 R /I << /Title (SECRET-THREAD) >> >>",
+		"<< /Type /Thread /F 26 0 R /I << /Title (REMOVED-THREAD) >> >>",
 		"<< /Type /Bead /T 25 0 R /P 3 0 R /N 27 0 R /V 27 0 R >>",
 		"<< /Type /Bead /P 4 0 R /N 26 0 R /V 26 0 R >>",
 		// 28: a drawing of the second page alone
-		form("", "BT (SECRET-DRAWING) Tj ET"),
+		form("", "BT (REMOVED-DRAWING) Tj ET"),
 		// 29: a link to a page that an earlier change left out of the tree
 		"<< /Type /Annot /Subtype /Link /Rect [0 0 1 1] /Dest [34 0 R /Fit] >>",
 		"<< /Title (Report) /Custom 4 0 R >>",
 		// 31: a form that borrows the resources of whoever draws it
 		form("", "BT (nested) Tj ET"),
 		streamObj("", "BT /F1 12 Tf 20 300 Td (Page 3) Tj ET"),
-		form("", "BT (SECRET-APPEARANCE) Tj ET"),
+		form("", "BT (REMOVED-APPEARANCE) Tj ET"),
 		"<< /Type /Page /Contents 35 0 R >>",
-		streamObj("", "BT (SECRET-ORPHAN) Tj ET"),
+		streamObj("", "BT (REMOVED-ORPHAN) Tj ET"),
 	)
 	// An earlier revision of the first page stays in the file it was made from.
 	d, err := Open(src)
@@ -211,14 +211,14 @@ func leaky() []byte {
 		panic(err)
 	}
 	u := d.newUpdate()
-	u.objs[24] = &Stream{Dict: Dict{"Type": Name("Metadata")}, Data: []byte("SECRET-XMP-2")}
+	u.objs[24] = &Stream{Dict: Dict{"Type": Name("Metadata")}, Data: []byte("REMOVED-XMP-2")}
 	return u.bytes()
 }
 
 func TestOrganizeLeavesNothingOfARemovedPage(t *testing.T) {
-	src := leaky()
+	src := crossReferenced()
 	out := organize(t, src, pick(2, 0)...)
-	if at := bytes.Index(out, []byte("SECRET")); at >= 0 {
+	if at := bytes.Index(out, []byte("REMOVED")); at >= 0 {
 		t.Errorf("%q is still in the file", out[at:min(at+24, len(out))])
 	}
 	got := mustOpen(t, out)
@@ -460,9 +460,9 @@ func TestOrganizeCutsTheResourcesOfInlineFonts(t *testing.T) {
 		"<< /Font << /T3 << /Type /Font /Subtype /Type3 /CharProcs << /a 7 0 R >> /Resources 5 0 R >> >> /XObject << /Theirs 8 0 R >> >>",
 		streamObj("", "BT /T3 1 Tf (a) Tj ET"),
 		streamObj("", "0 0 1 1 re f"),
-		streamObj("/Type /XObject /Subtype /Form /BBox [0 0 1 1]", "(SECRET) Tj"),
+		streamObj("/Type /XObject /Subtype /Form /BBox [0 0 1 1]", "(REMOVED) Tj"),
 	)
-	if out := organize(t, src, pick(0)...); bytes.Contains(out, []byte("SECRET")) {
+	if out := organize(t, src, pick(0)...); bytes.Contains(out, []byte("REMOVED")) {
 		t.Error("a drawing of the removed page is still in the file")
 	}
 }
