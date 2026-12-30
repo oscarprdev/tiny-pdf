@@ -16,7 +16,9 @@ var _ = registerTool(Tool{
 	ID:     "compress",
 	Access: Guests,
 	Needs:  []native.Tool{native.QPDF{}},
-	Run:    compressPDF,
+	// Compressing is never worth a signature, so it refuses on its own.
+	KeepsSigned: true,
+	Run:         compressPDF,
 })
 
 // compression is what the page is told: the sizes in bytes, and how many images

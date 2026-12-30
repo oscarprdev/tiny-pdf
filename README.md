@@ -1,6 +1,6 @@
 # tiny-pdf
 
-A tiny PDF platform. Upload PDFs, find them in a grid, open one to read it and download it, convert it to Word, Excel, PowerPoint, HTML or pictures (and those to PDF), organize its pages, split it into new PDFs, merge PDFs into a new one, protect one with a password, and watermark its pages.
+A tiny PDF platform. Upload PDFs, find them in a grid, open one to read it and download it, convert it to Word, Excel, PowerPoint, HTML or pictures (and those to PDF), organize its pages, split it into new PDFs, merge PDFs into a new one, protect one with a password, sign one, and watermark its pages.
 
 - `frontend/`: Next.js (App Router, React 19) with Tailwind and lucide icons, built as a static export. Dark mode only.
 - `backend/`: Go standard library, plus `github.com/lib/pq` for Postgres. Keeps files in Postgres, or in `backend/data/` when `DATABASE_URL` is not set.
@@ -26,7 +26,7 @@ The dev server listens on `127.0.0.1` only: it forwards `/api` to the backend, s
 | | Guest (not signed in) | Signed-in user | Admin |
 | --- | --- | --- | --- |
 | Upload, open, download, rename, delete | Yes | Yes | Yes |
-| Convert a PDF to Word, organize, split, merge, protect, watermark, edit documents | Yes | Yes | Yes |
+| Convert a PDF to Word, organize, split, merge, protect, sign, watermark, edit documents | Yes | Yes | Yes |
 | Every other conversion, from and to PDF | No | Yes | Yes |
 | Where the files are | In their browser (IndexedDB) | Postgres, only their own | Postgres, only their own |
 | Save a copy to the bucket | No | No | Yes |
@@ -123,7 +123,7 @@ The screen has three columns:
 
 | Where | What it is for |
 | --- | --- |
-| **Sidebar** (left) | **Overview**, and the **Tools** (Convert, Organize, Split, Merge, Protect, Watermark). The tools are greyed out until a PDF is open |
+| **Sidebar** (left) | **Overview**, and the **Tools** (Convert, Organize, Split, Merge, Protect, Sign, Watermark). The tools are greyed out until a PDF is open |
 | **Main view** | The overview, or the PDF that is open |
 | **Details** (right) | The options of the chosen tool. Closed on the overview and until a tool is chosen |
 
@@ -205,7 +205,19 @@ With a PDF open, **Protect** in the sidebar opens the right panel. It makes a **
 - **Block printing** and **Block changes** (editing, comments, filling in forms) need an **owner password**, which lifts them and has to differ from the password to open. Encryption does not enforce these restrictions: PDF readers are asked to respect them, and a program can ignore them. Without a password to open, anyone can open the PDF.
 - A password takes up to 127 bytes. Passwords are neither stored nor logged, so a forgotten one can’t be recovered. Characters that PDF readers may read differently are turned down by the page.
 - The app shows the new PDF as protected, without its pages: it can be downloaded, renamed and deleted. Removing protection is not offered.
-- The file is rewritten, so a digital signature it had no longer validates in the copy.
+- The file is rewritten, so a digital signature it had no longer validates in the copy. A signed PDF is therefore only protected when asked to, see [Signed PDFs](#signed-pdfs).
+
+### Sign
+
+With a PDF open, **Sign** in the sidebar offers three ways: **Draw**, **Certificate** and **Check**. It is open to guests; protected PDFs are refused until their password is removed. A drawn signature is made in a box in the panel, then dragged (or moved with the arrow keys, Shift for bigger steps) and sized on a small view of the chosen page. The drawing stays while the panel is open on that PDF; a certificate and its password are dropped when you leave their mode. Certificate and Check say so when the server can’t do them.
+
+- **Draw** (`sign-draw`) puts a picture of a signature, a PNG with a transparent background, on one page of a **new PDF** (`report-signed.pdf`). It is a mark on the page, not a digital signature: nothing proves who drew it. The PNG takes up to 1 MB and 2400×2400 pixels, the PDF up to 2000 pages.
+- **Check** (`sign-check`) lists the digital signatures of a PDF: who the certificate says signed, when the signer says it was, whether what was signed is intact and whether the file changed afterwards. It needs Poppler’s `pdfsig` and NSS’s `certutil` on the server, takes up to 50 signatures and 2000 pages, and gets a minute. **It does not say who to trust:** no certificate is trusted and there is no network, so revocation is never checked; a certificate is only reported as expired or not verified. When the answer of `pdfsig` can’t be squared with the file, the signature is reported as unknown.
+- **Certificate** (`sign`) adds a digital signature to a **new PDF** (`report-signed.pdf`) with your `.p12` or `.pfx` file (up to 256 KB, password up to 512 bytes) holding one certificate with its key. The signature is appended to the file, so earlier ones stay valid. The result is checked like any other before it is kept, and a certificate that has expired or is not yet valid is turned down. It needs `pdfsig`, `certutil` and `pk12util`, takes up to 2000 pages and 50 signatures, and gets a minute. A PDF certified to allow no changes is refused. **The certificate and its password are never stored or logged:** they are sent with the request, sit in the temporary folders the programs run in while they run, and are gone with them. The signature is as trustworthy as the certificate, which this app does not vouch for.
+
+### Signed PDFs
+
+A digital signature covers the exact bytes of a file. So a request that would save a changed version of a signed PDF (fields, text, cut, merge, moving, splitting or removing its parts), or make a new PDF from it (split, combine, protect and other tools), answers `428 Precondition Required` with “This PDF is digitally signed. What is made from it won’t carry a valid signature.” The app asks first, in a dialog, and adds `?signed=break` to the request, which goes ahead; history keeps the signed version of a changed file. Viewing, downloading, renaming and restoring a version leave the bytes as they are, and Compress refuses a signed PDF either way.
 
 ### Watermark
 
@@ -269,6 +281,9 @@ Every `/api/pdfs`, `/api/docs`, `/api/files`, `/api/tools` and `/api/me` request
 | `POST` | `/api/pdfs/{id}/tools/watermark` | Make a watermarked copy: `{"text"}` or `{"image"}` (a PNG or JPEG in base64), and optionally `position` (`top-left` … `center` … `bottom-right`), `size`, `opacity` and `rotation`. The PDF is not touched |
 | `POST` | `/api/pdfs/{id}/split` | Make new PDFs from pages: `{"mode": "pages"}` or `{"mode": "ranges", "ranges": "1-3, 5"}`. Replies with the new files; the PDF is not touched |
 | `POST` | `/api/pdfs/{id}/tools/protect` | Make an encrypted copy: `{"openPassword", "ownerPassword", "blockPrinting", "blockChanges"}`, each optional, but at least a password to open or something to block, and blocking needs an owner password that differs. Replies with the new file; needs qpdf (`501` without it) |
+| `POST` | `/api/pdfs/{id}/tools/sign-draw` | Make a copy with a drawn signature: `{"page", "x", "y", "width", "image"}`, page from 1, the place as fractions of the page as shown, the image a base64 PNG. Replies with the new file |
+| `POST` | `/api/pdfs/{id}/tools/sign-check` | Check the digital signatures: `{"files": [], "info": {"signatures": [{"signer", "subject", "date", "integrity", "changedAfter", "certificate"}], "empty"}}`, where `integrity` is `intact`, `altered`, `invalid` or `unknown`, `changedAfter` is `null` when it can’t be told and `certificate` is `expired` or `not-verified`. Needs `pdfsig` and `certutil` (`501` without them) |
+| `POST` | `/api/pdfs/{id}/tools/sign` | Sign a copy with a certificate: `{"certificate", "password"}`, the certificate a base64 `.p12` or `.pfx`. Replies with the new file and `"info": {"signer", "date"}`. Needs `pdfsig`, `certutil` and `pk12util` (`501` without them) |
 | `POST` | `/api/pdfs/{id}/convert?to=docx` | Create a document from the PDF (a new file, the PDF is not touched) |
 | `POST` | `/api/pdfs/{id}/convert?to={ext}` | The same for `xlsx`, `pptx`, `html`, `png` or `jpg`. Not for guests (`403`). Replies `{"files": [file]}`, a file of `/api/files` |
 | `POST` | `/api/tools/office-to-pdf?name=a.docx` | Make a PDF from a `.docx`, `.xlsx`, `.pptx` or `.html` file. Not for guests (`403`). The body is `{}` and a line break, then the file. Replies `{"files": [file]}` with the new PDF |

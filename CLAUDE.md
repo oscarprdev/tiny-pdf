@@ -46,6 +46,8 @@ backend/                 Go module "tinypdf", go 1.27, stdlib + lib/pq
     rewrite.go                  full rewrite to compact incremental updates
     merge.go parts.go           append another PDF; list, split, move, remove the PDFs of a document
     cut.go                      move a piece of a page: white patch + clipped copy of the page content
+    signatures.go               the signature fields and whether their byte ranges can be trusted
+    stamp.go                    draw a picture on a page as an incremental update (drawn signatures)
     extract_pages.go            take pages out as a new, standalone PDF (the Split tool)
     table.go                    the text of each page as rows of cells, guessed from positions (PDF to Excel)
     picture.go                  a one-page PDF from a JPG or a PNG
@@ -57,6 +59,10 @@ backend/                 Go module "tinypdf", go 1.27, stdlib + lib/pq
     pace.go              deadlines that move with a transfer: stalled senders and readers are cut
     clients.go           the caller's address, and the limits counted by it (slots)
     pdfwork.go           signed-in PDF work in a child process that reaches the user's files through the server
+    sign_draw.go         sign-draw: a drawn signature put on a page of a copy
+    sign.go              sign: a digital signature with a .p12, checked before it is kept
+    sign_check.go        sign-check: pdfsig on the file, and how far what it prints is believed
+    signed.go            a signed PDF is only changed, or made something from, with ?signed=break
     access.go            the admin role (the only one that may save to the bucket), GET /api/me
     guest.go             POST /api/guest: a file request run on the files sent with it, nothing kept
     split.go             split: new PDFs from page ranges or every page (the PDF is only read)
@@ -73,12 +79,12 @@ frontend/                Next.js 16 (App Router) + Tailwind v4, static export; `
   components/overview/   upload-zone, library (search + sort + grid), file-card (⋯ menu), file-dialogs (edit name, save to bucket, delete)
   components/pdf/        pdf-view (pages as SVG, download)
   components/doc/        doc-view (loads a document), doc-editor (header, toolbar, sheet), doc-sheet (the contenteditable), doc-toolbar, use-autosave
-  components/tools/      the right-panel body of each tool (convert-panel, split-panel, merge-panel, protect-panel)
+  components/tools/      the right-panel body of each tool (convert-panel, split-panel, merge-panel, protect-panel, sign-panel with its draw, certificate and check modes)
   components/ui/         button, input, skeleton, spinner, empty/error state, rail-tip, menu (popover API), dialog (<dialog> showModal)
   components/files-provider.tsx   the list request, read with use() under <Suspense>
   components/download-button.tsx  Download, for any file, with its error (use-download.ts)
   components/file-error.tsx       the error boundary body of a file's view (gone: close its tab; failed: try again)
-  lib/                   api.ts (FileStore, the server one), guest.ts + guest-db.ts (the guest one, in IndexedDB), auth.ts, tabs.ts (open tabs, localStorage store), tools.ts (tools, formats), files.ts (kinds, hrefs), doc-dom.ts (document <-> DOM), format.ts
+  lib/                   api.ts (FileStore, the server one), guest.ts + guest-db.ts (the guest one, in IndexedDB), auth.ts, tabs.ts (open tabs, localStorage store), tools.ts (tools, formats), files.ts (kinds, hrefs), signed.ts (asks before a signature is broken; components/signed-dialog), doc-dom.ts (document <-> DOM), format.ts
 ```
 
 ## Local quirks

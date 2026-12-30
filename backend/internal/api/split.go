@@ -123,6 +123,9 @@ func (s *Server) split(w http.ResponseWriter, r *http.Request, id string) {
 		fail(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
+	if !signedOK(w, r, src) {
+		return
+	}
 	ranges, err := splitRanges(body.Mode, body.Ranges, src.PageCount())
 	if err != nil {
 		fail(w, http.StatusBadRequest, err.Error())

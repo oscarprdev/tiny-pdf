@@ -7,6 +7,7 @@ import { ApiError, apiError, converted, fileUrl, saveBlob, UNREACHABLE, uploadTo
 import { fileKind } from "./files";
 import { displayName } from "./format";
 import { apply, read, replace, scan } from "./guest-db";
+import { askingToBreak } from "./signed";
 
 /** What the backend takes in one guest request (maxGuestRequest), checked here to say so clearly. */
 const MAX_SENT = 64 << 20;
@@ -49,17 +50,21 @@ async function run(method: string, path: string, keys: string[], body?: Blob | s
 
   const form = new FormData();
   form.set("method", method);
-  form.set("path", `/api${path}`);
   if (body !== undefined) form.set("body", new Blob([body]), "body");
   for (const [key, data] of files) form.set(`file:${key}`, data, "file");
 
-  let res: Response;
-  try {
-    res = await fetch(tool ? `/api/guest?tool=${encodeURIComponent(tool)}` : "/api/guest", { method: "POST", body: form });
-  } catch {
-    throw new Error(UNREACHABLE);
-  }
-  if (!res.ok) throw await apiError(res);
+  // The status of the answer is that of the request inside.
+  const res = await askingToBreak(`/api${path}`, async (target) => {
+    form.set("path", target);
+    let res: Response;
+    try {
+      res = await fetch(tool ? `/api/guest?tool=${encodeURIComponent(tool)}` : "/api/guest", { method: "POST", body: form });
+    } catch {
+      throw new Error(UNREACHABLE);
+    }
+    if (!res.ok) throw await apiError(res);
+    return res;
+  });
 
   let result = new Blob();
   let deletes: string[] = [];
