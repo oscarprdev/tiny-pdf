@@ -1,9 +1,6 @@
 package pdf
 
-import (
-	"context"
-	"strconv"
-)
+import "context"
 
 // invisible is the text rendering mode that neither fills nor strokes: text that
 // can be selected and searched, and is not seen, as in the layer OCR lays.
@@ -20,25 +17,54 @@ func (d *Doc) WithoutHiddenText(ctx context.Context, limit int) ([]byte, error) 
 	for n := range d.xref {
 		next = max(next, n+1)
 	}
-	seen := map[int]bool{}
 	rd := d.reader(ctx)
+	h := &hiding{d: d, rd: rd, only: map[int]bool{}, walked: map[drawing]bool{}, unfollowed: map[int]bool{}}
+	done := map[Ref]bool{} // pages looked through: one can be listed again
+	var listed []Dict      // their resources
+	for _, pg := range d.pages() {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if pg.ref.Num != 0 {
+			if done[pg.ref] {
+				continue
+			}
+			done[pg.ref] = true
+		}
+		listed = append(listed, pg.resources)
+		content, whole := rd.page(pg)
+		var out []byte
+		if whole {
+			out = unhidden(content, false, func(name Name, hidden bool) { h.follow(pg.resources, name, hidden, 0) })
+		} else {
+			h.lose(pg.resources)
+		}
+		if rd.err != nil {
+			return nil, rd.err
+		}
+		if out != nil && pg.ref.Num != 0 {
+			dict := pg.dict.clone()
+			dict["Contents"] = Ref{Num: next}
+			changed[next], changed[pg.ref.Num] = flateStream(out), dict
+			next++
+		}
+	}
+
+	// Only now is it known where each form is drawn.
+	seen := map[int]bool{}
 	var forms func(resources Dict, depth int)
 	forms = func(resources Dict, depth int) {
 		if depth > 16 {
 			return
 		}
 		for _, o := range d.dict(resources["XObject"]) {
-			ref, ok := o.(Ref)
-			if !ok || seen[ref.Num] {
+			ref, s := d.formXObject(o)
+			if s == nil || seen[ref.Num] {
 				continue
 			}
 			seen[ref.Num] = true
-			s, ok := d.Resolve(ref).(*Stream)
-			if !ok || d.name(s.Dict["Subtype"]) != "Form" {
-				continue
-			}
 			if data, err := rd.stream(s); err == nil {
-				if out := unhidden(data); out != nil {
+				if out := unhidden(data, h.only[ref.Num], nil); out != nil {
 					form := flateStream(out)
 					for k, v := range s.Dict {
 						if k != "Filter" && k != "DecodeParms" && k != "Length" {
@@ -51,34 +77,10 @@ func (d *Doc) WithoutHiddenText(ctx context.Context, limit int) ([]byte, error) 
 			forms(d.dict(s.Dict["Resources"]), depth+1)
 		}
 	}
-	done := map[Ref]bool{} // pages looked through: one can be listed again
-	for _, pg := range d.pages() {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		if pg.ref.Num != 0 {
-			if done[pg.ref] {
-				continue
-			}
-			done[pg.ref] = true
-		}
-		forms(pg.resources, 0)
-		var content []byte
-		whole := false
-		if pg.ref.Num != 0 {
-			content, whole = rd.page(pg)
-		}
+	for _, resources := range listed {
+		forms(resources, 0)
 		if rd.err != nil {
 			return nil, rd.err
-		}
-		if !whole {
-			continue // written anew from a part of itself it would lose the rest
-		}
-		if out := unhidden(content); out != nil {
-			dict := pg.dict.clone()
-			dict["Contents"] = Ref{Num: next}
-			changed[next], changed[pg.ref.Num] = flateStream(out), dict
-			next++
 		}
 	}
 	if len(changed) == 0 {
@@ -87,15 +89,92 @@ func (d *Doc) WithoutHiddenText(ctx context.Context, limit int) ([]byte, error) 
 	return d.rewrite(changed, limit)
 }
 
+// formXObject is the form o refers to, if it does.
+func (d *Doc) formXObject(o Object) (Ref, *Stream) {
+	ref, ok := o.(Ref)
+	if !ok {
+		return Ref{}, nil
+	}
+	s, ok := d.Resolve(ref).(*Stream)
+	if !ok || d.name(s.Dict["Subtype"]) != "Form" {
+		return Ref{}, nil
+	}
+	return ref, s
+}
+
+// Text is hidden by the mode it is shown in, which a form takes over from
+// whoever draws it. So the forms are followed from the pages that draw them, and
+// text is only hidden by its caller when that is so wherever the form is drawn.
+type hiding struct {
+	d    *Doc
+	rd   *reader
+	only map[int]bool // of the forms drawn: whether text is hidden wherever they are
+
+	walked     map[drawing]bool
+	unfollowed map[int]bool // forms lose has been through
+}
+
+// drawing is a form drawn with text hidden or not.
+type drawing struct {
+	form   int
+	hidden bool
+}
+
+// follow goes into the XObject drawn as name, if it is a form.
+func (h *hiding) follow(resources Dict, name Name, hidden bool, depth int) {
+	ref, s := h.d.formXObject(h.d.dict(resources["XObject"])[name])
+	if s == nil {
+		return
+	}
+	before, drawn := h.only[ref.Num]
+	h.only[ref.Num] = hidden && (before || !drawn)
+	// A form without resources of its own draws from those of its caller, so
+	// what it did for one says nothing of the next.
+	if own := h.d.dict(s.Dict["Resources"]); own != nil {
+		if h.walked[drawing{ref.Num, hidden}] {
+			return
+		}
+		h.walked[drawing{ref.Num, hidden}] = true
+		resources = own
+	}
+	data, err := h.rd.stream(s)
+	if err != nil || depth > 16 {
+		h.lose(resources)
+		return
+	}
+	unhidden(data, hidden, func(name Name, hidden bool) { h.follow(resources, name, hidden, depth+1) })
+}
+
+// lose is for content that can't be followed: any form it names may be drawn
+// where text is seen.
+func (h *hiding) lose(resources Dict) {
+	for _, o := range h.d.dict(resources["XObject"]) {
+		ref, s := h.d.formXObject(o)
+		if s == nil {
+			continue
+		}
+		h.only[ref.Num] = false
+		if !h.unfollowed[ref.Num] {
+			h.unfollowed[ref.Num] = true
+			h.lose(h.d.dict(s.Dict["Resources"]))
+		}
+	}
+}
+
 // unhidden is content without what is shown by the text objects that show
 // nothing to be seen, or nil when there is nothing to take out. The rest of what
 // such an object says is kept, as it holds for what follows. An object that also
-// shows seen text keeps all of it, which is placed after what is not.
-func unhidden(data []byte) []byte {
+// shows seen text keeps all of it, which is placed after what is not. hidden
+// says that the content is drawn with text hidden already. draw, unless nil, is
+// told of each XObject drawn, and whether text is hidden there.
+func unhidden(data []byte, hidden bool, draw func(name Name, hidden bool)) []byte {
 	ops := parseContent(data)
 	mode, saved := 0, []int(nil)
-	var hidden []int // the shows of the text object being read
-	seen := false    // whether it also shows text to be seen
+	if hidden {
+		mode = invisible
+	}
+	var shows []int // of hidden text, in the text object being read
+	seen := false   // whether it also shows text to be seen
 	drop := map[int]bool{}
 	for i, o := range ops {
 		switch o.name {
@@ -106,26 +185,30 @@ func unhidden(data []byte) []byte {
 				mode, saved = saved[n-1], saved[:n-1]
 			}
 		case "Tr":
-			if len(o.args) == 1 {
-				if v, err := strconv.Atoi(string(writeContent([]op{{args: o.args}}))[:1]); err == nil {
-					mode = v
+			if v := nums(o.args); len(v) == 1 {
+				mode = int(v[0])
+			}
+		case "Do":
+			if draw != nil && len(o.args) == 1 {
+				if name, ok := o.args[0].(Name); ok {
+					draw(name, mode == invisible)
 				}
 			}
 		case "BT":
-			hidden, seen = nil, false
+			shows, seen = nil, false
 		case "Tj", "TJ", "'", `"`:
 			if mode == invisible {
-				hidden = append(hidden, i)
+				shows = append(shows, i)
 			} else {
 				seen = true
 			}
 		case "ET":
 			if !seen {
-				for _, j := range hidden {
+				for _, j := range shows {
 					drop[j] = true
 				}
 			}
-			hidden, seen = nil, false
+			shows, seen = nil, false
 		}
 	}
 	if len(drop) == 0 {

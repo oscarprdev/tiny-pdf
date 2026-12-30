@@ -1,6 +1,7 @@
 package pdf
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -80,10 +81,10 @@ func TestWithoutHiddenText(t *testing.T) {
 // A text object that shows some of its text keeps all of it: what is shown is
 // placed after what is not.
 func TestUnhiddenKeepsMixedTextObjects(t *testing.T) {
-	if out := unhidden([]byte("BT /F1 12 Tf 3 Tr (a) Tj 0 Tr (b) Tj ET")); out != nil {
+	if out := unhidden([]byte("BT /F1 12 Tf 3 Tr (a) Tj 0 Tr (b) Tj ET"), false, nil); out != nil {
 		t.Errorf("content = %s", out)
 	}
-	out := string(unhidden([]byte(`BT /F1 12 Tf 3 Tr 1 2 (x) " ET`)))
+	out := string(unhidden([]byte(`BT /F1 12 Tf 3 Tr 1 2 (x) " ET`), false, nil))
 	if strings.Contains(out, "(x)") || !strings.Contains(out, "1 Tw") || !strings.Contains(out, "2 Tc") {
 		t.Errorf("content = %s", out)
 	}
@@ -105,5 +106,64 @@ func TestWithoutHiddenTextOfALayeredScan(t *testing.T) {
 	d := opened(t, out)
 	if r, _ := d.renderPage(d.pages()[0], 0, func(int) string { return "picture" }); len(r.placed) != 1 {
 		t.Error("the picture is gone")
+	}
+}
+
+// A form takes over the mode of whoever draws it.
+func TestWithoutHiddenTextFollowsTheModeIntoForms(t *testing.T) {
+	font := "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+	form := func(resources, content string) string {
+		return streamObj("/Type /XObject /Subtype /Form /BBox [0 0 612 792] "+resources, content)
+	}
+	const own = "/Resources << /Font << /F1 4 0 R >> /XObject << /Fm1 6 0 R >> >>"
+	const shows = "BT /F1 24 Tf 72 700 Td (inside) Tj ET"
+	// Two pages, the second listing the forms as the first does.
+	doc := func(first, second, outer, outerResources string) []byte {
+		page := "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents %d 0 R /Resources << /Font << /F1 4 0 R >> /XObject << /Fm0 5 0 R /Fm1 6 0 R >> >> >>"
+		return buildPDF("",
+			"<< /Type /Catalog /Pages 2 0 R >>",
+			"<< /Type /Pages /Kids [3 0 R 7 0 R] /Count 2 >>",
+			fmt.Sprintf(page, 8),
+			font,
+			form(outerResources, outer),
+			form(own, shows),
+			fmt.Sprintf(page, 9),
+			streamObj("", first),
+			streamObj(second[:strings.Index(second, "|")], second[strings.Index(second, "|")+1:]),
+		)
+	}
+	for name, tt := range map[string]struct {
+		first, second, outer, resources string
+		left                            []string // nil: there is nothing to take out
+	}{
+		"hidden where it is drawn":       {first: "3 Tr /Fm0 Do", outer: shows, resources: own, left: []string{}},
+		"hidden by the form around it":   {first: "/Fm0 Do", outer: "3 Tr /Fm1 Do", resources: own, left: []string{}},
+		"hidden two forms up":            {first: "3 Tr /Fm0 Do", outer: "/Fm1 Do", resources: own, left: []string{}},
+		"in a form without resources":    {first: "3 Tr /Fm0 Do", outer: "/Fm1 Do", left: []string{}},
+		"seen again on the same page":    {first: "q 3 Tr /Fm0 Do Q /Fm0 Do", outer: shows, resources: own},
+		"seen on another page":           {first: "3 Tr /Fm0 Do", second: "|/Fm0 Do", outer: shows, resources: own},
+		"drawn by a page not read whole": {first: "3 Tr /Fm0 Do", second: "/Filter /LZWDecode|xx", outer: shows, resources: own},
+		"the mode ends with its state":   {first: "q 3 Tr Q /Fm0 Do", outer: shows, resources: own},
+	} {
+		if tt.second == "" {
+			tt.second = "|"
+		}
+		out, err := opened(t, doc(tt.first, tt.second, tt.outer, tt.resources)).WithoutHiddenText(t.Context(), 1<<20)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if tt.left == nil {
+			if out != nil {
+				t.Errorf("%s: the document was rewritten", name)
+			}
+			continue
+		}
+		if out == nil {
+			t.Errorf("%s: nothing was taken out", name)
+			continue
+		}
+		if got := written(t, out); !slices.Equal(got, tt.left) {
+			t.Errorf("%s: text = %q, want %q", name, got, tt.left)
+		}
 	}
 }
