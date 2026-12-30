@@ -31,7 +31,7 @@ const busy = "The server is busy with other files. Try again in a moment."
 
 // Version is bumped whenever the frontend needs new endpoints, so the UI
 // can tell when it is talking to an older backend that is still running.
-const Version = 22
+const Version = 24
 
 var (
 	validID = regexp.MustCompile(`^[0-9]+-[A-Za-z0-9._-]+\.pdf$`)
@@ -539,7 +539,11 @@ func linkedImages(base string) func(*pdf.Doc) func(int) string {
 func renderPages(w http.ResponseWriter, data []byte, images func(*pdf.Doc) func(int) string) {
 	doc, err := pdf.Open(data)
 	if err != nil {
-		fail(w, http.StatusUnprocessableEntity, err.Error())
+		status := http.StatusUnprocessableEntity
+		if errors.Is(err, pdf.ErrEncrypted) {
+			status = http.StatusLocked // the UI says so instead of showing an error
+		}
+		fail(w, status, err.Error())
 		return
 	}
 	pages, edits := doc.Pages(images(doc))
