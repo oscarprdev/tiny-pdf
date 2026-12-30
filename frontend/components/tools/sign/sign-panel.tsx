@@ -41,7 +41,7 @@ export function SignPanel({ pdfId }: { pdfId: string }) {
 
   const gated = (tool: string, label: string, body: () => ReactNode) => {
     const access = accessTo(tool);
-    return access === "ok" ? body() : <ToolGate label={label} access={access} />;
+    return access === "ok" ? body() : <ToolGate label={label} inSentence={label.toLowerCase()} access={access} />;
   };
 
   return (
