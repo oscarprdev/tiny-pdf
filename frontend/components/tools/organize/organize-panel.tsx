@@ -4,18 +4,18 @@ import { Suspense, use, useState } from "react";
 import { useSession } from "@/components/auth/session";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { errorText, type FileStore, type Page } from "@/lib/api";
+import { errorText, isProtected, type FileStore, type Page } from "@/lib/api";
 import { displayName } from "@/lib/format";
 import { PageList } from "./page-list";
 import { MAX_PAGES } from "./pages";
 
-type Loaded = { pages: Page[] } | { error: string };
+type Loaded = { pages: Page[] } | { locked: true } | { error: string };
 
 // A failure is a value here: the panel is outside the page's error boundary.
 const load = (store: FileStore, id: string): Promise<Loaded> =>
   store.pages(id).then(
     (pages) => ({ pages }),
-    (e) => ({ error: errorText(e) }),
+    (e) => (isProtected(e) ? { locked: true } : { error: errorText(e) }),
   );
 
 /**
@@ -39,6 +39,9 @@ export function OrganizePanel({ pdfId }: { pdfId: string }) {
 
 function Loader({ pdfId, request, onRetry }: { pdfId: string; request: Promise<Loaded>; onRetry: () => void }) {
   const loaded = use(request);
+  if ("locked" in loaded) {
+    return <p className="text-muted-foreground">This PDF is protected, so its pages can’t be organized.</p>;
+  }
   if ("error" in loaded) {
     return (
       <div className="flex flex-col items-start gap-2">
