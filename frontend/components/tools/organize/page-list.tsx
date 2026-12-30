@@ -2,7 +2,7 @@
 
 import { FileText } from "lucide-react";
 import Link from "next/link";
-import { useActionState, useCallback, useEffect, useRef, useState, type DragEvent } from "react";
+import { startTransition, useActionState, useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 import { useSession } from "@/components/auth/session";
 import { useRefreshFiles } from "@/components/files-provider";
 import { PicturesNotice } from "@/components/pictures-notice";
@@ -134,7 +134,8 @@ export function PageList({ pdfId, pages }: { pdfId: string; pages: Page[] }) {
   });
 
   return (
-    <form action={create} className="flex min-h-0 flex-col gap-4">
+    // Not a <form action>: React would reset it, unticking the selected pages.
+    <div className="flex min-h-0 flex-col gap-4">
       <fieldset disabled={pending} className="flex min-h-0 min-w-0 flex-col gap-2">
         <legend className="sr-only">Pages of the new PDF</legend>
         <div className="flex min-h-8 items-center gap-2">
@@ -181,7 +182,7 @@ export function PageList({ pdfId, pages }: { pdfId: string; pages: Page[] }) {
         {announcement}
       </p>
 
-      <Button type="submit" disabled={pending || isOriginal(items, pages.length)}>
+      <Button disabled={pending || isOriginal(items, pages.length)} onClick={() => startTransition(create)}>
         {pending && <Spinner />}
         {pending ? "Creating…" : "Create PDF"}
       </Button>
@@ -194,7 +195,7 @@ export function PageList({ pdfId, pages }: { pdfId: string; pages: Page[] }) {
           {result.message}
         </p>
       )}
-    </form>
+    </div>
   );
 }
 
