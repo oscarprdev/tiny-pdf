@@ -64,8 +64,15 @@ func profile(sp spec, programDir string) string {
 	}
 	if sp.UnixSockets {
 		rules = append(rules,
-			`(allow network* (subpath `+quote(sp.Dir)+`) (regex #"^/private/tmp/OSL_PIPE_"))`,
-			`(allow file-read-data file-write* (regex #"^/private/tmp/OSL_PIPE_"))`)
+			// Listening, and calling nobody. LibreOffice first asks whether it could
+			// write to /tmp.
+			`(allow network-bind network-inbound (regex #"^/private/tmp/OSL_PIPE_"))`,
+			`(allow file-write* (literal "/private/tmp") (regex #"^/private/tmp/OSL_PIPE_"))`)
+	}
+	if sp.Children {
+		// The one service LibreOffice can't start without: an application of macOS
+		// says there that it runs. Opening others through it is denied above.
+		rules = append(rules, `(allow mach-lookup (global-name "com.apple.coreservices.launchservicesd"))`)
 	}
 	return strings.Join(rules, "\n")
 }

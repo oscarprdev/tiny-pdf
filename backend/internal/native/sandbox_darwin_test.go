@@ -42,3 +42,18 @@ func TestAToolMeddlesWithNoProcess(t *testing.T) {
 		t.Errorf("a tool that starts nothing started something: %v\n%s", err, res.Stdout)
 	}
 }
+
+func TestWhatAProfileOpens(t *testing.T) {
+	const service = `(allow mach-lookup (global-name "com.apple.coreservices.launchservicesd"))`
+	alone := profile(spec{Dir: "/run/one"}, "/bin")
+	if strings.Contains(alone, "allow mach-lookup") || strings.Contains(alone, "allow network") || !strings.Contains(alone, "(deny process-fork)") {
+		t.Errorf("a tool that starts nothing:\n%s", alone)
+	}
+	office := profile(spec{Dir: "/run/one", Children: true, UnixSockets: true}, "/bin")
+	if strings.Count(office, "allow mach-lookup") != 1 || !strings.Contains(office, service) {
+		t.Errorf("the services of a tool that starts others:\n%s", office)
+	}
+	if strings.Contains(office, "network-outbound") || strings.Contains(office, "(allow network*") {
+		t.Errorf("a tool that listens may call others:\n%s", office)
+	}
+}
