@@ -36,7 +36,7 @@ export function PageList({ pdfId, pages }: { pdfId: string; pages: Page[] }) {
 
   // A new function makes usePictures look again. Pictures it has are not asked for twice.
   const picture = useCallback((ref: string, signal: AbortSignal) => store.picture(ref, signal), [store, drawings]);
-  const { failure, retry } = usePictures(list, picture);
+  const { failure, retry } = usePictures(list, picture, "li"); // a long PDF shows a few pages at a time
 
   const [result, create, pending] = useActionState(async (): Promise<Result> => {
     try {
