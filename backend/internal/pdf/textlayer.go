@@ -1,0 +1,167 @@
+package pdf
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"strings"
+)
+
+// A text layer is the text of a scanned page as OCR read it: a one page PDF of
+// invisible text, the size of a picture of the page. Drawn over the page it came
+// from, it makes the words of the picture selectable and searchable, and leaves
+// what the page shows as it was.
+
+// The names a page draws what it had, and its new text, under.
+const (
+	ocrPage = Name("TinyOcrPage")
+	ocrText = Name("TinyOcrText")
+)
+
+// PagesWithoutText lists, from 0, the pages that write no text of their own, as a
+// scanned page does. Text only in an annotation, a filled field or a stamp, does
+// not count, nor does a watermark of this app: the page under it may well be a
+// scan.
+func (d *Doc) PagesWithoutText() []int {
+	var out []int
+	for i, pg := range d.pages() {
+		if !d.writesText(pg, i) {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+func (d *Doc) writesText(pg page, index int) bool {
+	r := d.renderContent(pg, index)
+	for _, rn := range r.shown {
+		if strings.TrimSpace(rn.text) != "" && !strings.HasPrefix(string(rn.fontName), string(markFont)) {
+			return true
+		}
+	}
+	return false
+}
+
+// renderContent renders what a page draws itself, without its annotations.
+func (d *Doc) renderContent(pg page, index int) *renderer {
+	r := &renderer{d: d, prefix: fmt.Sprintf("p%d", index), fonts: map[Ref]*font{}}
+	gs := &gstate{ctm: identity, fill: "#000", stroke: "#000", fillA: 1, strokeA: 1, lw: 1, th: 1}
+	r.exec(parseContent(d.content(pg)), pg.resources, gs, true)
+	return r
+}
+
+// ShownSize is the width and height of the i-th page, from 0, as it is shown:
+// cropped and turned, in points. A page that isn't there has none.
+func (d *Doc) ShownSize(i int) (w, h float64) {
+	pages := d.pages()
+	if i < 0 || i >= len(pages) {
+		return 0, 0
+	}
+	_, w, h = d.shown(pages[i])
+	return w, h
+}
+
+// shown is the view of the part of a page a picture of it shows. It is the view
+// of the app, but for a crop box that reaches past the media box.
+func (d *Doc) shown(pg page) (base matrix, w, h float64) {
+	_, pg.box = d.visible(pg)
+	return pg.view()
+}
+
+// AddTextLayers returns a new PDF in which each page listed in layers, from 0,
+// has the text of its layer drawn over it, of at most limit bytes. The first
+// page of a layer is stretched over the page as it is shown. The document is
+// only read.
+func (d *Doc) AddTextLayers(ctx context.Context, layers map[int]*Doc, limit int) ([]byte, error) {
+	taken, err := d.referenced(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// What keeps a page as it was, whatever it left open, is what a watermark
+	// does: its content is moved into a form, and drawn from there.
+	m := &watermarker{d: d, u: d.newUpdate(), limit: limit, taken: taken,
+		forms: map[[sha256.Size]byte]markedForm{}, resources: map[uintptr]Ref{}}
+	m.u.next = 1
+	for n := range d.xref {
+		m.u.next = max(m.u.next, n+1)
+	}
+	for n := range taken { // what is referred to and not there stays so
+		m.u.next = max(m.u.next, n+1)
+	}
+
+	done := map[Ref]bool{}
+	for i, pg := range d.pages() {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		layer := layers[i]
+		if layer == nil || done[pg.ref] {
+			continue
+		}
+		if pg.ref.Num == 0 {
+			return nil, ErrUnmarkable
+		}
+		done[pg.ref] = true
+		if err := m.addText(pg, layer); err != nil {
+			return nil, err
+		}
+	}
+	if m.u.next > maxObjectNum {
+		return nil, ErrUnmarkable
+	}
+	return d.rewrite(m.u.objs, limit)
+}
+
+func (m *watermarker) addText(pg page, layer *Doc) error {
+	pages := layer.pages()
+	if len(pages) == 0 {
+		return errors.New("pdf: the text layer has no page")
+	}
+	from := pages[0]
+	x0, y0, x1, y1 := from.box[0], from.box[1], from.box[2], from.box[3]
+	if x1 <= x0 || y1 <= y0 {
+		return errors.New("pdf: the text layer has an empty page")
+	}
+	media, _ := m.d.visible(pg)
+	old, err := m.wrap(pg, media)
+	if err != nil {
+		return err
+	}
+
+	// The layer's page, onto the page as shown (y down there), and from there to
+	// page space.
+	base, w, h := m.d.shown(pg)
+	onto := matrix{1, 0, 0, 1, -x0, -y0}.mul(matrix{w / (x1 - x0), 0, 0, -h / (y1 - y0), 0, h}).mul(base.invert())
+	place := make(Array, len(onto))
+	for i, v := range onto {
+		place[i] = v
+	}
+	c := &copier{u: m.u, src: layer, refs: map[int]Ref{}, limit: m.limit}
+	resources := c.value(from.resources)
+	c.run()
+	if c.over() {
+		return ErrMarkedTooLarge
+	}
+	text := flateStream(layer.content(from))
+	text.Dict["Type"], text.Dict["Subtype"] = Name("XObject"), Name("Form")
+	text.Dict["BBox"], text.Dict["Matrix"] = Array{x0, y0, x1, y1}, place
+	text.Dict["Resources"] = resources
+
+	xobjects := Dict{ocrText: m.add(text)}
+	draw := ""
+	if old.ref.Num != 0 {
+		xobjects[ocrPage] = old.ref
+		draw = fmt.Sprintf("q /%s Do Q\n%s", ocrPage, strings.Repeat("EMC\n", old.open))
+	}
+	draw += fmt.Sprintf("q /%s Do Q\n", ocrText)
+
+	pd := m.u.edit(widget{pg.ref, pg.dict, true})
+	pd["Contents"] = m.add(flateStream([]byte(draw)))
+	pd["Resources"] = Dict{"XObject": xobjects}
+	// The tags belong to the form now, and a thumbnail may be of the picture alone.
+	for _, k := range []Name{"Thumb", "PieceInfo", "StructParents"} {
+		delete(pd, k)
+	}
+	return nil
+}
