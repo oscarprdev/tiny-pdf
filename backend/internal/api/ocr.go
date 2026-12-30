@@ -81,6 +81,11 @@ func recognizeText(ctx context.Context, in *ToolInput) (*ToolResult, error) {
 		return nil, Refuse("More than %d pages of this PDF have no text. OCR takes up to %d at a time, so split the PDF first.", maxOCRPages, maxOCRPages)
 	}
 	// Every page is looked at before the first one is read, which takes long.
+	if len(todo) > 0 {
+		if err := in.Doc.CanAddTextLayers(ctx, todo, maxPDFSize); err != nil {
+			return nil, textLayerRefusal(err)
+		}
+	}
 	dots := make([]float64, len(todo))
 	for i, page := range todo {
 		w, h := in.Doc.ShownSize(page)

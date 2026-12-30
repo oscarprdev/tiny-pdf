@@ -95,6 +95,27 @@ func (d *Doc) shown(pg page) (base matrix, w, h float64) {
 	return pg.view()
 }
 
+// blankPage is a PDF of one empty page.
+const blankPage = "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n" +
+	"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n" +
+	"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 1 1] >>\nendobj\n"
+
+// CanAddTextLayers tells, before the text of pages is read, whether it can be
+// laid over them, with the error AddTextLayers would give. It lays empty layers
+// over them, so only the size of the text itself is left to find out.
+func (d *Doc) CanAddTextLayers(ctx context.Context, pages []int, limit int) error {
+	blank, err := Open([]byte(blankPage))
+	if err != nil {
+		return err
+	}
+	layers := map[int]*Doc{}
+	for _, i := range pages {
+		layers[i] = blank
+	}
+	_, err = d.AddTextLayers(ctx, layers, limit)
+	return err
+}
+
 // AddTextLayers returns a new PDF in which each page listed in layers, from 0,
 // has the text of its layer drawn over it, of at most limit bytes. The first
 // page of a layer is stretched over the page as it is shown. The document is

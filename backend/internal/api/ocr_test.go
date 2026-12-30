@@ -308,6 +308,50 @@ func TestOCRStoresNothingWhenAProgramFails(t *testing.T) {
 	}
 }
 
+// What keeps a PDF from taking text is told before the pages are read, which
+// takes long.
+func TestOCRRefusesBeforeReadingWhatCannotTakeText(t *testing.T) {
+	const inlinePage = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"
+	for name, tt := range map[string]struct {
+		data   []byte
+		status int
+		want   string
+		limit  int // of the new PDF, 0 for the usual
+	}{
+		"a page that is no object of its own": {
+			data:   classic("<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids ["+inlinePage+"] /Count 1 >>"),
+			status: http.StatusUnprocessableEntity, want: "can’t be read",
+		},
+		"an object that can’t be read": {
+			data: classic("<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+				"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [4 0 R] >>", "<< ]"),
+			status: http.StatusUnprocessableEntity, want: "can’t be read",
+		},
+		"a result past the limit": {
+			data: scanPDF(1, letter), status: http.StatusRequestEntityTooLarge, want: "too large", limit: 200,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			runner := &fakeOCR{layer: recognizedHello}
+			c, _ := compressServer(t, runner, "ola-ocr")
+			id := uploadPDF(t, c, tt.data)
+			before := listed(c)
+			if tt.limit > 0 {
+				old := maxPDFSize
+				maxPDFSize = tt.limit
+				defer func() { maxPDFSize = old }()
+			}
+			body := c.call("POST", "/api/pdfs/"+id+"/tools/ocr", nil, tt.status)
+			if !strings.Contains(string(body), tt.want) || len(runner.jobs) != 0 {
+				t.Errorf("answer = %s, ran %q", body, runner.tools)
+			}
+			if after := listed(c); after != before {
+				t.Errorf("files went from %d to %d", before, after)
+			}
+		})
+	}
+}
+
 // OCR is heavy, so it is only for those signed in, however a guest asks.
 func TestOCRIsNotForGuests(t *testing.T) {
 	runner := &fakeOCR{layer: recognizedHello}
