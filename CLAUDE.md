@@ -59,6 +59,7 @@ backend/                 Go module "tinypdf", go 1.27, stdlib + lib/pq
     guest.go             POST /api/guest: a file request run on the files sent with it, nothing kept
     split.go             split: new PDFs from page ranges or every page (the PDF is only read)
     combine.go           combine: a new PDF made of one PDF followed by others (the PDFs are only read)
+    protect.go           tool: an encrypted copy of a PDF, made by qpdf (passwords only in its secret file)
     manage.go            rename (PATCH: the name is part of the id, so the file moves) and delete of documents
     history.go           versions stored as history/<id>/<unixms>-<kind>.pdf
 frontend/                Next.js 16 (App Router) + Tailwind v4, static export; `next dev` proxies /api to :8080
