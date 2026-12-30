@@ -1006,3 +1006,37 @@ func TestWatermarkWrapsWhatOnlyLooksMarked(t *testing.T) {
 		})
 	}
 }
+
+// Ordinary files have leftovers that hold nothing a page needs: an entry at
+// offset zero for an object never written, an empty object, a broken thumbnail.
+func TestWatermarkAcceptsHarmlessLeftovers(t *testing.T) {
+	doc := func(page string, rest ...string) []byte {
+		return buildPDF("", append([]string{
+			"<< /Type /Catalog /Pages 2 0 R >>",
+			"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+			"<< /Type /Page /Parent 2 0 R " + page + " >>",
+			streamObj("", "0 0 1 1 re f"),
+		}, rest...)...)
+	}
+	neverWritten := func(data []byte, num int) []byte {
+		out := bytes.Clone(data)
+		table := bytes.LastIndex(out, []byte("\nxref\n")) + len("\nxref\n")
+		copy(out[table+bytes.IndexByte(out[table:], '\n')+1+20*num:], "0000000000")
+		return out
+	}
+	tests := map[string][]byte{
+		"an annotation never written": neverWritten(doc("/Contents 4 0 R /Annots [5 0 R]", "<< >>"), 5),
+		"an empty content stream":     doc("/Contents [5 0 R 4 0 R]", ""),
+		"a broken thumbnail":          misplaced(t, doc("/Contents 4 0 R /Thumb 5 0 R", "<< >>"), 5),
+		"broken private data":         misplaced(t, doc("/Contents 4 0 R /PieceInfo 5 0 R", "<< >>"), 5),
+	}
+	for name, src := range tests {
+		t.Run(name, func(t *testing.T) {
+			d := mustOpen(t, watermarked(t, src, textStamp(t, "x"), middle))
+			_, form := wrapped(t, d, 0)
+			if data, err := d.decode(form); err != nil || string(data) != "0 0 1 1 re f" {
+				t.Errorf("the form holds %q, %v", data, err)
+			}
+		})
+	}
+}

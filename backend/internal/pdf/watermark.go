@@ -430,9 +430,17 @@ func (d *Doc) Watermark(ctx context.Context, stamp Stamp, p Placement, limit int
 
 // referenced lists every number the document refers to. An object the file
 // lists and can't give would be missing from a new file, so a document that has
-// one in use is refused. Its information dictionary is no part of any page.
+// one in use is refused. Its information dictionary is no part of any page, and
+// neither is what page() drops.
 func (d *Doc) referenced(ctx context.Context) (map[int]bool, error) {
-	seen := d.reachable()
+	pages := map[int]Object{}
+	for _, pg := range d.pages() {
+		dict := pg.dict.clone()
+		delete(dict, "Thumb")
+		delete(dict, "PieceInfo")
+		pages[pg.ref.Num] = dict
+	}
+	seen := d.reachableWith(pages)
 	info, _ := d.trailer["Info"].(Ref)
 	for n := range seen {
 		if err := ctx.Err(); err != nil {
@@ -453,6 +461,9 @@ func (d *Doc) unreadable(num int) bool {
 	}
 	switch e := d.xref[num]; e.typ {
 	case 1:
+		if e.off == 0 { // written by some for an object they never made
+			return false
+		}
 		n, _, o, err := d.parseIndirect(e.off)
 		return err != nil || n != num || o != nil
 	case 2:
@@ -603,6 +614,10 @@ func (m *watermarker) wrap(pg page, media [4]float64) (markedForm, error) {
 			r, _ := o.(Ref)
 			refs, streams = append(refs, r), append(streams, s)
 		case nil: // undefined or null, which draws nothing
+		case keyword:
+			if s != "endobj" { // an empty object draws nothing either
+				return markedForm{}, ErrUnmarkable
+			}
 		default:
 			return markedForm{}, ErrUnmarkable
 		}
