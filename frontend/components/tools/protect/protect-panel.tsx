@@ -17,9 +17,10 @@ type Result = { status: "idle" } | { status: "done"; file: StoredFile } | { stat
 const UNCLEAR_PASSWORD = "Some PDF readers read a character of this password differently. Use other letters, numbers or symbols.";
 
 // PDF readers prepare what is typed in different ways: some apply NFKC (as
-// SASLprep does), some nothing. A password that NFKC would change could open
-// the file in one reader and not in another.
-const isUnclear = (password: string) => password.normalize("NFC") !== password.normalize("NFKC");
+// SASLprep does) and drop invisible characters, some do nothing. A password
+// that this would change could open the file in one reader and not in another.
+const isUnclear = (password: string) =>
+  password.normalize("NFC") !== password.normalize("NFKC") || /\p{Default_Ignorable_Code_Point}/u.test(password);
 
 /**
  * Choose a password to open, what to block, or both. The result is a new,
@@ -148,6 +149,7 @@ function PasswordField({ label, hint, value, onChange, shown, onToggle, disabled
           onChange={(e) => onChange(e.target.value)}
           autoComplete="new-password"
           autoCapitalize="off"
+          autoCorrect="off"
           spellCheck={false}
           disabled={disabled}
           aria-describedby={hintId}

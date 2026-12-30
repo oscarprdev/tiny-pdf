@@ -162,7 +162,7 @@ With a PDF open, **Merge** in the sidebar opens the right panel with the other P
 
 ### Protect
 
-With a PDF open, **Protect** in the sidebar opens the right panel. It makes a **new PDF** (`report-protected.pdf`), encrypted with AES-256 by qpdf; the original stays as it is, **without protection**. It is open to guests too, takes PDFs of up to 2000 pages, and needs qpdf on the server.
+With a PDF open, **Protect** in the sidebar opens the right panel. It makes a **new PDF** (`report-protected.pdf`), encrypted with AES-256 by qpdf; the original stays as it is, **without protection**. It is open to guests too, takes PDFs of up to 2000 pages, and needs qpdf 11.7 or later on the server.
 
 - A **password to open** keeps the content private: the new PDF can’t be read without it.
 - **Block printing** and **Block changes** (editing, comments, filling in forms) need an **owner password**, which lifts them and has to differ from the password to open. Encryption does not enforce these restrictions: PDF readers are asked to respect them, and a program can ignore them. Without a password to open, anyone can open the PDF.
