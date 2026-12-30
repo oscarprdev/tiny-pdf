@@ -22,33 +22,39 @@ const (
 // PagesWithoutText lists, from 0, the pages that write no text of their own, as a
 // scanned page does. Text only in an annotation, a filled field or a stamp, does
 // not count, nor does a watermark of this app: the page under it may well be a
-// scan.
-func (d *Doc) PagesWithoutText() []int {
-	var out []int
+// scan. A page that shows no text and can't be read whole is not one of them:
+// those are listed as unread.
+func (d *Doc) PagesWithoutText() (without, unread []int) {
+	rd := &reader{d: d}
 	for i, pg := range d.pages() {
-		if !d.writesText(pg, i) {
-			out = append(out, i)
+		content, whole := rd.page(pg)
+		r := rd.render(pg, i, content)
+		switch {
+		case r.writesText():
+		case !whole || r.unread:
+			unread = append(unread, i)
+		default:
+			without = append(without, i)
 		}
 	}
-	return out
+	return without, unread
 }
 
-func (d *Doc) writesText(pg page, index int) bool {
-	r := d.renderContent(pg, index)
+// render draws the content of a page, without its annotations.
+func (rd *reader) render(pg page, index int, content []byte) *renderer {
+	r := &renderer{d: rd.d, prefix: fmt.Sprintf("p%d", index), fonts: map[Ref]*font{}, read: rd.stream}
+	gs := &gstate{ctm: identity, fill: "#000", stroke: "#000", fillA: 1, strokeA: 1, lw: 1, th: 1}
+	r.exec(parseContent(content), pg.resources, gs, true)
+	return r
+}
+
+func (r *renderer) writesText() bool {
 	for _, rn := range r.shown {
 		if strings.TrimSpace(rn.text) != "" && !strings.HasPrefix(string(rn.fontName), string(markFont)) {
 			return true
 		}
 	}
 	return false
-}
-
-// renderContent renders what a page draws itself, without its annotations.
-func (d *Doc) renderContent(pg page, index int) *renderer {
-	r := &renderer{d: d, prefix: fmt.Sprintf("p%d", index), fonts: map[Ref]*font{}}
-	gs := &gstate{ctm: identity, fill: "#000", stroke: "#000", fillA: 1, strokeA: 1, lw: 1, th: 1}
-	r.exec(parseContent(d.content(pg)), pg.resources, gs, true)
-	return r
 }
 
 // ShownSize is the width and height of the i-th page, from 0, as it is shown:

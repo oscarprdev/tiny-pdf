@@ -12,7 +12,9 @@ func written(t *testing.T, data []byte) []string {
 	d := opened(t, data)
 	var out []string
 	for i, pg := range d.pages() {
-		for _, rn := range d.renderContent(pg, i).shown {
+		rd := &reader{d: d}
+		content, _ := rd.page(pg)
+		for _, rn := range rd.render(pg, i, content).shown {
 			out = append(out, rn.text)
 		}
 	}

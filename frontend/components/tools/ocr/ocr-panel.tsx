@@ -25,6 +25,7 @@ interface Recognition {
   recognized: number; // got text
   skipped: number; // had text already
   empty: number; // had none, and none was found
+  unread: number; // couldn't be read whole, and were left as they are
 }
 
 type Result =
@@ -106,17 +107,28 @@ export function OcrPanel({ pdfId }: { pdfId: string }) {
 const pages = (n: number) => (n === 1 ? "1 page" : `${n} pages`);
 
 /** "Text added to 3 pages · 1 already had text". */
-function summary({ recognized, skipped, empty }: Recognition) {
-  return [`Text added to ${pages(recognized)}`, skipped > 0 && `${skipped} already had text`, empty > 0 && `no text found on ${empty}`]
+function summary({ recognized, skipped, empty, unread }: Recognition) {
+  return [
+    `Text added to ${pages(recognized)}`,
+    skipped > 0 && `${skipped} already had text`,
+    empty > 0 && `no text found on ${empty}`,
+    unread > 0 && `${unread} couldn’t be read`,
+  ]
     .filter(Boolean)
     .join(" · ");
+}
+
+/** Why no page got text. */
+function nothingToAdd({ empty, unread }: Recognition) {
+  if (empty > 0) return "No text was found on the pages without it";
+  return unread > 0 ? "Some pages couldn’t be read, so they were left as they are" : "Every page already has text";
 }
 
 function Done({ info, file }: { info: Recognition; file?: StoredFile }) {
   if (!file) {
     return (
       <p className="text-muted-foreground">
-        {info.empty === 0 ? "Every page already has text" : "No text was found on the pages without it"}, so no new file was made.
+        {nothingToAdd(info)}. No new file was made.
       </p>
     );
   }

@@ -7,8 +7,9 @@ import "strconv"
 const invisible = 3
 
 // WithoutHiddenText returns the document without the text it hides, for readers
-// that paint it anyway, or nil when it hides none. The new document is at most
-// limit bytes; this one is only read.
+// that paint it anyway, or nil when it takes none out. A page or form that can't
+// be read whole keeps all it has. The new document is at most limit bytes; this
+// one is only read.
 func (d *Doc) WithoutHiddenText(limit int) ([]byte, error) {
 	changed := map[int]Object{}
 	next := 1
@@ -16,6 +17,7 @@ func (d *Doc) WithoutHiddenText(limit int) ([]byte, error) {
 		next = max(next, n+1)
 	}
 	seen := map[int]bool{}
+	rd := &reader{d: d}
 	var forms func(resources Dict, depth int)
 	forms = func(resources Dict, depth int) {
 		if depth > 16 {
@@ -31,7 +33,7 @@ func (d *Doc) WithoutHiddenText(limit int) ([]byte, error) {
 			if !ok || d.name(s.Dict["Subtype"]) != "Form" {
 				continue
 			}
-			if data, err := d.decode(s); err == nil {
+			if data, err := rd.stream(s); err == nil {
 				if out := unhidden(data); out != nil {
 					form := flateStream(out)
 					for k, v := range s.Dict {
@@ -47,10 +49,11 @@ func (d *Doc) WithoutHiddenText(limit int) ([]byte, error) {
 	}
 	for _, pg := range d.pages() {
 		forms(pg.resources, 0)
-		if pg.ref.Num == 0 {
-			continue
+		content, whole := rd.page(pg)
+		if pg.ref.Num == 0 || !whole {
+			continue // written anew from a part of itself it would lose the rest
 		}
-		if out := unhidden(d.content(pg)); out != nil {
+		if out := unhidden(content); out != nil {
 			dict := pg.dict.clone()
 			dict["Contents"] = Ref{Num: next}
 			changed[next], changed[pg.ref.Num] = flateStream(out), dict

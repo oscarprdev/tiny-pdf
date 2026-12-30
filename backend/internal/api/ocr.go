@@ -36,6 +36,7 @@ type recognition struct {
 	Recognized int `json:"recognized"` // got text
 	Skipped    int `json:"skipped"`    // had text already
 	Empty      int `json:"empty"`      // had none, and none was found
+	Unread     int `json:"unread"`     // couldn't be read whole, and were left as they are
 }
 
 // ocrLanguage is what Tesseract is told to read, as in "eng+spa". Only the
@@ -72,7 +73,7 @@ func recognizeText(ctx context.Context, in *ToolInput) (*ToolResult, error) {
 	if pages == 0 {
 		return nil, Refuse("This PDF has no pages.")
 	}
-	todo := in.Doc.PagesWithoutText()
+	todo, unread := in.Doc.PagesWithoutText()
 	if len(todo) > maxOCRPages {
 		return nil, Refuse("%d pages of this PDF have no text, and OCR takes up to %d at a time. Split the PDF first.", len(todo), maxOCRPages)
 	}
@@ -95,11 +96,11 @@ func recognizeText(ctx context.Context, in *ToolInput) (*ToolResult, error) {
 		if err != nil {
 			return nil, err
 		}
-		if len(layer.PagesWithoutText()) == 0 {
+		if hasText(layer) {
 			layers[page] = layer
 		}
 	}
-	info := recognition{Pages: pages, Recognized: len(layers), Skipped: pages - len(todo), Empty: len(todo) - len(layers)}
+	info := recognition{Pages: pages, Recognized: len(layers), Skipped: pages - len(todo) - len(unread), Empty: len(todo) - len(layers), Unread: len(unread)}
 	if len(layers) == 0 {
 		return &ToolResult{Info: info}, nil
 	}
@@ -120,6 +121,12 @@ func recognizeText(ctx context.Context, in *ToolInput) (*ToolResult, error) {
 		return nil, errors.New("ocr: the result is not the same document")
 	}
 	return &ToolResult{Files: []NewFile{{Name: in.Base() + "-ocr", Data: out}}, Info: info}, nil
+}
+
+// hasText tells whether every page of d writes text, as a layer with words does.
+func hasText(d *pdf.Doc) bool {
+	without, unread := d.PagesWithoutText()
+	return len(without)+len(unread) == 0
 }
 
 // readPage draws the page, from 0, at dpi and has Tesseract write its text.

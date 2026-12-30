@@ -123,7 +123,9 @@ type renderer struct {
 	marks    []int // open marked-content sequences (TinyEdit id or 0)
 	lastID   int   // highest edit id used on the page, replaced edits included
 	depth    int
-	forms    int // form XObjects drawn, see maxFormDraws
+	forms    int                           // form XObjects drawn, see maxFormDraws
+	read     func(*Stream) ([]byte, error) // unpacks a form; nil for d.decode
+	unread   bool                          // part of what is drawn was left out
 }
 
 const textScale = 100.0 // SVG font-size; the matrix scales it back
@@ -615,6 +617,7 @@ func (r *renderer) clip(gs *gstate, p, rule string) {
 func (r *renderer) xobject(o Object, res Dict, gs *gstate) {
 	s, ok := r.d.Resolve(o).(*Stream)
 	if !ok {
+		r.unread = r.unread || r.d.lost(o)
 		return
 	}
 	switch r.d.name(s.Dict["Subtype"]) {
@@ -641,11 +644,17 @@ func (r *renderer) xobject(o Object, res Dict, gs *gstate) {
 
 func (r *renderer) form(s *Stream, m matrix, res Dict, gs *gstate) {
 	if r.depth > 8 || r.forms >= maxFormDraws {
+		r.unread = true
 		return
 	}
 	r.forms++
-	data, err := r.d.decode(s)
+	read := r.read
+	if read == nil {
+		read = r.d.decode
+	}
+	data, err := read(s)
 	if err != nil {
+		r.unread = true
 		return
 	}
 	saved := *gs

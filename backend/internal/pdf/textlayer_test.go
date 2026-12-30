@@ -307,7 +307,7 @@ func TestPagesWithoutText(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := opened(t, tt.data).PagesWithoutText(); !slices.Equal(got, tt.want) {
+			if got, _ := opened(t, tt.data).PagesWithoutText(); !slices.Equal(got, tt.want) {
 				t.Errorf("got %v, want %v", got, tt.want)
 			}
 		})
@@ -320,7 +320,7 @@ func TestAWatermarkedScanIsStillWithoutText(t *testing.T) {
 	once := watermarked(t, scan, textStamp(t, "Draft"), Placement{Size: 0.5, Opacity: 0.3})
 	twice := watermarked(t, once, textStamp(t, "Copy"), Placement{Size: 0.5, Opacity: 0.3})
 	for name, data := range map[string][]byte{"once": once, "twice": twice} {
-		if got := opened(t, data).PagesWithoutText(); !slices.Equal(got, []int{0}) {
+		if got, _ := opened(t, data).PagesWithoutText(); !slices.Equal(got, []int{0}) {
 			t.Errorf("%s: got %v, want the page", name, got)
 		}
 	}

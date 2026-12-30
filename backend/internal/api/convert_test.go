@@ -147,7 +147,7 @@ func TestSlidesLeaveHiddenTextOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := d.PagesWithoutText(); len(got) != 1 {
+	if got, _ := d.PagesWithoutText(); len(got) != 1 {
 		t.Errorf("LibreOffice was handed the hidden text: pages without text = %v", got)
 	}
 

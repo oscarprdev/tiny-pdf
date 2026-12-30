@@ -59,6 +59,14 @@ func textLayer(content string) []byte {
 
 var recognizedHello = textLayer("BT 3 Tr /F 24 Tf 72 692 Td (Hello scan) Tj ET")
 
+// packedPage is a page whose content is packed in a way that isn't read.
+var packedPage = classic(
+	"<< /Type /Catalog /Pages 2 0 R >>",
+	"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+	"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>",
+	"<< /Filter /LZWDecode /Length 2 >>\nstream\nxx\nendstream",
+)
+
 // scanPDF is a PDF of n pages that only hold a picture.
 func scanPDF(n int, box string) []byte {
 	content := "q 612 0 0 792 0 0 cm /Im0 Do Q"
@@ -81,7 +89,7 @@ const letter = "[0 0 612 792]"
 
 type ocrAnswer struct {
 	Files []File
-	Info  *struct{ Pages, Recognized, Skipped, Empty int }
+	Info  *struct{ Pages, Recognized, Skipped, Empty, Unread int }
 }
 
 func askOCR(t *testing.T, c client, id string, body any, want int) ocrAnswer {
@@ -98,7 +106,11 @@ func counts(out ocrAnswer) string {
 	if out.Info == nil {
 		return "no info"
 	}
-	return fmt.Sprintf("%d pages: %d recognized, %d skipped, %d empty", out.Info.Pages, out.Info.Recognized, out.Info.Skipped, out.Info.Empty)
+	said := fmt.Sprintf("%d pages: %d recognized, %d skipped, %d empty", out.Info.Pages, out.Info.Recognized, out.Info.Skipped, out.Info.Empty)
+	if out.Info.Unread > 0 {
+		said += fmt.Sprintf(", %d unread", out.Info.Unread)
+	}
+	return said
 }
 
 // argsAfter is the argument that follows flag.
@@ -214,8 +226,9 @@ func TestOCRMakesNothingWhenThereIsNothingToDo(t *testing.T) {
 		counts string
 		runs   int
 	}{
-		"every page has text": {textLayer("BT /F 12 Tf 72 700 Td (Born digital) Tj ET"), recognizedHello, "1 pages: 0 recognized, 1 skipped, 0 empty", 0},
-		"no words found":      {scanPDF(2, letter), textLayer(""), "2 pages: 0 recognized, 0 skipped, 2 empty", 4},
+		"every page has text":             {textLayer("BT /F 12 Tf 72 700 Td (Born digital) Tj ET"), recognizedHello, "1 pages: 0 recognized, 1 skipped, 0 empty", 0},
+		"no words found":                  {scanPDF(2, letter), textLayer(""), "2 pages: 0 recognized, 0 skipped, 2 empty", 4},
+		"a page that can’t be read whole": {packedPage, recognizedHello, "1 pages: 0 recognized, 0 skipped, 0 empty, 1 unread", 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			runner := &fakeOCR{layer: tt.layer}
@@ -447,7 +460,7 @@ func mustRead(t *testing.T, s *native.Sandbox, scan []byte) {
 		t.Fatal(err)
 	}
 	layer, err := pdf.Open(read.Files["page.pdf"])
-	if err != nil || len(layer.PagesWithoutText()) > 0 {
+	if err != nil || !hasText(layer) {
 		t.Fatalf("no text in the layer (%v). Tesseract read %q and wrote %.3000q, and said %q", err, read.Files["page.txt"], read.Files["page.pdf"], read.Stderr)
 	}
 }
