@@ -9,6 +9,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"math"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -155,9 +156,12 @@ func TestInkIsReadTheWayAdobeWritesIt(t *testing.T) {
 
 func TestOnlyPicturesOfAReasonableSizeBecomePages(t *testing.T) {
 	huge := pngOf(image.NewGray(image.Rect(0, 0, 8, 8)))
-	binary.BigEndian.PutUint32(huge[16:], 40_001)
-	binary.BigEndian.PutUint32(huge[20:], 1000)
+	binary.BigEndian.PutUint32(huge[16:], 8001)
+	binary.BigEndian.PutUint32(huge[20:], 5001)
 	fixCRC(huge[12:33])
+	long := pngOf(image.NewGray(image.Rect(0, 0, 8, 8)))
+	binary.BigEndian.PutUint32(long[20:], maxPNGSide+1)
+	fixCRC(long[12:33])
 	wide := photoOf(image.NewGray(image.Rect(0, 0, 8, 8)))
 	at := bytes.Index(wide, []byte("\xff\xc0"))
 	binary.BigEndian.PutUint16(wide[at+5:], 60000)
@@ -167,13 +171,27 @@ func TestOnlyPicturesOfAReasonableSizeBecomePages(t *testing.T) {
 		data []byte
 		want error
 	}{
-		"a huge PNG": {huge, ErrPictureTooLarge}, "a huge JPEG": {wide, ErrPictureTooLarge},
+		"a huge PNG": {huge, ErrPictureTooLarge}, "a long PNG": {long, ErrPictureTooLarge}, "a huge JPEG": {wide, ErrPictureTooLarge},
 		"text": {[]byte("hello"), ErrNotPicture}, "nothing": {nil, ErrNotPicture}, "a GIF": {[]byte("GIF89a\x01\x00\x01\x00\x00\x00\x00;"), ErrNotPicture},
 		"half a PNG": {good[:len(good)-20], ErrNotPicture},
 	} {
 		if _, err := FromPicture(tt.data); err != tt.want {
 			t.Errorf("%s: %v, want %v", name, err, tt.want)
 		}
+	}
+}
+
+// The room a picture takes goes with its pixels, whatever its shape.
+func TestAThinPictureTakesLittleRoom(t *testing.T) {
+	data := pngOf(image.NewGray(image.Rect(0, 0, maxPNGSide, 1)))
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	if _, err := FromPicture(data); err != nil {
+		t.Fatal(err)
+	}
+	runtime.ReadMemStats(&after)
+	if used := after.TotalAlloc - before.TotalAlloc; used > 4<<20 {
+		t.Errorf("%d bytes for %d pixels", used, maxPNGSide)
 	}
 }
 

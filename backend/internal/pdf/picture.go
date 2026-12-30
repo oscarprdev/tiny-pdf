@@ -24,6 +24,7 @@ var (
 const (
 	maxJPEGPixels = 100_000_000
 	maxPNGPixels  = 40_000_000
+	maxPNGSide    = 30_000
 )
 
 const (
@@ -67,7 +68,7 @@ func FromPicture(data []byte) ([]byte, error) {
 		}
 		dict += space + " /Filter /DCTDecode"
 	} else {
-		if w*h > maxPNGPixels {
+		if w > maxPNGSide || h > maxPNGSide || w*h > maxPNGPixels {
 			return nil, ErrPictureTooLarge
 		}
 		img, err := png.Decode(bytes.NewReader(data))
@@ -120,8 +121,8 @@ func FromPicture(data []byte) ([]byte, error) {
 // packPixels is the picture on white paper, as compressed RGB. Each row is
 // written as what changed from the one above, which makes photos much smaller.
 func packPixels(img image.Image) ([]byte, error) {
-	const strip = 64 // rows at a time, so there is no second copy of all of it
 	box := img.Bounds()
+	strip := min(64, box.Dy()) // rows at a time, so there is no second copy of all of it
 	w := box.Dx()
 	paper := image.NewRGBA(image.Rect(0, 0, w, strip))
 	above, row := make([]byte, 3*w), make([]byte, 3*w)
