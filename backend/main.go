@@ -31,11 +31,17 @@ import (
 
 	"tinypdf/internal/api"
 	"tinypdf/internal/auth"
+	"tinypdf/internal/native"
 	"tinypdf/internal/save"
 	"tinypdf/internal/storage"
 )
 
 func main() {
+	// A step of running a tool, which gets no settings either.
+	if code, done := native.Dispatch(os.Args); done {
+		os.Exit(code)
+	}
+	native.Harden()
 	// Started by the server itself to work on one request with a PDF in it. This
 	// comes before anything reads settings: a worker gets none.
 	if len(os.Args) > 1 {
