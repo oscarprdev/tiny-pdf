@@ -53,7 +53,7 @@ backend/                 Go module "tinypdf", go 1.27, stdlib + lib/pq
   internal/api/          REST under /api/pdfs (fields, pages, text, cut, merge, combine, parts, images, history, convert, split, save) and /api/docs (the converted documents: docs.go)
     limits.go            every limit of the API
     pace.go              deadlines that move with a transfer: stalled senders and readers are cut
-    clients.go           the caller's address, and the limits counted by it (slots, demo sign-ins)
+    clients.go           the caller's address, and the limits counted by it (slots)
     pdfwork.go           signed-in PDF work in a child process that reaches the user's files through the server
     access.go            the admin role (the only one that may save to the bucket), GET /api/me
     guest.go             POST /api/guest: a file request run on the files sent with it, nothing kept
