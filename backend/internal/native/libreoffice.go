@@ -32,6 +32,7 @@ func (LibreOffice) Setup(dir string) Setup {
 		Env:         []string{"SAL_USE_VCLPLUGIN=svp"}, // draw in memory, there is no screen
 		Files:       map[string][]byte{"profile/user/registrymodifications.xcu": []byte(libreOfficeProfile)},
 		UnixSockets: true, // it doesn't start without the one that finds a LibreOffice already open
+		Children:    true,
 		Limits:      Limits{Time: 2 * time.Minute, Memory: 1 << 30, Processes: 200},
 	}
 }

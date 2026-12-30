@@ -34,12 +34,12 @@ func TestMain(m *testing.M) {
 }
 
 // hostile is the test binary as a tool.
-type hostile struct{ sockets bool }
+type hostile struct{ sockets, alone bool }
 
 func (hostile) Name() string    { return "hostile" }
 func (hostile) Paths() []string { return []string{selfPath()} }
 func (h hostile) Setup(string) Setup {
-	return Setup{Args: []string{"as-tool"}, UnixSockets: h.sockets, Limits: Limits{Time: 20 * time.Second, Processes: 100}}
+	return Setup{Args: []string{"as-tool"}, UnixSockets: h.sockets, Children: !h.alone, Limits: Limits{Time: 20 * time.Second, Processes: 100}}
 }
 
 func asTool(what string, args []string) int {
@@ -53,7 +53,11 @@ func asTool(what string, args []string) int {
 	child := func(what string, args ...string) *exec.Cmd {
 		cmd := exec.Command(selfPath(), append([]string{"as-tool", what}, args...)...)
 		cmd.Stdout = os.Stdout
-		say("child", cmd.Start())
+		err := cmd.Start()
+		say("child", err)
+		if err != nil {
+			os.Exit(0)
+		}
 		return cmd
 	}
 	switch what {
@@ -138,6 +142,26 @@ func asTool(what string, args []string) int {
 			}
 		}
 		time.Sleep(time.Minute)
+	case "hide": // files where nobody can look, in a folder nobody can remove
+		os.MkdirAll("tmp/a/b", 0o700)
+		for i := range 2000 {
+			os.WriteFile(fmt.Sprint("tmp/a/b/", i), nil, 0o600)
+		}
+		os.Chmod("tmp/a/b", 0)
+		os.Chmod("tmp/a", 0)
+		say("hide", os.Chmod(".", 0))
+		if len(args) > 0 {
+			time.Sleep(time.Minute)
+		}
+	case "stray": // files outside its folder, wherever they can be made
+		for _, dir := range []string{"/tmp", "/var/tmp", "/dev/shm"} {
+			os.MkdirAll(dir+"/stray-"+args[0]+"/sub", 0o755)
+			say(dir, os.WriteFile(dir+"/stray-"+args[0]+"/sub/f", make([]byte, 40<<20), 0o644))
+		}
+		time.Sleep(time.Duration(len(args)-1) * time.Minute)
+	case "meddle":
+		pid, _ := strconv.Atoi(args[0])
+		meddle(pid, say)
 	case "write-many":
 		for i := range 50 {
 			os.WriteFile(fmt.Sprint("out/", i), nil, 0o600)
@@ -296,7 +320,6 @@ func TestAToolReachesNoNetwork(t *testing.T) {
 			if bytes.Contains(res.Stdout, []byte("worked")) {
 				t.Errorf("something got through:\n%s", res.Stdout)
 			}
-			// With sockets of its own it can talk to itself, and to nobody over a network.
 			res, err = s.Run(t.Context(), hostile{sockets: true}, Job{Args: []string{"connect", addr, socket}})
 			if err != nil {
 				t.Fatal(err)
@@ -307,8 +330,8 @@ func TestAToolReachesNoNetwork(t *testing.T) {
 					t.Errorf("%s got through with unix sockets on:\n%s", what, out)
 				}
 			}
-			if !strings.Contains(out, "own-unix-dial worked") && runtime.GOOS == "linux" {
-				t.Errorf("no sockets of its own:\n%s", out)
+			if runtime.GOOS == "linux" && (!strings.Contains(out, "own-unix worked") || strings.Contains(out, "unix-dial worked") || strings.Contains(out, "\nunix worked")) {
+				t.Errorf("a tool with sockets can listen, and call nobody:\n%s", out)
 			}
 		})
 	}
@@ -418,6 +441,7 @@ func TestLimitsCoverTheChildrenToo(t *testing.T) {
 		{"one large file", "write", Limits{Output: 10 << 20}, ErrOutput},
 		{"many files", "write-many", Limits{Files: 20}, ErrOutput},
 		{"stdout", "print", Limits{Output: 10 << 20}, ErrOutput},
+		{"files it hides", "hide", Limits{Files: 20}, ErrOutput},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			start := time.Now()
@@ -497,6 +521,37 @@ func TestAKilledCallerTakesTheToolWithIt(t *testing.T) {
 		left, _ := filepath.Glob(runs + "/tpdf-*")
 		return len(left) == 0
 	})
+}
+
+// The files of a run are written once there is a guard to remove them, even if
+// the caller is killed before it says what to run.
+func TestTheGuardRemovesTheFolderWhateverHappens(t *testing.T) {
+	folders(t)
+	dir, err := makeFolder()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(selfPath(), guardArg, dir)
+	in, err := cmd.StdinPipe()
+	if err == nil {
+		err = cmd.Start()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(dir+"/secret/key", []byte("hush"), 0o400)
+	in.Write([]byte(`{"Path": "/half/a/sp`))
+	in.Close()
+	cmd.Wait()
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the folder is still there: %v", err)
+	}
+}
+
+func TestAFullDiskIsNoticed(t *testing.T) {
+	if full(t.TempDir(), 1) || !full(t.TempDir(), 1<<62) {
+		t.Error("the free space is not read right")
+	}
 }
 
 func TestAMissingToolIsNotAvailable(t *testing.T) {

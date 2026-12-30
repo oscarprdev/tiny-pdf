@@ -45,7 +45,7 @@ func Dispatch(args []string) (code int, done bool) {
 	}
 	switch args[1] {
 	case guardArg:
-		return guard(), true
+		return guard(args), true
 	case execArg:
 		return toolExec(args), true
 	case probeArg:
@@ -107,11 +107,12 @@ func find(t Tool) (string, error) {
 
 // spec is what the guard is told to run.
 type spec struct {
-	Dir         string
+	Dir         string `json:"-"` // an argument, as the guard has to know it before it has a spec
 	Path        string
 	Args, Env   []string
 	Stdin       []byte `json:",omitempty"` // never in what tool-exec gets as an argument
 	UnixSockets bool
+	Children    bool
 	Limits      Limits
 	Without     string `json:",omitempty"`
 }
@@ -150,7 +151,7 @@ func (s *Sandbox) Run(ctx context.Context, t Tool, job Job) (Result, error) {
 	if err != nil {
 		return res, err
 	}
-	defer os.RemoveAll(dir) // the guard does it too, for when this process is killed
+	defer removeFolder(dir)
 
 	setup := t.Setup(dir)
 	limits := job.Limits.or(setup.Limits).or(usual).within(s.max)
@@ -160,12 +161,9 @@ func (s *Sandbox) Run(ctx context.Context, t Tool, job Job) (Result, error) {
 	if limits.Time <= 0 || ctx.Err() != nil {
 		return res, ErrTimeout
 	}
-	if err := writeInputs(dir, setup, job); err != nil {
-		return res, err
-	}
 	line, err := json.Marshal(spec{
-		Dir: dir, Path: program, Args: append(append([]string{}, setup.Args...), job.Args...), Env: append(environment(dir), setup.Env...),
-		Stdin: job.Stdin, UnixSockets: setup.UnixSockets, Limits: limits, Without: s.without,
+		Path: program, Args: append(append([]string{}, setup.Args...), job.Args...), Env: append(environment(dir), setup.Env...),
+		Stdin: job.Stdin, UnixSockets: setup.UnixSockets, Children: setup.Children, Limits: limits, Without: s.without,
 	})
 	if err != nil {
 		return res, err
@@ -177,7 +175,7 @@ func (s *Sandbox) Run(ctx context.Context, t Tool, job Job) (Result, error) {
 	}
 	defer report.Close()
 	stdout, stderr := &head{limit: int(limits.Output), strict: true}, &head{limit: maxStderr}
-	cmd := exec.Command(self, guardArg)
+	cmd := exec.Command(self, guardArg, dir)
 	cmd.Env = []string{} // empty, as nil would pass this process's own on
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	cmd.ExtraFiles = []*os.File{reportW} // file 3
@@ -194,6 +192,13 @@ func (s *Sandbox) Run(ctx context.Context, t Tool, job Job) (Result, error) {
 	}
 	stop := context.AfterFunc(ctx, func() { lifeline.Close() })
 	defer stop()
+	// The files go in once the guard is there, which removes them even if this
+	// process is killed halfway.
+	if err := writeInputs(dir, setup, job); err != nil {
+		lifeline.Close()
+		cmd.Wait()
+		return res, err
+	}
 	lifeline.Write(append(line, '\n')) // an error shows as a missing report
 	var st status
 	reported := json.NewDecoder(io.LimitReader(report, 64<<10)).Decode(&st)
@@ -234,7 +239,7 @@ func environment(dir string) []string {
 	}
 }
 
-// makeFolder makes the folder of one run.
+// makeFolder makes the folder of one run, with nothing in it yet.
 func makeFolder() (string, error) {
 	dir, err := os.MkdirTemp("", "tpdf-")
 	if err != nil {

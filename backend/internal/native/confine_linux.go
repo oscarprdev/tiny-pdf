@@ -74,7 +74,7 @@ func become(sp spec) error {
 	rules := -1
 	var noLandlock error = errors.New("left out")
 	if sp.Without != withoutLandlock {
-		rules, noLandlock = landlockRules(sp.Dir, filepath.Dir(program), sp.UnixSockets)
+		rules, noLandlock = landlockRules(sp.Dir, installFolder(program), sp.UnixSockets)
 	}
 	switch own := os.Geteuid() == 0 && sp.Without != withoutUser; {
 	case own:
@@ -160,18 +160,50 @@ const (
 	oPath = 0x200000
 )
 
-// What a tool may read besides its folder. None of it is the user's.
+// What a tool may read besides its folder and the one its program is in. None of
+// it is the user's, and no other app is installed there with its files.
 var systemPaths = []string{
-	"/usr", "/lib", "/lib32", "/lib64", "/libx32", "/bin", "/sbin", "/etc", "/opt",
+	"/usr/bin", "/usr/sbin", "/usr/lib", "/usr/lib32", "/usr/lib64", "/usr/libx32", "/usr/libexec", "/usr/share",
+	"/usr/local/bin", "/usr/local/lib", "/usr/local/share",
+	"/lib", "/lib32", "/lib64", "/libx32", "/bin", "/sbin", "/etc",
 	"/var/cache/fontconfig", "/var/lib/libreoffice",
 	"/proc/self",
 }
 
 var devices = []string{"/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom"}
 
+// installFolder is what belongs to a program: all of /opt/name for one in there,
+// the folder it is in for any other.
+func installFolder(program string) string {
+	if rest, ok := strings.CutPrefix(program, "/opt/"); ok {
+		name, _, _ := strings.Cut(rest, "/")
+		return "/opt/" + name
+	}
+	return filepath.Dir(program)
+}
+
+// openPlaces are the folders where the tool can write outside its own: none
+// under Landlock, and otherwise those that are open to everyone. Only a tool
+// with a user of its own runs without Landlock, so what it left there is known
+// by its user.
+func openPlaces(without string) []string {
+	if os.Geteuid() != 0 || without == withoutUser {
+		return nil
+	}
+	if version, errno := landlockVersion(); without != withoutLandlock && errno == 0 && version >= 2 {
+		return nil
+	}
+	return []string{"/tmp", "/var/tmp", "/dev/shm", "/run/lock"}
+}
+
+func landlockVersion() (int, syscall.Errno) {
+	version, _, errno := syscall.RawSyscall(sysLandlockCreateRuleset, 0, 0, 1)
+	return int(version), errno
+}
+
 // landlockRules prepares the rules for this thread and gives back their file.
 func landlockRules(dir, programDir string, sockets bool) (int, error) {
-	version, _, errno := syscall.RawSyscall(sysLandlockCreateRuleset, 0, 0, 1)
+	version, errno := landlockVersion()
 	if errno != 0 {
 		return -1, fmt.Errorf("landlock: %w", errno)
 	}

@@ -26,7 +26,8 @@ type Setup struct {
 	Args        []string          // come before those of the job
 	Env         []string          // added to the little every tool gets
 	Files       map[string][]byte // written into the folder first, by path in it
-	UnixSockets bool              // it needs sockets in /tmp to talk to itself; there is never a network
+	UnixSockets bool              // it has to be able to listen on a socket in /tmp; there is never a network
+	Children    bool              // it starts other programs, which only macOS asks about
 	Limits      Limits            // when a job asks for none
 }
 

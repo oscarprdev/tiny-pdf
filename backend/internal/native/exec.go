@@ -19,8 +19,9 @@ func toolExec(args []string) int {
 	syscall.CloseOnExec(3)
 	var sp spec
 	err := fmt.Errorf("nothing to run")
-	if len(args) == 3 {
-		err = json.Unmarshal([]byte(args[2]), &sp)
+	if len(args) == 4 {
+		err = json.Unmarshal([]byte(args[3]), &sp)
+		sp.Dir = args[2]
 	}
 	if err == nil {
 		// Some of what is given up belongs to a thread. The one that gives it up
@@ -44,7 +45,7 @@ func limitProcess(l Limits) error {
 		{syscall.RLIMIT_CORE, 0}, // a crash writes no file with what was in memory
 		{syscall.RLIMIT_CPU, seconds},
 		{syscall.RLIMIT_FSIZE, uint64(l.Output) + scratchBytes + 1<<20}, // past what the guard lets the folder grow
-		{syscall.RLIMIT_NOFILE, 1024},
+		{syscall.RLIMIT_NOFILE, 256},
 	} {
 		if err := setLimit(r.what, r.value); err != nil {
 			return fmt.Errorf("limits: %w", err)

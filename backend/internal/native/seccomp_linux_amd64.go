@@ -1,6 +1,10 @@
 package native
 
-const auditArch = 0xc000003e
+const (
+	auditArch      = 0xc000003e
+	sysPrlimit64   = 302
+	sysMemfdCreate = 319
+)
 
 // setns, process_vm_readv, process_vm_writev, kcmp, finit_module, bpf,
 // userfaultfd, kexec_file_load, name_to_handle_at, open_by_handle_at
