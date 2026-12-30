@@ -2,7 +2,7 @@
 
 import { Check, FileText } from "lucide-react";
 import Link from "next/link";
-import { useActionState, useId, useState } from "react";
+import { startTransition, useActionState, useId, useState, type FormEvent } from "react";
 import { useSession } from "@/components/auth/session";
 import { useRefreshFiles } from "@/components/files-provider";
 import { Button } from "@/components/ui/button";
@@ -43,8 +43,15 @@ export function SplitPanel({ pdfId }: { pdfId: string }) {
   }, { status: "idle" });
   const failed = result.status === "error" && !pending;
 
+  // Not <form action>: React resets the form after an action, which would clear the ranges.
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget); // read before the fields are disabled
+    startTransition(() => split(form));
+  };
+
   return (
-    <form action={split} className="flex min-h-0 flex-col gap-6">
+    <form onSubmit={submit} className="flex min-h-0 flex-col gap-6">
       <p className="text-muted-foreground">Makes new PDFs from “{displayName(pdfId)}”. The PDF stays as it is.</p>
 
       <fieldset disabled={pending} className="flex flex-col gap-2">

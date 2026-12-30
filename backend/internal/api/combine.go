@@ -66,6 +66,10 @@ func (s *Server) combine(w http.ResponseWriter, r *http.Request, id string) {
 			fail(w, http.StatusUnprocessableEntity, "“"+displayName(source)+"”: "+err.Error())
 			return
 		}
+		// The first time, doc is the PDF itself, and after that what was made of it.
+		if !signedOK(w, r, doc, add) {
+			return
+		}
 		if out, err = doc.Merge(add, displayName(id), displayName(source)); err != nil {
 			fail(w, http.StatusUnprocessableEntity, "“"+displayName(source)+"”: "+err.Error())
 			return

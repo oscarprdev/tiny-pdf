@@ -2,6 +2,7 @@ import { forget, token, type AuthConfig } from "./auth";
 import { fileKind } from "./files";
 import { displayName } from "./format";
 import { leave } from "./leave";
+import { askingToBreak } from "./signed";
 import type { ToolSupport } from "./tools";
 
 export interface StoredFile {
@@ -65,7 +66,7 @@ export interface Access {
 export const NO_ACCESS: Access = { admin: false, save: false };
 
 /** API version this UI needs; must match Version in backend/internal/api. */
-export const BACKEND_VERSION = 27;
+export const BACKEND_VERSION = 28;
 
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -118,7 +119,7 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await send(path, init);
+  const res = await askingToBreak(path, (target) => send(target, init));
   return res.status === 204 ? (undefined as T) : res.json();
 }
 

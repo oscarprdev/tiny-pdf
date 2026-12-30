@@ -2,7 +2,7 @@
 
 import { FileText } from "lucide-react";
 import Link from "next/link";
-import { Suspense, useActionState, useState } from "react";
+import { startTransition, Suspense, useActionState, useState, type FormEvent } from "react";
 import { useSession } from "@/components/auth/session";
 import { useFiles, useRefreshFiles } from "@/components/files-provider";
 import { Button } from "@/components/ui/button";
@@ -38,8 +38,15 @@ export function MergePanel({ pdfId }: { pdfId: string }) {
 
   const toggle = (id: string) => setPicked((now) => (now.includes(id) ? now.filter((p) => p !== id) : [...now, id]));
 
+  // Not <form action>: React resets the form after an action, and the boxes
+  // would no longer show what the state says.
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    startTransition(merge);
+  };
+
   return (
-    <form action={merge} className="flex min-h-0 flex-col gap-6">
+    <form onSubmit={submit} className="flex min-h-0 flex-col gap-6">
       <p className="text-muted-foreground">
         Makes a new PDF with “{displayName(pdfId)}” followed by the PDFs you choose. They all stay as they are.
       </p>

@@ -390,8 +390,8 @@ func printed(lines ...string) []byte {
 	return textLayer(content + " ET")
 }
 
-// drawn is how pdftoppm shows the first page of data.
-func drawn(t *testing.T, s *native.Sandbox, data []byte) []byte {
+// looks is how pdftoppm shows the first page of data.
+func looks(t *testing.T, s *native.Sandbox, data []byte) []byte {
 	t.Helper()
 	res, err := s.Run(t.Context(), native.PDFToPPM{}, native.Job{
 		Args: []string{"-r", "100", "-cropbox", "-png", "-singlefile", "in/a.pdf", "out/page"}, Files: map[string][]byte{"a.pdf": data},
@@ -462,7 +462,7 @@ func TestOCRWithTesseract(t *testing.T) {
 					t.Errorf("no %q in %q", word, got)
 				}
 			}
-			if !bytes.Equal(drawn(t, sandbox, scan), drawn(t, sandbox, made)) {
+			if !bytes.Equal(looks(t, sandbox, scan), looks(t, sandbox, made)) {
 				t.Error("the page no longer looks the same")
 			}
 			// The first line starts 72 points in, on a baseline 100 points down,
