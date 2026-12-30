@@ -1,6 +1,6 @@
 # tiny-pdf
 
-A tiny PDF platform. Upload PDFs, find them in a grid, open one to read it and download it, convert it to a Word document, split it into new PDFs, and merge PDFs into a new one.
+A tiny PDF platform. Upload PDFs, find them in a grid, open one to read it and download it, convert it to a Word document, split it into new PDFs, merge PDFs into a new one, and protect one with a password.
 
 - `frontend/`: Next.js (App Router, React 19) with Tailwind and lucide icons, built as a static export. Dark mode only.
 - `backend/`: Go standard library, plus `github.com/lib/pq` for Postgres. Keeps files in Postgres, or in `backend/data/` when `DATABASE_URL` is not set.
@@ -26,7 +26,7 @@ The dev server listens on `127.0.0.1` only: it forwards `/api` to the backend, s
 | | Guest (not signed in) | Signed-in user | Admin |
 | --- | --- | --- | --- |
 | Upload, open, download, rename, delete | Yes | Yes | Yes |
-| Convert, split, merge, edit documents | Yes | Yes | Yes |
+| Convert, split, merge, protect, edit documents | Yes | Yes | Yes |
 | Where the files are | In their browser (IndexedDB) | Postgres, only their own | Postgres, only their own |
 | Save a copy to the bucket | No | No | Yes |
 
@@ -122,7 +122,7 @@ The screen has three columns:
 
 | Where | What it is for |
 | --- | --- |
-| **Sidebar** (left) | **Overview**, and the **Tools** (Convert, Split, Merge). The tools are greyed out until a PDF is open |
+| **Sidebar** (left) | **Overview**, and the **Tools** (Convert, Split, Merge, Protect). The tools are greyed out until a PDF is open |
 | **Main view** | The overview, or the PDF that is open |
 | **Details** (right) | The options of the chosen tool. Closed on the overview and until a tool is chosen |
 
@@ -159,6 +159,16 @@ With a PDF open, **Split** in the sidebar opens the right panel. Choose **Every 
 ### Merge
 
 With a PDF open, **Merge** in the sidebar opens the right panel with the other PDFs of your library. Tick the ones to add: they go after the open PDF in the order you tick them, and a number on each shows its place (up to 20 at a time). Press **Merge** to make a **new PDF** named after the open one (`report-merged.pdf`). The PDFs that went in are never changed, and the panel links to the new one. Form fields of every PDF stay fillable.
+
+### Protect
+
+With a PDF open, **Protect** in the sidebar opens the right panel. It makes a **new PDF** (`report-protected.pdf`), encrypted with AES-256 by qpdf; the original stays as it is, **without protection**. It is open to guests too, takes PDFs of up to 2000 pages, and needs qpdf on the server.
+
+- A **password to open** keeps the content private: the new PDF can’t be read without it.
+- **Block printing** and **Block changes** (editing, comments, filling in forms) need an **owner password**, which lifts them and has to differ from the password to open. Encryption does not enforce these restrictions: PDF readers are asked to respect them, and a program can ignore them. Without a password to open, anyone can open the PDF.
+- A password takes up to 127 bytes. Passwords are neither stored nor logged, so a forgotten one can’t be recovered. Characters that PDF readers may read differently are turned down by the page.
+- The app shows the new PDF as protected, without its pages: it can be downloaded, renamed and deleted. Removing protection is not offered.
+- The file is rewritten, so a digital signature it had no longer validates in the copy.
 
 ## How it works
 
