@@ -31,7 +31,8 @@ import (
 //
 //	POST /api/pdfs/{id}/tools/{tool}    a tool, on a PDF; the body is its options as JSON
 //	POST /api/pdfs/{id}/convert?to=ext  the tool "convert/ext"
-//	POST /api/tools/{tool}?name=a.docx  an Upload tool; the body is the file
+//	POST /api/tools/{tool}?name=a.docx  an Upload tool; the body is its options on
+//	                                    the first line ({} for none), then the file
 
 // Access is who may use a tool. The zero value is the strict one: a tool that
 // says nothing is not open to guests.
@@ -56,14 +57,16 @@ type Tool struct {
 	Raw    bool // it gets the PDF without it being opened first, because it may be encrypted
 	Run    func(ctx context.Context, in *ToolInput) (*ToolResult, error)
 
-	// serve does the whole request instead of Run, for a result that is not a PDF.
+	// serve does the whole request instead of Run. Only Word has it, from before
+	// there were tools, as it makes a document and not a file: nothing here limits
+	// it. Any other tool uses Run.
 	serve func(s *Server, w http.ResponseWriter, r *http.Request, id string)
 }
 
 // ToolLimits is what one request to a tool may take. Zero means the usual. What
 // each program may use is in native.Limits.
 type ToolLimits struct {
-	Time   time.Duration // the whole of Run, up to maxToolTime
+	Time   time.Duration // the whole of Run, up to maxToolTime, or lightToolTime without Needs
 	Input  int           // bytes of the file
 	Pages  int           // of the PDF, unless Raw
 	Files  int           // new files
@@ -105,6 +108,7 @@ type ToolResult struct {
 }
 
 // NewFile is a PDF to add to the caller's files. Its name may leave out ".pdf".
+// For other kinds of file, checkResult and storeNew are what has to know them.
 type NewFile struct {
 	Name string
 	Data []byte
@@ -132,6 +136,10 @@ var (
 // program, and the tests, right there.
 func registerTool(t Tool) bool {
 	format := strings.HasPrefix(t.ID, "convert/")
+	usual, most := usualToolTime, maxToolTime
+	if !t.native() {
+		usual, most = lightToolTime, lightToolTime
+	}
 	switch {
 	case !validToolID.MatchString(t.ID):
 		panic("tool " + t.ID + ": invalid id")
@@ -139,7 +147,7 @@ func registerTool(t Tool) bool {
 		panic("tool " + t.ID + ": registered twice")
 	case (t.Run == nil) == (t.serve == nil):
 		panic("tool " + t.ID + ": needs one way to run")
-	case t.Limits.Time > maxToolTime:
+	case t.Limits.Time > most:
 		panic("tool " + t.ID + ": asks for too much time")
 	case t.Upload && format:
 		panic("tool " + t.ID + ": a format is made from a stored PDF")
@@ -150,7 +158,7 @@ func registerTool(t Tool) bool {
 		}
 	}
 	if t.Limits.Time <= 0 {
-		t.Limits.Time = usualToolTime
+		t.Limits.Time = usual
 	}
 	def(&t.Limits.Input, maxPDFSize)
 	def(&t.Limits.Pages, usualToolPages)
@@ -165,23 +173,31 @@ func (t *Tool) native() bool { return t != nil && len(t.Needs) > 0 }
 
 // time is what Run gets for the caller.
 func (t *Tool) time(guest bool) time.Duration {
-	if guest {
+	switch {
+	case !guest:
+		return t.Limits.Time
+	case t.native():
 		return min(t.Limits.Time, guestToolTime)
 	}
-	return t.Limits.Time
+	return min(t.Limits.Time, guestLightToolTime)
+}
+
+// pdfPath reads an address under /api/pdfs: the PDF, and what is asked of it.
+func pdfPath(path string) (id, sub string) {
+	id, sub, _ = strings.Cut(strings.Trim(strings.TrimPrefix(path, "/api/pdfs"), "/"), "/")
+	return id, sub
 }
 
 // toolPath reads which tool a request asks for, and on which PDF. It is the only
 // place that does, so what is checked is always what runs.
 func toolPath(r *http.Request) (pdfID, toolID string, ok bool) {
-	if tool, ok := strings.CutPrefix(r.URL.Path, "/api/tools/"); ok {
-		return "", tool, true
+	if under(r.URL.Path, "/api/tools") {
+		return "", strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/tools"), "/"), true
 	}
-	rest, ok := strings.CutPrefix(r.URL.Path, "/api/pdfs/")
-	if !ok {
+	if !strings.HasPrefix(r.URL.Path, "/api/pdfs") {
 		return "", "", false
 	}
-	id, sub, _ := strings.Cut(rest, "/")
+	id, sub := pdfPath(r.URL.Path)
 	if sub == "convert" {
 		return id, "convert/" + r.URL.Query().Get("to"), true
 	}
@@ -268,7 +284,12 @@ func (s *Server) tool(w http.ResponseWriter, r *http.Request, id, toolID string)
 	}
 	in := &ToolInput{Query: r.URL.Query(), Runner: s.runner}
 	if t.Upload {
-		in.Name, in.Data = safeName(in.Query.Get("name")), body
+		opts, file, ok := bytes.Cut(body, []byte("\n"))
+		if !ok {
+			fail(w, http.StatusBadRequest, "the body must be the options on one line, then the file")
+			return
+		}
+		in.Name, in.Data, in.Body = safeName(in.Query.Get("name")), file, opts
 	} else {
 		data, ok := s.get(w, r, id)
 		if !ok {

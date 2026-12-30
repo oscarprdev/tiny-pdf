@@ -82,6 +82,10 @@ const (
 	usualToolTime  = 2 * time.Minute // for one that doesn't say
 	maxToolTime    = 4 * time.Minute // with the waits around it, still less than proxies allow
 	usualToolPages = 500
+	// A tool that runs no program shares the processes that view and edit, and
+	// has to be done before pdfTimeout or guestTimeout ends them.
+	lightToolTime      = 45 * time.Second
+	guestLightToolTime = 25 * time.Second
 	// What a worker gets on top of the time of its tool, to read the file, to
 	// wait for the turn to store the result and to store it.
 	toolGrace = 30 * time.Second

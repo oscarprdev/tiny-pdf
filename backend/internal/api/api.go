@@ -184,7 +184,7 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 	}
 	docs := r.URL.Path == "/api/docs" || strings.HasPrefix(r.URL.Path, "/api/docs/")
 	me := r.URL.Path == "/api/me"
-	tools := strings.HasPrefix(r.URL.Path, "/api/tools/")
+	tools := under(r.URL.Path, "/api/tools")
 	if !docs && !me && !tools && !strings.HasPrefix(r.URL.Path, "/api/pdfs") {
 		fail(w, http.StatusNotFound, "not found")
 		return
@@ -271,7 +271,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 
 // run answers a request, in a worker when it has to open a PDF.
 func (s *Server) run(w http.ResponseWriter, r *http.Request) {
-	if opensPDF(r.URL.Path) {
+	if opensPDF(r) {
 		s.pdfWorker.Work(w, r, s.store)
 		return
 	}
@@ -279,18 +279,18 @@ func (s *Server) run(w http.ResponseWriter, r *http.Request) {
 }
 
 // opensPDF tells whether a request has a PDF to work on. The others only move
-// bytes around. It reads the path as files does.
-func opensPDF(path string) bool {
-	if under(path, "/api/docs") {
+// bytes around.
+func opensPDF(r *http.Request) bool {
+	if under(r.URL.Path, "/api/docs") {
 		return false
 	}
-	if under(path, "/api/tools") {
+	if _, _, ok := toolPath(r); ok {
 		return true
 	}
-	_, sub, _ := strings.Cut(strings.Trim(strings.TrimPrefix(path, "/api/pdfs"), "/"), "/")
+	_, sub := pdfPath(r.URL.Path)
 	parts := strings.Split(sub, "/")
 	switch parts[0] {
-	case "fields", "pages", "text", "cut", "merge", "combine", "split", "convert", "tools", "parts", "images":
+	case "fields", "pages", "text", "cut", "merge", "combine", "split", "parts", "images":
 		return true
 	case "history": // history/{version}/pages, images/{n} and changes
 		return len(parts) > 2 && parts[2] != "restore"
@@ -328,8 +328,7 @@ func (s *Server) files(w http.ResponseWriter, r *http.Request) {
 		s.tool(w, r, id, tool)
 		return
 	}
-	path := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/pdfs"), "/")
-	id, sub, _ := strings.Cut(path, "/")
+	id, sub := pdfPath(r.URL.Path)
 	if id != "" && !validID.MatchString(id) {
 		fail(w, http.StatusBadRequest, "invalid id")
 		return

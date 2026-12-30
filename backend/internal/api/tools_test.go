@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	url2 "net/url"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -33,13 +34,55 @@ func (program) Paths() []string {
 }
 func (program) Setup(string) native.Setup { return native.Setup{Args: []string{"test-program"}} }
 
-// testProgram is what it does when it is run: it copies its input, or hangs.
+// testProgram is what it does when it is run: it copies its input, or says that
+// it is running and hangs.
 func testProgram(args []string) {
 	if args[0] == "hang" {
+		os.WriteFile("out/hanging", nil, 0o600)
 		time.Sleep(time.Minute)
 	}
 	data, _ := os.ReadFile("in/a.pdf")
 	os.WriteFile("out/a.pdf", data, 0o600)
+}
+
+// hanging is the folders of the hanging programs. The workers have no TMPDIR, so
+// theirs are in /tmp.
+func hanging() []string {
+	found, _ := filepath.Glob("/tmp/tpdf-*/out/hanging")
+	return found
+}
+
+// killWhileRunning asks s for a tool that hangs, and gives up once its program
+// is running, which has the worker killed. It returns when the request is over.
+func killWhileRunning(t *testing.T, s *Server, token, id string) {
+	t.Helper()
+	ctx, giveUp := context.WithCancel(t.Context())
+	defer giveUp()
+	r := httptest.NewRequestWithContext(ctx, "POST", "/api/pdfs/"+id+"/tools/test-heavy", strings.NewReader(`{"do": "hang"}`))
+	r.Header.Set("Authorization", "Bearer "+token)
+	w, over := httptest.NewRecorder(), make(chan struct{})
+	go func() {
+		defer close(over)
+		s.ServeHTTP(w, r)
+	}()
+	for end := time.Now().Add(20 * time.Second); len(hanging()) == 0; time.Sleep(10 * time.Millisecond) {
+		select {
+		case <-over:
+			t.Fatalf("it never ran: %d %s", w.Code, w.Body)
+		default:
+		}
+		if time.Now().After(end) {
+			t.Fatal("it never ran")
+		}
+	}
+	giveUp()
+	<-over
+	// The guard is quick to clean up, but it does so on its own.
+	for end := time.Now().Add(5 * time.Second); len(hanging()) > 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("left behind: %q", hanging())
+		}
+	}
 }
 
 // runner is a Runner that runs nothing.
@@ -94,7 +137,11 @@ func testTool(ctx context.Context, in *ToolInput) (*ToolResult, error) {
 }
 
 func rawTool(_ context.Context, in *ToolInput) (*ToolResult, error) {
-	return &ToolResult{Info: fmt.Sprintf("%s %t %d", in.Name, in.Doc == nil, len(in.Data))}, nil
+	var opts testOptions
+	if err := in.Options(&opts); err != nil {
+		return nil, err
+	}
+	return &ToolResult{Info: strings.TrimSpace(fmt.Sprintf("%s %t %d %s", in.Name, in.Doc == nil, len(in.Data), opts.Password))}, nil
 }
 
 var needs = []native.Tool{program{}}
@@ -176,7 +223,7 @@ func TestAToolThatFailsSaysLittleAndStoresNothing(t *testing.T) {
 	c.tool("1-gone.pdf", "test-light", nil, http.StatusNotFound)
 	c.tool("nope", "test-light", nil, http.StatusBadRequest)
 	c.tool(id, "nope", nil, http.StatusNotFound)
-	c.tool(id, "", nil, http.StatusNotFound)
+	c.tool(id, "", nil, http.StatusMethodNotAllowed) // no tool is asked for
 	c.tool(id, "convert/docx", nil, http.StatusNotFound)
 	c.tool(id, "test-upload", nil, http.StatusNotImplemented)
 	c.call("GET", "/api/pdfs/"+id+"/tools/test-light", nil, http.StatusMethodNotAllowed)
@@ -298,9 +345,14 @@ func TestWithoutSignInEveryToolIsOpen(t *testing.T) {
 	}
 	c.call("POST", "/api/pdfs/"+id+"/convert?to=test", nil, http.StatusCreated)
 	var out toolAnswer
-	json.Unmarshal(c.call("POST", "/api/tools/test-upload?name=..%2Fmy%20plan.docx", []byte("words"), http.StatusOK), &out)
-	if out.Info != "my-plan.docx true 5" {
+	// The options, then the file, which may have line breaks too.
+	json.Unmarshal(c.call("POST", "/api/tools/test-upload?name=..%2Fmy%20plan.docx", []byte("{\"password\": \"hush\"}\nwo\nrds"), http.StatusOK), &out)
+	if out.Info != "my-plan.docx true 6 hush" {
 		t.Errorf("upload = %v", out.Info)
+	}
+	c.call("POST", "/api/tools/test-upload?name=a.docx", []byte("{}\n"), http.StatusOK)
+	for _, body := range []string{"", "{}", "words\nwords", "PK\x03\x04"} {
+		c.call("POST", "/api/tools/test-upload?name=a.docx", []byte(body), http.StatusBadRequest)
 	}
 	c.call("POST", "/api/tools/test-light", nil, http.StatusNotFound) // not one that takes a file
 	c.call("GET", "/api/tools/", nil, http.StatusMethodNotAllowed)
@@ -352,7 +404,8 @@ func TestToolsAreDeclaredProperly(t *testing.T) {
 		"an odd id":          {ID: "a/b", Run: testTool},
 		"twice":              {ID: "convert/docx", Run: testTool},
 		"nothing to run":     {ID: "test-x"},
-		"too much time":      {ID: "test-x", Run: testTool, Limits: ToolLimits{Time: time.Hour}},
+		"too much time":      {ID: "test-x", Needs: needs, Run: testTool, Limits: ToolLimits{Time: time.Hour}},
+		"no time for that":   {ID: "test-x", Run: testTool, Limits: ToolLimits{Time: time.Minute}},
 		"an uploaded format": {ID: "convert/x", Upload: true, Run: testTool},
 	} {
 		func() {
@@ -364,6 +417,77 @@ func TestToolsAreDeclaredProperly(t *testing.T) {
 			registerTool(tool)
 		}()
 	}
+}
+
+// Whatever a tool is given, it is over before its worker is stopped.
+func TestTheTimeOfAToolFitsItsWorker(t *testing.T) {
+	for id, tool := range registry {
+		signedIn, guest := pdfTimeout, guestTimeout
+		if tool.native() {
+			signedIn, guest = maxToolTime+toolGrace, guestToolTime+toolGrace
+		}
+		if tool.time(false) <= 0 || tool.time(false) >= signedIn || tool.time(true) >= guest {
+			t.Errorf("%s gets %s, and %s for a guest", id, tool.time(false), tool.time(true))
+		}
+	}
+}
+
+// One reading of the address decides who may use a tool, where it runs and what
+// runs, also in the worker, which gets the address written anew.
+func TestAnAddressIsReadOneWay(t *testing.T) {
+	const id = "1-a.pdf"
+	for address, want := range map[string]struct {
+		id, tool string
+		ok       bool
+	}{
+		"/api/pdfs/" + id + "/tools/x":                 {id, "x", true},
+		"/api/pdfs/" + id + "/tools/x/":                {id, "x", true},
+		"/api/pdfs//" + id + "/tools/x":                {id, "x", true},
+		"/api/pdfs/" + id + "/tools/":                  {},
+		"/api/pdfs/" + id + "/tools//x":                {id, "/x", true},
+		"/api/pdfs/" + id + "/tools/%2Fx":              {id, "/x", true},
+		"/api/pdfs/" + id + "/tools%2Fx":               {id, "x", true},
+		"/api/pdfs/" + id + "/tools/x%3Fa":             {id, "x?a", true},
+		"/api/pdfs/" + id + "/tools/convert/docx":      {id, "", true},
+		"/api/pdfs/" + id + "/convert?to=docx":         {id, "convert/docx", true},
+		"/api/pdfs/" + id + "/convert/?to=docx":        {id, "convert/docx", true},
+		"/api/pdfs/" + id + "/convert?to=docx&to=xlsx": {id, "convert/docx", true},
+		"/api/pdfs/" + id + "/convert":                 {id, "convert/", true},
+		"/api/pdfs//tools/x":                           {},
+		"/api/pdfs/tools/x":                            {},
+		"/api/pdfs/" + id + "//tools/x":                {},
+		"/api/pdfs/" + id + "/toolsx":                  {},
+		"/api/pdfs/" + id:                              {},
+		"/api/docs/" + id + "/tools/x":                 {},
+		"/api/tools/x":                                 {"", "x", true},
+		"/api/tools//x/":                               {"", "x", true},
+		"/api/tools":                                   {"", "", true},
+	} {
+		r, err := http.NewRequest("POST", address, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pdfID, tool, ok := toolPath(r)
+		if ok != want.ok || ok && (pdfID != want.id || tool != want.tool) {
+			t.Errorf("%s = %q, %q, %t", address, pdfID, tool, ok)
+		}
+		if ok && !opensPDF(r) {
+			t.Errorf("%s is not taken to a worker", address)
+		}
+		target := url2.URL{Path: r.URL.Path, RawQuery: r.URL.RawQuery}
+		again, err := http.NewRequest("POST", target.String(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if id2, tool2, ok2 := toolPath(again); id2 != pdfID || tool2 != tool || ok2 != ok {
+			t.Errorf("%s is %q, %q, %t in the worker", address, id2, tool2, ok2)
+		}
+	}
+
+	c := as(t, New(testStore(t), "", signIn(t)), "address-tools")
+	pdfID := uploaded(t, c)
+	c.call("POST", "/api/pdfs/"+pdfID+"/convert/?to=docx", nil, http.StatusCreated)
+	c.call("POST", "/api/pdfs//tools/test-light", nil, http.StatusBadRequest)
 }
 
 // The real chain: the server, its worker, the sandbox and a program in it.
@@ -391,9 +515,7 @@ func TestToolsRunProgramsFromBothWorkers(t *testing.T) {
 	asGuest(t, c.url, "POST", "/api/pdfs/1-a.pdf/tools/test-heavy", nil, files, http.StatusForbidden)
 
 	// A worker killed with a program running gives its place back.
-	signedIn.timeout = time.Second
-	c.tool(id, "test-heavy", options("hang"), http.StatusUnprocessableEntity)
-	signedIn.timeout = time.Minute
+	killWhileRunning(t, s, "fay-tools", id)
 	c.tool(id, "test-heavy", options("run"), http.StatusCreated)
 }
 

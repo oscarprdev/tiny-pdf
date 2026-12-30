@@ -47,6 +47,9 @@ export interface ToolResult<Info = unknown> {
 // A format made by a tool answers like one; the others answer the file itself.
 export const converted = (made: StoredFile | ToolResult) => ("files" in made ? made.files[0] : made);
 
+/** What a tool that works on a sent file takes: its options on the first line, then the file. */
+export const uploadToolBody = (file: File, options: object = {}) => new Blob([JSON.stringify(options), "\n", file]);
+
 /** What the signed-in user may do beyond their own files, as the backend says. */
 export interface Access {
   admin: boolean;
@@ -150,8 +153,8 @@ export interface FileStore {
   combine(id: string, sources: string[]): Promise<StoredFile>;
   /** Runs a backend tool on a PDF. The PDF stays as it is. A password goes in the options, never anywhere else. */
   runTool<Info = unknown>(pdfId: string, tool: string, options?: object): Promise<ToolResult<Info>>;
-  /** Runs a backend tool that works on a file sent to it. */
-  runUploadTool<Info = unknown>(tool: string, file: File): Promise<ToolResult<Info>>;
+  /** Runs a backend tool that works on a file sent to it. A password goes in the options here too. */
+  runUploadTool<Info = unknown>(tool: string, file: File, options?: object): Promise<ToolResult<Info>>;
   doc(id: string): Promise<WordDoc>;
   saveDoc(id: string, doc: WordDoc): Promise<void>;
   /** What to ask picture() for to get a picture of a document. */
@@ -204,7 +207,8 @@ export const serverStore: FileStore = {
   split: (id, how) => request<StoredFile[]>(`/pdfs/${id}/split`, sendJson("POST", how)),
   combine: (id, sources) => request<StoredFile>(`/pdfs/${id}/combine`, sendJson("POST", { sources })),
   runTool: (pdfId, tool, options) => request(`/pdfs/${pdfId}/tools/${tool}`, options ? sendJson("POST", options) : { method: "POST" }),
-  runUploadTool: (tool, file) => request(`/tools/${tool}?name=${encodeURIComponent(file.name)}`, { method: "POST", body: file }),
+  runUploadTool: (tool, file, options) =>
+    request(`/tools/${tool}?name=${encodeURIComponent(file.name)}`, { method: "POST", body: uploadToolBody(file, options) }),
   doc: (id) => request<WordDoc>(`/docs/${id}`),
   saveDoc: async (id, doc) => {
     await request<StoredFile>(`/docs/${id}`, sendJson("PUT", doc));
