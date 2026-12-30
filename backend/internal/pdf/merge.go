@@ -15,6 +15,9 @@ type copier struct {
 	src   *Doc
 	refs  map[int]Ref // source object number -> its copy
 	queue []int       // copies whose content is still to be written
+
+	skip    func(num int) bool  // optional: objects not to follow, a reference to one is left out
+	prepare func(Object) Object // optional: what to copy in place of a dictionary or a stream
 }
 
 func (c *copier) ref(r Ref) Ref {
@@ -31,6 +34,9 @@ func (c *copier) ref(r Ref) Ref {
 func (c *copier) value(o Object) Object {
 	switch v := o.(type) {
 	case Ref:
+		if _, done := c.refs[v.Num]; !done && c.skip != nil && c.skip(v.Num) {
+			return nil
+		}
 		return c.ref(v)
 	case Array:
 		out := make(Array, len(v))
@@ -39,12 +45,20 @@ func (c *copier) value(o Object) Object {
 		}
 		return out
 	case Dict:
+		if c.prepare != nil {
+			v = c.prepare(v).(Dict)
+		}
 		out := make(Dict, len(v))
 		for k, e := range v {
-			out[k] = c.value(e)
+			if x := c.value(e); x != nil || e == nil {
+				out[k] = x
+			}
 		}
 		return out
 	case *Stream:
+		if c.prepare != nil {
+			v = c.prepare(v).(*Stream)
+		}
 		dict := v.Dict.clone()
 		delete(dict, "Length") // written from the data
 		return &Stream{Dict: c.value(dict).(Dict), Data: v.Data}

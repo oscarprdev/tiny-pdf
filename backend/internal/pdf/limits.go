@@ -15,6 +15,9 @@ const (
 	maxFormDraws   = 5000      // form XObjects drawn on one page
 	maxFontEntries = 1 << 17   // codes the ranges of one font map may set, repeats included
 	maxMappedText  = 128       // bytes of text one code of a range may stand for
+
+	maxCopiedAnnots = 20_000   // annotations of all the pages of an organized document
+	maxOrganized    = 50 << 20 // bytes its dictionaries and lists may add up to, copies included
 )
 
 var errTooDeep = errors.New("pdf: objects nested too deeply")
