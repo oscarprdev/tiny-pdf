@@ -38,6 +38,17 @@ var pageKeys = []Name{"BleedBox", "TrimBox", "ArtBox", "UserUnit", "Group", "Tra
 // the two share one dictionary.
 var fieldKeys = []Name{"FT", "T", "TU", "TM", "Ff", "V", "DV", "MaxLen", "Opt", "Lock", "SV"}
 
+// Where each operator that takes a name looks it up in the resources. Color
+// spaces aren't listed: that category is kept whole, as images name it too.
+var looksIn = map[string]Name{
+	"Tf": "Font", "Do": "XObject", "gs": "ExtGState", "sh": "Shading",
+	"sc": "Pattern", "SC": "Pattern", "scn": "Pattern", "SCN": "Pattern",
+	"BDC": "Properties", "DP": "Properties",
+}
+
+// resource is a name content draws with, in its category of the resources.
+type resource struct{ category, name Name }
+
 type organizer struct {
 	d     *Doc
 	u     *update
@@ -425,21 +436,21 @@ func (o *organizer) pageResources(pg page) Object {
 		}
 		content = append(content, data)
 	}
-	used := map[Name]bool{}
+	used := map[resource]bool{}
 	o.names(bytes.Join(content, []byte("\n")), pg.resources, used, map[int]bool{}, 0)
 	return o.u.add(o.c.value(o.cut(pg.resources, used)))
 }
 
 // cut keeps of a resource dictionary what is named in used. The result is
 // written out in full, so nothing it was shared with comes along.
-func (o *organizer) cut(res Dict, used map[Name]bool) Dict {
+func (o *organizer) cut(res Dict, used map[resource]bool) Dict {
 	out := Dict{}
 	for category, v := range res {
 		switch category {
 		case "XObject", "Pattern", "Shading", "Properties", "Font", "ExtGState":
 			kept := Dict{}
 			for name, entry := range o.d.dict(v) {
-				if used[name] {
+				if used[resource{category, name}] {
 					kept[name] = entry
 				}
 			}
@@ -453,29 +464,23 @@ func (o *organizer) cut(res Dict, used map[Name]bool) Dict {
 
 // names collects in used the names content draws with, looking into the drawings
 // that borrow res, as they have no resources of their own.
-func (o *organizer) names(content []byte, res Dict, used map[Name]bool, seen map[int]bool, depth int) {
-	var found []Name
-	var walk func(v Object)
-	walk = func(v Object) {
-		switch v := v.(type) {
-		case Name:
-			if !used[v] {
-				used[v] = true
-				found = append(found, v)
-			}
-		case Array:
-			for _, e := range v {
-				walk(e)
-			}
-		case Dict:
-			for _, e := range v {
-				walk(e)
-			}
-		}
-	}
+func (o *organizer) names(content []byte, res Dict, used map[resource]bool, seen map[int]bool, depth int) {
+	var found []resource
 	for _, op := range parseContent(content) {
-		for _, a := range op.args {
-			walk(a)
+		category, takesName := looksIn[op.name]
+		if !takesName {
+			continue
+		}
+		args := op.args
+		if category == "Properties" {
+			args = args[min(1, len(args)):] // the first operand is a tag
+		}
+		for _, a := range args {
+			name, ok := a.(Name)
+			if r := (resource{category, name}); ok && !used[r] {
+				used[r] = true
+				found = append(found, r)
+			}
 		}
 	}
 	borrowed := func(v Object) {
@@ -493,14 +498,32 @@ func (o *organizer) names(content []byte, res Dict, used map[Name]bool, seen map
 		}
 		o.names(data, res, used, seen, depth+1)
 	}
-	for _, name := range found {
-		borrowed(o.d.dict(res["XObject"])[name])
-		borrowed(o.d.dict(res["Pattern"])[name])
-		borrowed(o.d.dict(o.d.dict(o.d.dict(res["ExtGState"])[name])["SMask"])["G"])
-		if font := o.d.dict(o.d.dict(res["Font"])[name]); font["Resources"] == nil {
+	glyphs := func(v Object) {
+		if font := o.d.dict(v); font["Resources"] == nil {
 			for _, glyph := range o.d.dict(font["CharProcs"]) {
 				borrowed(glyph)
 			}
+		}
+	}
+	state := func(v Object) { // a graphics state may draw a mask and set a font
+		gs := o.d.dict(v)
+		borrowed(o.d.dict(gs["SMask"])["G"])
+		if font := o.d.array(gs["Font"]); len(font) > 0 {
+			glyphs(font[0])
+		}
+	}
+	for _, r := range found {
+		entry := o.d.dict(res[r.category])[r.name]
+		switch r.category {
+		case "XObject":
+			borrowed(entry)
+		case "Pattern":
+			borrowed(entry)
+			state(o.d.dict(entry)["ExtGState"])
+		case "ExtGState":
+			state(entry)
+		case "Font":
+			glyphs(entry)
 		}
 	}
 }
@@ -520,7 +543,7 @@ func (o *organizer) trim(v Object) Object {
 			o.unread = true
 			return v
 		}
-		used := map[Name]bool{}
+		used := map[resource]bool{}
 		o.names(data, res, used, map[int]bool{}, 0)
 		dict := v.Dict.clone()
 		dict["Resources"] = o.cut(res, used)
@@ -530,7 +553,7 @@ func (o *organizer) trim(v Object) Object {
 			return v
 		}
 		res := o.d.dict(v["Resources"])
-		used := map[Name]bool{}
+		used := map[resource]bool{}
 		for _, glyph := range o.d.dict(v["CharProcs"]) {
 			if s, ok := o.d.Resolve(glyph).(*Stream); ok {
 				data, err := o.d.decode(s)

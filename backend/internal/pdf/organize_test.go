@@ -485,3 +485,67 @@ func TestOrganizeRepeatsNestedFields(t *testing.T) {
 		t.Errorf("%d widgets, want 2", len(f.widgets))
 	}
 }
+
+// A name means a different thing in each category of the resources, so a page
+// keeps the entry of the category its operator looks in, and no other.
+func TestOrganizeKeepsResourcesByCategory(t *testing.T) {
+	tests := []struct{ name, category, draws string }{
+		{"a font", "Font", "BT /X1 12 Tf ET"},
+		{"a drawing", "XObject", "/X1 Do"},
+		{"a graphics state", "ExtGState", "/X1 gs"},
+		{"a shading", "Shading", "/X1 sh"},
+		{"a fill pattern", "Pattern", "/Pattern cs /X1 scn"},
+		{"a stroke pattern", "Pattern", "/Pattern CS 1 /X1 SCN"},
+		{"marked content", "Properties", "/OC /X1 BDC EMC"},
+		{"a marked point", "Properties", "/Tag /X1 DP"},
+	}
+	// The same name in every category of a list both pages share.
+	categories := []string{"Font", "XObject", "ExtGState", "Shading", "Pattern", "Properties"}
+	var resources strings.Builder
+	var entries []string
+	for i, c := range categories {
+		fmt.Fprintf(&resources, "/%s << /X1 %d 0 R >> ", c, i+7)
+		entry := "<< /Marker (in-" + c + ") >>"
+		if c == "XObject" || c == "Pattern" {
+			entry = streamObj("/Subtype /Form /Marker (in-"+c+") /Resources << >>", "")
+		}
+		entries = append(entries, entry)
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			src := buildPDF("", append([]string{
+				"<< /Type /Catalog /Pages 2 0 R >>",
+				"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /Resources 5 0 R >>",
+				"<< /Type /Page /Parent 2 0 R /Contents 6 0 R >>",
+				"<< /Type /Page /Parent 2 0 R >>",
+				"<< " + resources.String() + ">>",
+				streamObj("", tt.draws),
+			}, entries...)...)
+			out := organize(t, src, pick(0)...)
+			for _, c := range categories {
+				if got, want := bytes.Contains(out, []byte("(in-"+c+")")), c == tt.category; got != want {
+					t.Errorf("the %s entry is in the file: %v, want %v", c, got, want)
+				}
+			}
+		})
+	}
+}
+
+// A font set by a graphics state and drawn with the page's resources keeps what
+// its glyphs draw.
+func TestOrganizeKeepsWhatFontsOfGraphicsStatesDraw(t *testing.T) {
+	src := buildPDF("",
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /Resources 5 0 R >>",
+		"<< /Type /Page /Parent 2 0 R /Contents 6 0 R >>",
+		"<< /Type /Page /Parent 2 0 R >>",
+		"<< /ExtGState << /G << /Font [7 0 R 1] >> >> /XObject << /Glyph 9 0 R >> >>",
+		streamObj("", "/G gs BT (a) Tj ET"),
+		"<< /Type /Font /Subtype /Type3 /CharProcs << /a 8 0 R >> >>",
+		streamObj("", "/Glyph Do"),
+		streamObj("/Subtype /Form /BBox [0 0 1 1] /Marker (in-glyph)", ""),
+	)
+	if out := organize(t, src, pick(0)...); !bytes.Contains(out, []byte("(in-glyph)")) {
+		t.Error("what the font draws is gone")
+	}
+}
