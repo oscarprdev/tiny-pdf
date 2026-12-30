@@ -18,6 +18,7 @@ import (
 
 	"tinypdf/internal/auth"
 	"tinypdf/internal/document"
+	"tinypdf/internal/native"
 	"tinypdf/internal/pdf"
 	"tinypdf/internal/save"
 	"tinypdf/internal/storage"
@@ -77,6 +78,8 @@ type pdfJob struct {
 	Check       bool // only open Body as a PDF
 	Method, URL string
 	Body        []byte
+
+	time time.Duration // until it is stopped, when not the usual; not sent
 }
 
 type workerOp int
@@ -116,11 +119,17 @@ type PDFSubprocess struct {
 	owners  turns         // one worker at a time for each user
 	wait    time.Duration
 	timeout time.Duration
+	tools   bool // for tools, which say themselves how long they may take
 }
 
 // NewPDFSubprocess runs the program at path, which must call RunPDFWorker.
 func NewPDFSubprocess(path string, args ...string) *PDFSubprocess {
 	return &PDFSubprocess{path: path, args: args, slots: make(chan struct{}, pdfWorkers), wait: pdfQueueWait, timeout: pdfTimeout}
+}
+
+// NewToolSubprocess is the same for requests to the tools that run programs.
+func NewToolSubprocess(path string, args ...string) *PDFSubprocess {
+	return &PDFSubprocess{path: path, args: args, slots: make(chan struct{}, toolWorkers), wait: toolQueueWait, timeout: maxToolTime + toolGrace, tools: true}
 }
 
 func (p *PDFSubprocess) Work(w http.ResponseWriter, r *http.Request, store storage.Storage) {
@@ -133,7 +142,11 @@ func (p *PDFSubprocess) Work(w http.ResponseWriter, r *http.Request, store stora
 		}
 	}
 	target := url.URL{Path: r.URL.Path, RawQuery: r.URL.RawQuery}
-	reply, err := p.do(r.Context(), pdfJob{Method: r.Method, URL: target.String(), Body: body}, store)
+	job := pdfJob{Method: r.Method, URL: target.String(), Body: body}
+	if _, id, ok := toolPath(r); ok && p.tools && registry[id] != nil {
+		job.time = registry[id].time(false) + toolGrace
+	}
+	reply, err := p.do(r.Context(), job, store)
 	if err != nil {
 		failWork(w, "", err)
 		return
@@ -180,10 +193,15 @@ func (p *PDFSubprocess) do(ctx context.Context, job pdfJob, store storage.Storag
 		return none, errWorkerBusy
 	}
 
-	run, cancel := context.WithTimeout(ctx, p.timeout)
+	limit := p.timeout
+	if job.time > 0 {
+		limit = min(limit, job.time)
+	}
+	run, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	cmd := exec.CommandContext(run, p.path, p.args...)
 	cmd.Env = []string{} // empty, as nil would pass the server's own on
+	cmd.SysProcAttr = ownGroup()
 	cmd.WaitDelay = time.Second
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -207,6 +225,7 @@ func (p *PDFSubprocess) do(ctx context.Context, job pdfJob, store storage.Storag
 	if err == nil {
 		return reply, nil
 	}
+	reap(cmd.Process.Pid)
 	files.undo(context.WithoutCancel(ctx))
 	if run.Err() != nil {
 		return none, errWorkerTimeout
@@ -394,10 +413,10 @@ func doPDFJob(w *buffer, job pdfJob, store storage.Storage) {
 		return
 	}
 	r, err := http.NewRequest(job.Method, job.URL, bytes.NewReader(job.Body))
-	if err != nil || !strings.HasPrefix(r.URL.Path, "/api/pdfs/") {
+	if err != nil || !(strings.HasPrefix(r.URL.Path, "/api/pdfs/") || strings.HasPrefix(r.URL.Path, "/api/tools/")) {
 		fail(w, http.StatusBadRequest, "invalid request")
 		return
 	}
-	s := &Server{store: store, auth: auth.Open{}, saver: save.Off{}, recent: map[string]recentUpload{}}
+	s := &Server{store: store, auth: auth.Open{}, saver: save.Off{}, recent: map[string]recentUpload{}, runner: native.NewSandbox()}
 	s.WithExporters(document.Docx{}).files(w, r)
 }

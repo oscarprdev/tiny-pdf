@@ -11,18 +11,25 @@ import (
 	"testing"
 	"time"
 
+	"tinypdf/internal/native"
 	"tinypdf/internal/pdf"
 )
 
 // The test binary stands in for the server's own when it is started as a
 // worker, well behaved or not.
 func TestMain(m *testing.M) {
+	if code, done := native.Dispatch(os.Args); done {
+		os.Exit(code)
+	}
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case GuestWorkerArg:
 			os.Exit(GuestWorker(os.Stdin, os.Stdout))
 		case PDFWorkerArg:
 			os.Exit(RunPDFWorker(os.Stdin, os.Stdout))
+		case "test-program":
+			testProgram(os.Args[2:])
+			os.Exit(0)
 		case "pdf-env", "pdf-hangs", "pdf-half-done":
 			misbehave(os.Args[1])
 			os.Exit(0)
@@ -62,18 +69,18 @@ func TestGuestJobsRunInAProcessOfTheirOwn(t *testing.T) {
 		t.Fatalf("files = %d, want the upload", len(out.files))
 	}
 
-	env, err := NewSubprocess(os.Args[0], "worker-env").Run(context.Background(), "", nil)
+	env, err := NewSubprocess(os.Args[0], "worker-env").Run(context.Background(), GuestRequest{})
 	if err != nil || strings.Contains(string(env.Body), "DATABASE_URL") {
 		t.Fatalf("worker environment = %q, %v", env.Body, err)
 	}
 
 	hangs := NewSubprocess(os.Args[0], "worker-hangs")
 	hangs.timeout = 200 * time.Millisecond
-	if _, err := hangs.Run(context.Background(), "", nil); !errors.Is(err, errWorkerTimeout) {
+	if _, err := hangs.Run(context.Background(), GuestRequest{}); !errors.Is(err, errWorkerTimeout) {
 		t.Fatalf("hanging worker: %v", err)
 	}
 	hogs := NewSubprocess(os.Args[0], "worker-hogs")
-	if _, err := hogs.Run(context.Background(), "", nil); !errors.Is(err, errWorkerMemory) {
+	if _, err := hogs.Run(context.Background(), GuestRequest{}); !errors.Is(err, errWorkerMemory) {
 		t.Fatalf("worker over its memory: %v", err)
 	}
 
@@ -91,14 +98,14 @@ func TestWaitingForAWorkerDoesNotCountAgainstTheJob(t *testing.T) {
 	for i := 0; i < guestWorkers; i++ {
 		p.workers <- struct{}{}
 	}
-	if _, err := p.Run(context.Background(), "", nil); !errors.Is(err, errWorkerBusy) {
+	if _, err := p.Run(context.Background(), GuestRequest{}); !errors.Is(err, errWorkerBusy) {
 		t.Fatalf("no free worker: %v", err)
 	}
 
 	// The job waits longer than it may run, and still runs.
 	p.wait = 10 * time.Second
 	time.AfterFunc(p.timeout+100*time.Millisecond, func() { <-p.workers })
-	if _, err := p.Run(context.Background(), "", nil); err != nil {
+	if _, err := p.Run(context.Background(), GuestRequest{}); err != nil {
 		t.Fatalf("after waiting: %v", err)
 	}
 }

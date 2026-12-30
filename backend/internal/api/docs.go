@@ -47,6 +47,9 @@ func (s *Server) exporterOf(id string) (document.Exporter, bool) {
 	return e, ok
 }
 
+// Word is written here, without any program, so it is open to guests.
+var _ = registerTool(Tool{ID: "convert/docx", Access: Guests, serve: (*Server).convert})
+
 // convert creates a document from a PDF: POST /api/pdfs/{id}/convert?to=docx.
 // The PDF is only read.
 func (s *Server) convert(w http.ResponseWriter, r *http.Request, id string) {

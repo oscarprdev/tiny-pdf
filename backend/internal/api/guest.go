@@ -16,6 +16,7 @@ import (
 
 	"tinypdf/internal/auth"
 	"tinypdf/internal/document"
+	"tinypdf/internal/native"
 	"tinypdf/internal/pdf"
 	"tinypdf/internal/save"
 	"tinypdf/internal/storage"
@@ -31,6 +32,9 @@ import (
 //   method, path   the request to run, under /api/pdfs or /api/docs
 //   body           its body, if it has one
 //   file:<key>     the stored files it reads, by their storage keys
+//
+// A request to a tool that runs programs also names it in the address,
+// ?tool=<id>, so it is let in and queued as what it is before it is read.
 //
 // A request that fails answers its own status and error. Otherwise the answer
 // is multipart/form-data: "result" (the response), a "file:<key>" for every
@@ -57,8 +61,18 @@ func (s *Server) guest(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusMethodNotAllowed, "use POST")
 		return
 	}
+	tool, runner, slots := r.URL.Query().Get("tool"), s.guestRunner, s.guests
+	if tool != "" {
+		t := s.toolFor(w, r.Method, tool, true)
+		if t == nil {
+			return
+		}
+		if t.native() {
+			runner, slots = s.guestTools, s.guestToolIn
+		}
+	}
 	// The slot comes first, so the memory held by requests stays bounded.
-	leave, err := s.guests.enter(s.client(r))
+	leave, err := slots.enter(s.client(r))
 	switch {
 	case errors.Is(err, errCallerFull):
 		fail(w, http.StatusTooManyRequests, "You already have requests running. Wait for one to finish.")
@@ -79,7 +93,7 @@ func (s *Server) guest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, err := s.guestRunner.Run(r.Context(), r.Header.Get("Content-Type"), body)
+	res, err := runner.Run(r.Context(), GuestRequest{r.Header.Get("Content-Type"), tool, body})
 	switch {
 	case errors.Is(err, errWorkerBusy):
 		fail(w, http.StatusServiceUnavailable, guestBusy)
@@ -99,14 +113,14 @@ func (s *Server) guest(w http.ResponseWriter, r *http.Request) {
 }
 
 // runGuestJob works on one guest request, wherever it runs.
-func runGuestJob(ctx context.Context, contentType string, body []byte, exporters map[string]document.Exporter) GuestReply {
+func runGuestJob(ctx context.Context, req GuestRequest, exporters map[string]document.Exporter, runner native.Runner) GuestReply {
 	res := &buffer{header: http.Header{}, status: http.StatusOK}
-	guestJob(ctx, res, contentType, body, exporters)
+	guestJob(ctx, res, req, exporters, runner)
 	return GuestReply{res.status, res.header.Get("Content-Type"), res.body.Bytes()}
 }
 
-func guestJob(ctx context.Context, w *buffer, contentType string, body []byte, exporters map[string]document.Exporter) {
-	in, status, msg := readGuestInput(contentType, body)
+func guestJob(ctx context.Context, w *buffer, req GuestRequest, exporters map[string]document.Exporter, runner native.Runner) {
+	in, status, msg := readGuestInput(req.ContentType, req.Body)
 	if status != 0 {
 		fail(w, status, msg)
 		return
@@ -120,15 +134,22 @@ func guestJob(ctx context.Context, w *buffer, contentType string, body []byte, e
 		}
 	}
 	inner, err := http.NewRequestWithContext(ctx, in.method, in.path, bytes.NewReader(in.body))
-	if err != nil || !(under(inner.URL.Path, "/api/pdfs") || under(inner.URL.Path, "/api/docs")) {
+	if err != nil || !(under(inner.URL.Path, "/api/pdfs") || under(inner.URL.Path, "/api/docs") || under(inner.URL.Path, "/api/tools")) {
 		fail(w, http.StatusBadRequest, "invalid request")
 		return
 	}
 	// A server of its own: its own locks, no real storage, no bucket, and no
 	// admin mark on the request.
 	throwaway := &Server{store: storage.PerOwner(mem), auth: auth.Open{}, exporters: exporters, saver: save.Off{},
-		recent: map[string]recentUpload{}, isGuest: true}
+		recent: map[string]recentUpload{}, runner: runner, isGuest: true}
 	throwaway.pdfWorker = inProcessPDF{throwaway} // this is the worker already
+	throwaway.toolWorker = throwaway.pdfWorker
+	// It has to be the tool it was let in for, or none that needs letting in.
+	_, tool, _ := toolPath(inner)
+	if t := registry[tool]; req.Tool != "" && req.Tool != tool || req.Tool == "" && t.native() && t.Access == Guests {
+		fail(w, http.StatusBadRequest, "invalid request")
+		return
+	}
 	res := &buffer{header: http.Header{}, status: http.StatusOK}
 	throwaway.runGuest(res, inner)
 
