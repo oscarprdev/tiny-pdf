@@ -48,6 +48,8 @@ sudo apt-get install libreoffice-writer-nogui libreoffice-calc-nogui libreoffice
   fontconfig fonts-liberation fonts-dejavu-core fonts-crosextra-carlito fonts-crosextra-caladea fonts-noto-core
 ```
 
+Protect needs qpdf 11.7 or later. The image takes it from Debian trixie; the package of an older release of a distribution may be earlier than that, so check with `qpdf --version`.
+
 Programs are looked for in `/usr/bin`, `/usr/local/bin` and `/opt/homebrew/bin`, and LibreOffice in `/usr/lib/libreoffice`, `/opt/libreoffice`, `/usr/bin` and `/Applications`, never through `PATH`. They run in a sandbox: macOS’s `sandbox-exec`, or on Linux (amd64 or arm64) seccomp together with a user of its own (the server runs as root) or Landlock (kernel 5.19 or later). Where no sandbox can be made, as on any other system, the server logs “the tools that need a program are off” and runs none.
 
 `make test` skips the tests that need a program you don’t have. The CI job `image` runs them all in the Docker image.
@@ -180,7 +182,7 @@ Below `lg` (1024 px) the sidebar shrinks to icons, with a label on hover and foc
 | Watermark | Yes | none | 500 | 45 s / 25 s |
 | OCR | No | Poppler, Tesseract | 500, of which 20 without text | 4 min |
 
-A tool takes a PDF of up to 50 MB, and what is sent with a request is at most 25 MB. Each tool has its own section below, and [Limits](#limits) has those shared by all.
+A tool takes a PDF of up to 50 MB. Signed in, the PDF is already on the server and the request carries the options, or the file to turn into a PDF, in at most 25 MB. A guest’s request carries the files along with the options, in at most 64 MB. Each tool has its own section below, and [Limits](#limits) has those shared by all.
 
 ### Overview
 
@@ -292,8 +294,8 @@ It is `POST /api/pdfs/{id}/tools/ocr` with `{"languages": ["eng", "spa"]}` (Engl
 - **Limits:** 20 pages without text at a time, in a PDF of up to 500 pages and 50 MB (the new one too). Pages are read at 300 dots per inch, fewer for a very large page, and one over 50 inches on a side is refused. So is a PDF whose pages unpack to more than 512 MB of content together, here and when making slides. Each step on a page gets 90 seconds and the whole request 4 minutes. A slow server or dense pages can run out of that time: split the PDF first.
 - **Signed PDFs:** the new file doesn’t carry a valid signature, so it asks first. See [Signed PDFs](#signed-pdfs).
 - **Accuracy** depends on the scan: turned, faint or handwritten text is often read badly or not at all.
-- **Word and HTML** made from the new PDF have the recognized text instead of the picture of the page. **Slides** keep the page as it looks and leave the hidden text out.
-- **In the app**, the page view draws JPEG and lossless (Flate) pictures only. A scan stored another way, like fax or JBIG2, shows as a blank page there with its text still selectable; other PDF readers show it.
+- **Word and HTML** made from the new PDF have the recognized text. A picture that covers at least 85% of a page with text is left out of them, as it would only repeat the text; a smaller one, like a scan with wide margins or one cut into strips, stays along with the text. **Slides** keep the page as it looks and leave the hidden text out.
+- **In the app**, the page view draws JPEG pictures and most lossless (Flate) or uncompressed ones. It does not draw stencil masks (`ImageMask`), pictures written inside the page content, or other packings like fax or JBIG2, and some color spaces are drawn wrong or not at all. A scan stored in one of those ways shows as a blank page there with its text still selectable; other PDF readers show it.
 - **Searching** the library looks at file names, not at the text inside them.
 
 ## How it works
@@ -384,7 +386,7 @@ The limits “for one client” are counted by the caller’s address (its `/64`
 | --- | --- |
 | `CLIENT_IP_HEADER` | Header in which a proxy you trust puts the caller’s address. Empty: `X-Real-IP` on Railway (when `RAILWAY_ENVIRONMENT_NAME` is set), else the address of the connection and no header is believed |
 
-Railway documents `X-Real-IP` as the client’s address but does not say that a value the client sends is overwritten, so every per-client limit also has a limit for everyone together.
+That `X-Real-IP` holds the client’s address, and not a value the client sent, is behaviour of Railway’s proxy that nothing in this repo can check, so every per-client limit also has a limit for everyone together.
 
 ### Guest requests
 
@@ -408,7 +410,7 @@ A request that fails answers its own status and `{"error"}`. Otherwise the answe
 - One user’s changes run one at a time and never wait for another user’s. The server holds the bodies of at most six signed-in uploads or changes at once, two for one user (`503`).
 - The tools that run a program have processes of their own, apart from those above. For signed-in users two run at a time, one per user; a request waits up to 30 seconds for one (`503`) and gets the time of its tool and 30 seconds more. Guests share one, hold two requests at once (`503`), one for one client (`429`), and get at most a minute.
 - One run of a program may use 512 MB of memory and write 100 MB, and LibreOffice 1 GB; for a guest, 512 MB and 64 MB. Each runs in a folder of its own under `/tmp`, which is removed afterwards, and is stopped if less than 256 MB of disk would be left.
-- Transfers must keep moving, or the connection is cut. A guest’s request: never silent for 15 seconds, at least 64 KB/s on average after the first 10, and done in 5 minutes. A signed-in upload or change: the same with 32 KB/s and 10 minutes. A reply: never stuck for a minute, at least 32 KB/s, and done in 12 minutes. A proxy in front has limits of its own (Railway wants an upload finished within 5 minutes).
+- Transfers must keep moving, or the connection is cut. A guest’s request: never silent for 15 seconds, at least 64 KB/s on average after the first 10, and done in 5 minutes. A signed-in upload or change: the same with 32 KB/s and 10 minutes. A reply: never stuck for a minute, at least 32 KB/s, and done in 12 minutes. A proxy in front, like Railway’s, has limits of its own that this repo neither sets nor can check: look up how long yours lets an upload take.
 - The server takes 512 connections at once, gives up on request headers after 10 seconds and on an idle connection after 90, and no request is read or answered for longer than 12 minutes.
 - Worst-case memory is about 1.5 GB for guests (four requests of 64 MB with their replies of 64 MB, plus two processes of 512 MB) and 1.7 GB for signed-in work (six bodies of 25 MB, plus two processes of 768 MB), a little more while a reply is being collected. The tools that run programs come on top: up to about 3.5 GB for two signed-in runs of LibreOffice (768 MB for each process and 1 GB for the program) and 1 GB for a guest’s. On top of that, signed-in downloads and pages are held while they are read: their time is limited, their number only by the connection limit.
 - A PDF the server writes (merge, combine, an edit) is at most 50 MB, and the files of one split at most 100 MB together (`413`). A file already past that stays readable, renamable and deletable. A split range or a combined PDF can be named only once.

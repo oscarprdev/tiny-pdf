@@ -12,7 +12,7 @@ The shared demo account is gone from the app, but it may still exist in Auth Man
 
 ## Railway
 
-1. **Create the project**: “New Project” → “Deploy from GitHub repo” → your `tiny-pdf` repository. Railway builds the Dockerfile.
+1. **Create the project**: “New Project” → “Deploy from GitHub repo” → your `tiny-pdf` repository. `railway.json` tells Railway to build the Dockerfile.
 
 2. **Add Postgres** to the project (“New” → “Database” → “PostgreSQL”).
 
@@ -31,9 +31,9 @@ The shared demo account is gone from the app, but it may still exist in Auth Man
 
 4. **Set up Auth Manager**: register the app with `https://tiny-pdf-production.up.railway.app` as an origin. For admins, define a role called `admin` for tiny-pdf (under **Roles**) and give it to your user's membership.
 
-5. **Deploy**. Railway deploys on every push to `main`. The log should say `listening on :8080 (storage postgres)`. If it says `local development mode`, a variable is missing.
+5. **Deploy**. Whether a push to `main` deploys by itself is a setting of the Railway service that nothing in this repo sets: check it there. The log should say `listening on :8080 (storage postgres)`. If it says `local development mode`, a variable is missing.
 
-Railway’s proxy gives the client’s address in `X-Real-IP`, which the per-client limits use with nothing to set. See “Client addresses” in the README.
+On Railway the per-client limits take the client’s address from `X-Real-IP`, with nothing to set. That Railway’s proxy puts the right address there is its behaviour, which nothing in this repo can check. See “Client addresses” in the README.
 
 ## What the image needs
 
