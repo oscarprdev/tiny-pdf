@@ -12,6 +12,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -765,6 +766,96 @@ func TestWatermarkBoundsTheStreamsOfOnePage(t *testing.T) {
 	_, err := mustOpen(t, src).Watermark(context.Background(), textStamp(t, "x"), middle, 50<<20)
 	if !errors.Is(err, ErrTooMuchToMark) {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// misplaced moves where the table of a file from buildPDF says an object is.
+func misplaced(t *testing.T, data []byte, num int) []byte {
+	t.Helper()
+	out := bytes.Clone(data)
+	table := bytes.LastIndex(out, []byte("\nxref\n")) + len("\nxref\n")
+	at := table + bytes.IndexByte(out[table:], '\n') + 1 + 20*num
+	off, err := strconv.Atoi(string(out[at : at+10]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	copy(out[at:], fmt.Sprintf("%010d", off+3))
+	return out
+}
+
+// What the file says it has and can't be read would be missing from the new one.
+func TestWatermarkRefusesWhatItWouldLose(t *testing.T) {
+	doc := func(page string, rest ...string) []byte {
+		return buildPDF("", append([]string{
+			"<< /Type /Catalog /Pages 2 0 R >>",
+			"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+			"<< /Type /Page /Parent 2 0 R " + page + " >>",
+		}, rest...)...)
+	}
+	body := streamObj("", "0 0 1 1 re f")
+	tests := map[string][]byte{
+		"a content stream":        misplaced(t, doc("/Contents 4 0 R", body), 4),
+		"one of the streams":      misplaced(t, doc("/Contents [4 0 R 5 0 R]", body, body), 5),
+		"the list of streams":     misplaced(t, doc("/Contents 4 0 R", "[5 0 R]", body), 4),
+		"the resources":           misplaced(t, doc("/Contents 4 0 R /Resources 5 0 R", body, "<< >>"), 5),
+		"a font":                  misplaced(t, doc("/Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >>", body, "<< /Type /Font >>"), 5),
+		"a picture":               misplaced(t, doc("/Contents 4 0 R /Resources << /XObject << /I 5 0 R >> >>", body, body), 5),
+		"an annotation":           misplaced(t, doc("/Annots [4 0 R]", "<< /Subtype /Square >>"), 4),
+		"how a stream is packed":  misplaced(t, doc("/Contents [4 0 R 4 0 R]", streamObj("/Filter 5 0 R", "x"), "/FlateDecode"), 5),
+		"a stream without a body": doc("/Contents 4 0 R", "<< /Length 3 >>"),
+		"a number for a stream":   doc("/Contents [4 0 R]", "7"),
+		"a number in the list":    doc("/Contents [7]"),
+	}
+	for name, src := range tests {
+		t.Run(name, func(t *testing.T) {
+			_, err := mustOpen(t, src).Watermark(context.Background(), textStamp(t, "x"), middle, 50<<20)
+			if !errors.Is(err, ErrUnmarkable) {
+				t.Errorf("err = %v", err)
+			}
+		})
+	}
+}
+
+func TestWatermarkSkipsContentThatIsNotThere(t *testing.T) {
+	src := buildPDF("",
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /Contents [99 0 R null 5 0 R 4 0 R] >>",
+		streamObj("", "0 0 1 1 re f"),
+		"null",
+	)
+	d := mustOpen(t, watermarked(t, src, textStamp(t, "x"), middle))
+	_, form := wrapped(t, d, 0)
+	if data, err := d.decode(form); err != nil || string(data) != "0 0 1 1 re f" {
+		t.Errorf("the form holds %q, %v", data, err)
+	}
+}
+
+// New objects must not become what a reference to nothing points at.
+func TestWatermarkLeavesUndefinedReferencesUndefined(t *testing.T) {
+	src := buildPDF("/Info 8 0 R",
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Annots 5 0 R /Resources << /XObject << /Gone 6 0 R /Far 4000000 0 R >> /Font 7 0 R >> >>",
+		streamObj("", "/Gone Do"),
+	)
+	out := watermarked(t, src, textStamp(t, "x"), middle)
+	d := mustOpen(t, out)
+	_, form := wrapped(t, d, 0)
+	xobjects := d.dict(d.dict(form.Dict["Resources"])["XObject"])
+	for name, o := range map[string]Object{
+		"the annotations": d.pages()[0].dict["Annots"],
+		"a form":          xobjects["Gone"],
+		"a far number":    xobjects["Far"],
+		"the fonts":       d.dict(form.Dict["Resources"])["Font"],
+		"the information": d.trailer["Info"],
+	} {
+		if got := d.Resolve(o); got != nil {
+			t.Errorf("%s: now %v", name, got)
+		}
+	}
+	if len(out) > 4<<10 {
+		t.Errorf("%d bytes", len(out))
 	}
 }
 

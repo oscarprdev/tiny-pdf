@@ -36,7 +36,8 @@ var (
 	ErrPictureBroken = errors.New("pdf: the picture is damaged")
 	ErrPictureScans  = errors.New("pdf: the picture has too many scans")
 
-	// ErrUnmarkable is returned when a page can't be taken as a whole.
+	// ErrUnmarkable is returned when a page can't be taken as a whole, or when
+	// part of the document can't be read and would be lost.
 	ErrUnmarkable = errors.New("pdf: the pages cannot be watermarked")
 	// ErrTooMuchToMark is returned when the pages draw too much to go through.
 	ErrTooMuchToMark = errors.New("pdf: the pages have too much to watermark")
@@ -368,6 +369,7 @@ type watermarker struct {
 	image     Ref
 	font      Ref
 	state     Ref
+	taken     map[int]bool // numbers the document refers to, defined or not
 	forms     map[[sha256.Size]byte]markedForm
 	resources map[uintptr]Ref // resources written in the page tree, given a number
 	tails     map[string]Ref  // what pages draw themselves, shared when the same
@@ -383,7 +385,11 @@ type markedForm struct {
 // Watermark returns a new PDF with the stamp on every page, of at most limit
 // bytes. The document is only read.
 func (d *Doc) Watermark(ctx context.Context, stamp Stamp, p Placement, limit int) ([]byte, error) {
-	m := &watermarker{d: d, u: d.newUpdate(), stamp: stamp, p: p, limit: limit,
+	taken, err := d.referenced(ctx)
+	if err != nil {
+		return nil, err
+	}
+	m := &watermarker{d: d, u: d.newUpdate(), stamp: stamp, p: p, limit: limit, taken: taken,
 		forms: map[[sha256.Size]byte]markedForm{}, resources: map[uintptr]Ref{}, tails: map[string]Ref{}}
 	// New objects go right after the ones there are, whatever /Size claims.
 	m.u.next = 1
@@ -415,14 +421,65 @@ func (d *Doc) Watermark(ctx context.Context, stamp Stamp, p Placement, limit int
 	return d.rewrite(m.u.objs, limit)
 }
 
+// referenced lists every number the document refers to. An object the file
+// lists and can't give would be missing from a new file, so a document that has
+// one in use is refused. Its information dictionary is no part of any page.
+func (d *Doc) referenced(ctx context.Context) (map[int]bool, error) {
+	seen := d.reachable()
+	info, _ := d.trailer["Info"].(Ref)
+	for n := range seen {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if n != info.Num && d.unreadable(n) {
+			return nil, ErrUnmarkable
+		}
+	}
+	return seen, nil
+}
+
+// unreadable tells whether the file lists an object as num and can't give it.
+// One that is free, not listed or null is not there to be read.
+func (d *Doc) unreadable(num int) bool {
+	if d.object(num) != nil {
+		return false
+	}
+	switch e := d.xref[num]; e.typ {
+	case 1:
+		n, _, o, err := d.parseIndirect(e.off)
+		return err != nil || n != num || o != nil
+	case 2:
+		s := d.loadObjStm(e.stm)
+		if s == nil {
+			return true
+		}
+		i := slices.Index(s.nums, num)
+		if i < 0 {
+			return true
+		}
+		o, err := (&parser{b: s.data, pos: s.offs[i]}).parse()
+		return err != nil || o != nil
+	}
+	return false
+}
+
+// add puts a new object in the file under a number nothing in the document
+// refers to, so that a reference to nothing stays one.
+func (m *watermarker) add(o Object) Ref {
+	for m.taken[m.u.next] {
+		m.u.next++
+	}
+	return m.u.add(o)
+}
+
 // addShared puts in the file what every page's mark shares.
 func (m *watermarker) addShared() {
 	alpha := tjNum(m.p.Opacity)
-	m.state = m.u.add(Dict{"Type": Name("ExtGState"), "ca": alpha, "CA": alpha,
+	m.state = m.add(Dict{"Type": Name("ExtGState"), "ca": alpha, "CA": alpha,
 		"BM": Name("Normal"), "SMask": Name("None"), "AIS": false})
 	pic := m.stamp.picture
 	if pic == nil {
-		m.font = m.u.add(Dict{"Type": Name("Font"), "Subtype": Name("Type1"), "BaseFont": Name("Helvetica"), "Encoding": Name("WinAnsiEncoding")})
+		m.font = m.add(Dict{"Type": Name("Font"), "Subtype": Name("Type1"), "BaseFont": Name("Helvetica"), "Encoding": Name("WinAnsiEncoding")})
 		return
 	}
 	object := func(space Name, samples []byte) *Stream {
@@ -438,9 +495,9 @@ func (m *watermarker) addShared() {
 	}
 	img := object(space, pic.color)
 	if pic.alpha != nil {
-		img.Dict["SMask"] = m.u.add(object("DeviceGray", pic.alpha))
+		img.Dict["SMask"] = m.add(object("DeviceGray", pic.alpha))
 	}
-	m.image = m.u.add(img)
+	m.image = m.add(img)
 }
 
 func (m *watermarker) page(pg page) error {
@@ -483,7 +540,7 @@ func (m *watermarker) page(pg page) error {
 
 	tail, ok := m.tails[draw.String()]
 	if !ok {
-		tail = m.u.add(flateStream(draw.Bytes()))
+		tail = m.add(flateStream(draw.Bytes()))
 		m.tails[draw.String()] = tail
 	}
 	pd["Contents"], pd["Resources"] = tail, res
@@ -509,9 +566,13 @@ func (m *watermarker) wrap(pg page, media [4]float64) (markedForm, error) {
 	var refs []Ref
 	var streams []*Stream
 	for _, o := range items {
-		if s, ok := d.Resolve(o).(*Stream); ok {
+		switch s := d.Resolve(o).(type) {
+		case *Stream:
 			r, _ := o.(Ref)
 			refs, streams = append(refs, r), append(streams, s)
+		case nil: // undefined or null, which draws nothing
+		default:
+			return markedForm{}, ErrUnmarkable
 		}
 	}
 	if len(streams) == 0 {
@@ -525,7 +586,7 @@ func (m *watermarker) wrap(pg page, media [4]float64) (markedForm, error) {
 		at := reflect.ValueOf(res).Pointer() // pages may share it from the tree
 		ref, ok := m.resources[at]
 		if !ok {
-			ref = m.u.add(res)
+			ref = m.add(res)
 			m.resources[at] = ref
 		}
 		resources = ref
@@ -591,7 +652,7 @@ func (m *watermarker) wrap(pg page, media [4]float64) (markedForm, error) {
 	if tagged {
 		copied.Dict["StructParents"] = tags
 	}
-	f := markedForm{ref: m.u.add(copied), open: open}
+	f := markedForm{ref: m.add(copied), open: open}
 	m.forms[key] = f
 	return f, nil
 }
@@ -676,5 +737,3 @@ func (m *watermarker) dropXFA() {
 		cat["AcroForm"] = form
 	}
 }
-
-var _ = slices.Sort[[]int]
