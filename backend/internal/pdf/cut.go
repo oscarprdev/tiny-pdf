@@ -36,6 +36,16 @@ func (pg page) view() (base matrix, w, h float64) {
 	return base, w, h
 }
 
+// LongestSide is the longest side any page has, as it is shown, in points.
+func (d *Doc) LongestSide() float64 {
+	longest := 0.0
+	for _, pg := range d.pages() {
+		_, w, h := pg.view()
+		longest = max(longest, w, h)
+	}
+	return longest
+}
+
 // invert returns the matrix that undoes m.
 func (m matrix) invert() matrix {
 	det := m[0]*m[3] - m[1]*m[2]

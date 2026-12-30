@@ -82,6 +82,9 @@ const (
 	usualToolTime  = 2 * time.Minute // for one that doesn't say
 	maxToolTime    = 4 * time.Minute // with the waits around it, still less than proxies allow
 	usualToolPages = 500
+	maxDrawnPages  = 100   // of a PDF turned into pictures or slides, which takes long
+	pictureDPI     = 150.0 // of the picture of a page
+	maxPictureSide = 5000  // its pixels; a larger page gets fewer dots per inch
 	// A tool that runs no program shares the processes that view and edit, and
 	// has to be done before pdfTimeout or guestTimeout ends them.
 	lightToolTime      = 45 * time.Second

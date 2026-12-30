@@ -5,7 +5,6 @@ package native_test
 import (
 	"archive/zip"
 	"bytes"
-	"context"
 	"errors"
 	"image"
 	"image/color"
@@ -13,16 +12,12 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
-	"syscall"
 	"testing"
-	"time"
 
 	"tinypdf/internal/native"
 	"tinypdf/internal/native/nativetest"
@@ -161,49 +156,6 @@ func linking(t *testing.T, link string) map[string][]byte {
 	return docs
 }
 
-const nobody = 65534
-
-// lend gives a folder of t.TempDir and files in it to the user that unshut runs as.
-func lend(t *testing.T, dir string, files ...string) {
-	t.Helper()
-	if err := os.Chmod(filepath.Dir(dir), 0o711); err != nil { // the way to it is root's
-		t.Fatal(err)
-	}
-	for _, name := range append(files, dir) {
-		if err := os.Chown(name, nobody, nobody); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
-// unshut converts a document with LibreOffice and no sandbox, to show that it
-// does ask for what the document links to.
-func unshut(t *testing.T, name string, data []byte) {
-	t.Helper()
-	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, name), data, 0o600)
-	var program string
-	for _, p := range (native.LibreOffice{}).Paths() {
-		if _, err := os.Stat(p); err == nil && program == "" {
-			program = p
-		}
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, program, "-env:UserInstallation=file://"+dir+"/profile", "--headless", "--convert-to", "pdf", "--outdir", dir, filepath.Join(dir, name))
-	cmd.Env = append(os.Environ(), "HOME="+dir, "SAL_USE_VCLPLUGIN=svp")
-	cmd.WaitDelay = time.Second // it may leave a child behind that holds its output
-	if os.Getuid() == 0 {
-		// As root it writes to the folders of the system, and leaves files there
-		// that keep it from starting for anybody else.
-		lend(t, dir, filepath.Join(dir, name))
-		cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: nobody, Gid: nobody}}
-	}
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("outside: %v %s", err, out)
-	}
-}
-
 func TestADocumentLoadsNothingFromTheNetwork(t *testing.T) {
 	s := nativetest.Sandbox(t, native.LibreOffice{})
 	var hits atomic.Int32
@@ -214,7 +166,7 @@ func TestADocumentLoadsNothingFromTheNetwork(t *testing.T) {
 	}))
 	defer srv.Close()
 	docs := linking(t, srv.URL+"/dot.png")
-	unshut(t, "img.html", docs["img.html"])
+	nativetest.Unshut(t, "img.html", docs["img.html"])
 	if hits.Load() == 0 {
 		t.Fatal("not even asked for outside, so this proves nothing")
 	}
