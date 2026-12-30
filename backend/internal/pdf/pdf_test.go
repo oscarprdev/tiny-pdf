@@ -118,6 +118,22 @@ func TestRejectsEncryptedAndJunk(t *testing.T) {
 	if _, err := Open(enc); err != ErrEncrypted {
 		t.Errorf("want ErrEncrypted, got %v", err)
 	}
+	// Rebuilt by scanning, and still known to be encrypted.
+	stream := []byte("%PDF-1.7\n1 0 obj <</Type/Catalog/Pages 2 0 R>>\nendobj\n2 0 obj <</Type/Pages/Kids[]/Count 0>>\nendobj\n" +
+		"3 0 obj <</Type/XRef/Root 1 0 R/Encrypt 4 0 R/W[1 1 1]/Size 4/Length 1>>\nstream\nx\nendstream\nendobj\n")
+	for name, data := range map[string][]byte{
+		"a table, no startxref":                  bytes.Replace(enc, []byte("startxref"), []byte("startxxxx"), 1),
+		"a table, no startxref, no catalog":      bytes.Replace(bytes.Replace(enc, []byte("startxref"), []byte("startxxxx"), 1), []byte("/Root 1 0 R"), []byte("/Root 999 0 R"), 1),
+		"a stream, no startxref":                 stream,
+		"a stream, startxref in the wrong place": append(bytes.Clone(stream), "startxref\n5\n%%EOF\n"...),
+	} {
+		if _, err := Open(data); err != ErrEncrypted {
+			t.Errorf("%s: want ErrEncrypted, got %v", name, err)
+		}
+	}
+	if _, err := Open(bytes.Replace(stream, []byte("/Encrypt 4 0 R"), nil, 1)); err != nil {
+		t.Errorf("the same stream, not encrypted: %v", err)
+	}
 	// The catalog can't be resolved, as when it is in an encrypted object stream.
 	hidden := bytes.Replace(Sample(false), []byte("/Root 1 0 R"), []byte("/Root 999 0 R /Encrypt << >>"), 1)
 	for name, data := range map[string][]byte{

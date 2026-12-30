@@ -60,9 +60,6 @@ func Open(data []byte) (*Doc, error) {
 			return nil, err
 		}
 	}
-	if _, ok := d.trailer["Encrypt"]; ok {
-		return nil, ErrEncrypted
-	}
 	return d, nil
 }
 
@@ -378,8 +375,13 @@ func (d *Doc) reconstruct() error {
 		nums = append(nums, n)
 	}
 	sort.Ints(nums)
+	encrypted := false
 	for _, n := range nums { // objects living inside object streams
-		if s, ok := d.object(n).(*Stream); ok && s.Dict["Type"] == Name("ObjStm") {
+		s, ok := d.object(n).(*Stream)
+		if ok && s.Dict["Type"] == Name("XRef") && s.Dict["Encrypt"] != nil {
+			encrypted = true // the dictionary of this stream is the trailer
+		}
+		if ok && s.Dict["Type"] == Name("ObjStm") {
 			if os := d.loadObjStm(n); os != nil {
 				for i, on := range os.nums {
 					if _, exists := d.xref[on]; !exists && on >= 0 && on <= maxObjectNum {
@@ -394,6 +396,9 @@ func (d *Doc) reconstruct() error {
 		if t, err := p.parse(); err == nil {
 			d.trailer, _ = t.(Dict)
 		}
+	}
+	if encrypted || d.trailer["Encrypt"] != nil {
+		return ErrEncrypted // before a new trailer is made up, which wouldn't say so
 	}
 	if d.dict(d.trailer["Root"]) == nil {
 		for _, n := range nums {
