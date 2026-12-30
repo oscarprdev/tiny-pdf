@@ -1,4 +1,5 @@
+import { Stamp } from "lucide-react";
 import type { Tool } from "@/lib/tools";
+import { WatermarkPanel } from "./watermark-panel";
 
-// The watermark feature fills this in.
-export const tool: Tool | null = null;
+export const tool: Tool | null = { id: "watermark", label: "Watermark", icon: Stamp, Panel: WatermarkPanel, backend: "watermark" };

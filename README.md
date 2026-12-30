@@ -1,6 +1,6 @@
 # tiny-pdf
 
-A tiny PDF platform. Upload PDFs, find them in a grid, open one to read it and download it, convert it to a Word document, organize its pages, split it into new PDFs, merge PDFs into a new one, and protect one with a password.
+A tiny PDF platform. Upload PDFs, find them in a grid, open one to read it and download it, convert it to a Word document, organize its pages, split it into new PDFs, merge PDFs into a new one, protect one with a password, and watermark its pages.
 
 - `frontend/`: Next.js (App Router, React 19) with Tailwind and lucide icons, built as a static export. Dark mode only.
 - `backend/`: Go standard library, plus `github.com/lib/pq` for Postgres. Keeps files in Postgres, or in `backend/data/` when `DATABASE_URL` is not set.
@@ -26,7 +26,7 @@ The dev server listens on `127.0.0.1` only: it forwards `/api` to the backend, s
 | | Guest (not signed in) | Signed-in user | Admin |
 | --- | --- | --- | --- |
 | Upload, open, download, rename, delete | Yes | Yes | Yes |
-| Convert, organize, split, merge, protect, edit documents | Yes | Yes | Yes |
+| Convert, organize, split, merge, protect, watermark, edit documents | Yes | Yes | Yes |
 | Where the files are | In their browser (IndexedDB) | Postgres, only their own | Postgres, only their own |
 | Save a copy to the bucket | No | No | Yes |
 
@@ -122,7 +122,7 @@ The screen has three columns:
 
 | Where | What it is for |
 | --- | --- |
-| **Sidebar** (left) | **Overview**, and the **Tools** (Convert, Organize, Split, Merge, Protect). The tools are greyed out until a PDF is open |
+| **Sidebar** (left) | **Overview**, and the **Tools** (Convert, Organize, Split, Merge, Protect, Watermark). The tools are greyed out until a PDF is open |
 | **Main view** | The overview, or the PDF that is open |
 | **Details** (right) | The options of the chosen tool. Closed on the overview and until a tool is chosen |
 
@@ -185,6 +185,15 @@ With a PDF open, **Protect** in the sidebar opens the right panel. It makes a **
 - A password takes up to 127 bytes. Passwords are neither stored nor logged, so a forgotten one can’t be recovered. Characters that PDF readers may read differently are turned down by the page.
 - The app shows the new PDF as protected, without its pages: it can be downloaded, renamed and deleted. Removing protection is not offered.
 - The file is rewritten, so a digital signature it had no longer validates in the copy.
+
+### Watermark
+
+With a PDF open, **Watermark** in the sidebar makes a **new PDF** (`report-watermarked.pdf`) with a mark on every page; the PDF is never changed, and guests can use it too. Choose a line of text or a picture, one of nine places, its size (of the page’s width), opacity and rotation. A mark that would not fit on a page is made smaller. It is placed on the page as it is shown, turned or cropped.
+
+- **Text** is one line of up to 100 characters in gray Helvetica, kept as text. What that font can’t write (Greek, Cyrillic, CJK, Arabic, emoji and so on) is drawn by your browser and added as a picture instead, which can’t be searched or selected.
+- **Pictures** are PNG or JPEG, up to 2 MB, 4096 pixels a side and 4 megapixels. Transparency is kept.
+- **Limits:** PDFs of up to 500 pages, and the new one stays within 50 MB. Encrypted PDFs are refused.
+- **In the new PDF**, comments and form fields are drawn over the mark, as over the rest of the page. Digital signatures do not verify, accessibility tags may not carry over, XFA is dropped, and the text that was on the pages can no longer be changed with the text-edit API.
 
 ## How it works
 
