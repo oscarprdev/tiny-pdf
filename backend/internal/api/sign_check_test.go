@@ -3,11 +3,13 @@ package api
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -309,5 +311,54 @@ func TestSignCheckWithPDFSig(t *testing.T) {
 	var guest checkAnswer
 	if err := json.Unmarshal(out.result, &guest); err != nil || len(guest.Info.Signatures) != 1 || guest.Info.Signatures[0].Integrity != "intact" || len(out.files) != 0 {
 		t.Errorf("guest = %s", out.result)
+	}
+}
+
+// carrying is a PDF whose signature, over all of it but itself, holds cms.
+func carrying(subFilter string, cms []byte) []byte {
+	blank := "[" + strings.Repeat(" ", 40) + "]"
+	held := "<" + hex.EncodeToString(cms) + strings.Repeat("00", 64) + ">"
+	data := classic(
+		"<< /Type /Catalog /Pages 2 0 R /AcroForm << /SigFlags 3 /Fields [4 0 R] >> >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [4 0 R] >>",
+		"<< /Type /Annot /Subtype /Widget /Rect [0 0 0 0] /FT /Sig /T (s) /V 5 0 R >>",
+		"<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /"+subFilter+" /ByteRange "+blank+" /Contents "+held+" >>",
+	)
+	open := bytes.Index(data, []byte(held))
+	end := open + len(held)
+	ranges := fmt.Sprintf("[0 %d %d %d]", open, end, len(data)-end)
+	return bytes.Replace(data, []byte(blank), []byte(ranges+strings.Repeat(" ", len(blank)-len(ranges))), 1)
+}
+
+// A signature that is good in itself, but over something else, says nothing of
+// the PDF it is put in. The CMS files in testdata were signed once, with a key
+// that was thrown away, over a line of text (“attached” carries it, “sha1” its
+// SHA-1), with and without signed attributes.
+func TestASignatureOverSomethingElseIsNeverIntact(t *testing.T) {
+	sandbox := nativetest.Sandbox(t, native.Certutil{}, native.PDFSig{})
+	s := New(testStore(t), "", signIn(t))
+	s.WithTools(sandbox, s.pdfWorker, s.guestTools)
+	c := as(t, s, "cab-check")
+	files, err := filepath.Glob("testdata/cms-*.der")
+	if err != nil || len(files) != 6 {
+		t.Fatalf("testdata: %v, %v", files, err)
+	}
+	for _, file := range files {
+		cms, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, subFilter := range []string{"adbe.pkcs7.detached", "ETSI.CAdES.detached", "adbe.pkcs7.sha1"} {
+			t.Run(strings.TrimSuffix(filepath.Base(file), ".der")+" "+subFilter, func(t *testing.T) {
+				c := client{t, c.url}
+				got := askCheck(t, c, uploadPDF(t, c, carrying(subFilter, cms))).Info.Signatures
+				// changedAfter false: the ranges are right, so only what they are
+				// signed with is wrong.
+				if len(got) != 1 || got[0].ChangedAfter == nil || *got[0].ChangedAfter || got[0].Integrity == "intact" {
+					t.Errorf("signatures = %+v", got)
+				}
+			})
+		}
 	}
 }
