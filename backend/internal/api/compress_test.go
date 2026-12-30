@@ -103,32 +103,32 @@ func classic(objs ...string) []byte {
 }
 
 func TestCompressMakesASmallerPDF(t *testing.T) {
-	for _, code := range []int{0, 3} { // 3: qpdf did it, with a warning
-		t.Run(fmt.Sprint("exit ", code), func(t *testing.T) {
-			var job native.Job
-			c, _ := compressServer(t, fakeQPDF{out: pdf.Sample(false), code: code, job: &job}, "cora-compress")
-			data := bloated()
-			id := uploadPDF(t, c, data)
+	var job native.Job
+	c, _ := compressServer(t, fakeQPDF{out: pdf.Sample(false), job: &job}, "cora-compress")
+	data := bloated()
+	id := uploadPDF(t, c, data)
 
-			out := askCompress(t, c, id, http.StatusCreated)
-			if len(out.Files) != 1 || out.Files[0].Name != "a-compressed.pdf" {
-				t.Fatalf("files = %+v", out.Files)
-			}
-			if out.Info.Before != len(data) || out.Info.After != len(pdf.Sample(false)) || out.Info.Images != 0 {
-				t.Errorf("info = %+v", out.Info)
-			}
-			if got := c.call("GET", "/api/pdfs/"+id, nil, http.StatusOK); !bytes.Equal(got, data) {
-				t.Error("the original changed")
-			}
-			if !bytes.Equal(job.Files["a.pdf"], data) {
-				t.Error("qpdf did not get the file")
-			}
-			for _, arg := range []string{"--object-streams=generate", "--recompress-flate", "in/a.pdf", "out/a.pdf"} {
-				if !slices.Contains(job.Args, arg) {
-					t.Errorf("args %q are missing %s", job.Args, arg)
-				}
-			}
-		})
+	out := askCompress(t, c, id, http.StatusCreated)
+	if len(out.Files) != 1 || out.Files[0].Name != "a-compressed.pdf" {
+		t.Fatalf("files = %+v", out.Files)
+	}
+	if out.Info.Before != len(data) || out.Info.After != len(pdf.Sample(false)) || out.Info.Images != 0 {
+		t.Errorf("info = %+v", out.Info)
+	}
+	if got := c.call("GET", "/api/pdfs/"+id, nil, http.StatusOK); !bytes.Equal(got, data) {
+		t.Error("the original changed")
+	}
+	if !bytes.Equal(job.Files["a.pdf"], data) {
+		t.Error("qpdf did not get the file")
+	}
+	for _, arg := range []string{"--object-streams=generate", "--recompress-flate", "in/a.pdf", "out/a.pdf"} {
+		if !slices.Contains(job.Args, arg) {
+			t.Errorf("args %q are missing %s", job.Args, arg)
+		}
+	}
+	// The time of the tool, not the shorter one a program gets by default.
+	if job.Limits.Time != usualToolTime {
+		t.Errorf("qpdf may take %v, want %v", job.Limits.Time, usualToolTime)
 	}
 }
 
@@ -160,6 +160,7 @@ func TestCompressStoresNothingItCannotTrust(t *testing.T) {
 		{"nothing written", fakeQPDF{}},
 		{"not a PDF", fakeQPDF{out: []byte("%PDF-1.7 and nothing else")}},
 		{"pages lost", fakeQPDF{out: twoPages(t)}},
+		{"a warning about the file", fakeQPDF{out: pdf.Sample(false), code: 3}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -192,6 +193,15 @@ func twoPages(t *testing.T) []byte {
 	return two
 }
 
+func TestCompressSaysWhyItRefusesADamagedPDF(t *testing.T) {
+	c, _ := compressServer(t, fakeQPDF{out: pdf.Sample(false), code: 3}, "cade-compress")
+	id := uploadPDF(t, c, bloated())
+	body := c.call("POST", "/api/pdfs/"+id+"/tools/compress", nil, http.StatusUnprocessableEntity)
+	if !strings.Contains(string(body), "has errors") {
+		t.Errorf("answer = %s", body)
+	}
+}
+
 func TestCompressRefusesASignedPDF(t *testing.T) {
 	signed := classic(
 		"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>",
@@ -215,10 +225,21 @@ func TestCompressIsOpenToGuests(t *testing.T) {
 		s.ServeHTTP(w, r)
 	}))
 	defer srv.Close()
-	files := map[string][]byte{"1-a.pdf": bloated()}
-	got := asGuest(t, srv.URL, "POST", "/api/pdfs/1-a.pdf/tools/compress", nil, files, http.StatusOK)
-	if !strings.Contains(string(got.result), "a-compressed.pdf") {
-		t.Errorf("result = %s", got.result)
+	data := bloated()
+	got := asGuest(t, srv.URL, "POST", "/api/pdfs/1-a.pdf/tools/compress", nil, map[string][]byte{"1-a.pdf": data}, http.StatusOK)
+	var out compressAnswer
+	if err := json.Unmarshal(got.result, &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Files) != 1 || out.Files[0].Name != "a-compressed.pdf" {
+		t.Fatalf("result = %s", got.result)
+	}
+	if out.Info.Before != len(data) || out.Info.After != len(pdf.Sample(false)) {
+		t.Errorf("info = %+v", out.Info)
+	}
+	// The browser keeps a guest's files, so the new one has to come back.
+	if !bytes.Equal(got.files[out.Files[0].ID], pdf.Sample(false)) {
+		t.Errorf("file %q was not sent back", out.Files[0].ID)
 	}
 
 	var health struct {
@@ -297,6 +318,62 @@ func text(t *testing.T, data []byte) string {
 	return b.String()
 }
 
+// worstBlock is the peak signal-to-noise ratio, in dB, of the 16 by 16 block
+// where two pictures of one size differ most.
+func worstBlock(a, b image.Image) float64 {
+	bounds := a.Bounds()
+	worst := math.Inf(1)
+	for top := 0; top < bounds.Dy(); top += 16 {
+		for left := 0; left < bounds.Dx(); left += 16 {
+			var sum, count float64
+			for y := top; y < min(top+16, bounds.Dy()); y++ {
+				for x := left; x < min(left+16, bounds.Dx()); x++ {
+					r1, g1, b1, _ := a.At(x, y).RGBA()
+					r2, g2, b2, _ := b.At(x, y).RGBA()
+					for _, d := range []float64{float64(r1>>8) - float64(r2>>8), float64(g1>>8) - float64(g2>>8), float64(b1>>8) - float64(b2>>8)} {
+						sum += d * d
+						count++
+					}
+				}
+			}
+			if sum > 0 {
+				worst = min(worst, 10*math.Log10(255*255*count/sum))
+			}
+		}
+	}
+	return worst
+}
+
+// checkPhoto looks at the one JPEG of made: still an RGB picture of the size it
+// had, and within the bound of the one it was.
+func checkPhoto(t *testing.T, made, photo []byte) {
+	t.Helper()
+	start := bytes.Index(made, []byte{0xff, 0xd8, 0xff})
+	if start < 0 {
+		t.Fatal("no JPEG in the result")
+	}
+	dict := string(made[max(0, bytes.LastIndex(made[:start], []byte(" obj"))):start])
+	for _, want := range []string{"/DeviceRGB", "/Width 800", "/Height 600", "/BitsPerComponent 8", "/DCTDecode"} {
+		if !strings.Contains(dict, want) {
+			t.Errorf("image dictionary %q is missing %s", dict, want)
+		}
+	}
+	after, err := jpeg.Decode(bytes.NewReader(made[start:]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := jpeg.Decode(bytes.NewReader(photo))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Bounds() != before.Bounds() || after.ColorModel() != before.ColorModel() {
+		t.Fatalf("picture went from %v to %v", before.Bounds(), after.Bounds())
+	}
+	if got := worstBlock(before, after); got < 35 {
+		t.Errorf("worst block = %.1f dB, want at least 35", got)
+	}
+}
+
 // With the real qpdf: run where it is installed, as in CI.
 func TestCompressWithQPDF(t *testing.T) {
 	sandbox := nativetest.Sandbox(t, native.QPDF{})
@@ -315,6 +392,8 @@ func TestCompressWithQPDF(t *testing.T) {
 	if got, want := text(t, made), text(t, data); got != want || !strings.Contains(got, "Text that stays") {
 		t.Errorf("text = %q, want %q", got, want)
 	}
+
+	checkPhoto(t, made, photo)
 
 	before, _ := pdf.Open(data)
 	after, err := pdf.Open(made)

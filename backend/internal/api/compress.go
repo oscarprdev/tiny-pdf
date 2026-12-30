@@ -28,7 +28,8 @@ type compression struct {
 }
 
 // What qpdf exits with when it did the work but had something to say about the
-// file.
+// file. It may have guessed at what is damaged, and nothing here could tell what
+// the copy lost, so there is none.
 const qpdfWarnings = 3
 
 var qpdfCompress = []string{
@@ -48,9 +49,18 @@ func compressPDF(ctx context.Context, in *ToolInput) (*ToolResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	res, err := in.Runner.Run(ctx, native.QPDF{}, native.Job{Args: qpdfCompress, Files: map[string][]byte{"a.pdf": data}})
+	res, err := in.Runner.Run(ctx, native.QPDF{}, native.Job{
+		Args:  qpdfCompress,
+		Files: map[string][]byte{"a.pdf": data},
+		// The time left to the tool, which ends ctx sooner, not the minute a
+		// program gets by default.
+		Limits: native.Limits{Time: usualToolTime},
+	})
 	var exit *native.ExitError
-	if err != nil && !(errors.As(err, &exit) && exit.Code == qpdfWarnings) {
+	if errors.As(err, &exit) && exit.Code == qpdfWarnings {
+		return nil, Refuse("This PDF has errors, so it can’t be compressed safely.")
+	}
+	if err != nil {
 		return nil, err
 	}
 	out := res.Files["a.pdf"]
