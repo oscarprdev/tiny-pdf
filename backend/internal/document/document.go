@@ -94,5 +94,9 @@ type Exporter interface {
 	Export(d *Document, images ImageSource) ([]byte, error)
 }
 
-// ErrEmpty is returned when there is nothing to write.
-var ErrEmpty = errors.New("document: nothing to write")
+var (
+	// ErrEmpty is returned when there is nothing to write.
+	ErrEmpty = errors.New("document: nothing to write")
+	// ErrTooLarge is returned when there is more than the format, or the caller, takes.
+	ErrTooLarge = errors.New("document: too large")
+)

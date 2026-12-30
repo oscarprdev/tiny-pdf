@@ -26,12 +26,14 @@ func privateRoutes(t *testing.T, s http.Handler, store storage.Storage, token st
 		t.Fatal(err)
 	}
 	version := c.history(file.ID)[0].ID
+	made := c.converted(file.ID, "html")
 	p, d := "/api/pdfs/"+file.ID, "/api/docs/"+doc.ID
 	v := p + "/history/" + version
 	return []string{
 		"/api/pdfs", p, p + "?download=1", p + "/fields", p + "/pages", p + "/images/5",
 		p + "/history", v, v + "/pages", v + "/images/5", v + "/changes",
 		"/api/docs", d, d + "/download", d + "/images/9.png",
+		"/api/files", "/api/files/" + made.ID,
 		"/api/me",
 	}
 }

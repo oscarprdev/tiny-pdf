@@ -1,6 +1,6 @@
 # tiny-pdf
 
-A tiny PDF platform. Upload PDFs, find them in a grid, open one to read it and download it, convert it to a Word document, organize its pages, split it into new PDFs, merge PDFs into a new one, protect one with a password, and watermark its pages.
+A tiny PDF platform. Upload PDFs, find them in a grid, open one to read it and download it, convert it to Word, Excel, PowerPoint, HTML or pictures (and those to PDF), organize its pages, split it into new PDFs, merge PDFs into a new one, protect one with a password, and watermark its pages.
 
 - `frontend/`: Next.js (App Router, React 19) with Tailwind and lucide icons, built as a static export. Dark mode only.
 - `backend/`: Go standard library, plus `github.com/lib/pq` for Postgres. Keeps files in Postgres, or in `backend/data/` when `DATABASE_URL` is not set.
@@ -26,7 +26,8 @@ The dev server listens on `127.0.0.1` only: it forwards `/api` to the backend, s
 | | Guest (not signed in) | Signed-in user | Admin |
 | --- | --- | --- | --- |
 | Upload, open, download, rename, delete | Yes | Yes | Yes |
-| Convert, organize, split, merge, protect, watermark, edit documents | Yes | Yes | Yes |
+| Convert a PDF to Word, organize, split, merge, protect, watermark, edit documents | Yes | Yes | Yes |
+| Every other conversion, from and to PDF | No | Yes | Yes |
 | Where the files are | In their browser (IndexedDB) | Postgres, only their own | Postgres, only their own |
 | Save a copy to the bucket | No | No | Yes |
 
@@ -36,7 +37,7 @@ The backend enforces this; the UI only follows. An **admin** is someone whose ro
 
 ## Storage
 
-Files (PDFs, converted documents and their pictures, versions) are kept in **Postgres** when `DATABASE_URL` is set, and on local disk (`DATA_DIR`) when it isn't. Each signed-in user has their own namespace, so nobody reaches another's files. Without sign-in there is a single local user.
+Files (PDFs, converted documents and their pictures, other converted files, versions) are kept in **Postgres** when `DATABASE_URL` is set, and on local disk (`DATA_DIR`) when it isn't. Each signed-in user has their own namespace, so nobody reaches another's files. Without sign-in there is a single local user.
 
 | Variable | Meaning |
 | --- | --- |
@@ -130,9 +131,9 @@ Below `lg` (1024 px) the sidebar shrinks to icons, with a label on hover and foc
 
 ### Overview
 
-A box to drop PDFs on, or to choose from your computer (they upload one after the other), and below it a grid of every file: the PDFs and the documents made from them. Search by name and sort by date, name or size above the grid. Click a file to open it.
+A box to drop files on, or to choose from your computer (one after the other), and below it a grid of every file: the PDFs and what was made from them. A PDF is kept as it is; a Word, Excel, PowerPoint, HTML, JPG or PNG file becomes a new PDF, and is not kept itself (see [Convert](#convert)). Search by name and sort by date, name or size above the grid. Click a PDF or a Word document to open it; any other file is downloaded.
 
-Each card has a **⋯** menu in its corner (on hover or focus): **Edit** gives the file a new name, **Delete** removes it after asking, and, for admins only, **Save** puts a copy (the PDF, or the document as `.docx`) at the root of your my-r2-bucket service under its name, after asking. A name that is already there asks again before replacing it. Save needs `BUCKET_URL` and `BUCKET_API_KEY`; without them it shows as “Not set up”.
+Each card has a **⋯** menu in its corner (on hover or focus): **Edit** gives the file a new name, **Delete** removes it after asking, and, for admins only, **Save** puts a copy (a document as `.docx`) at the root of your my-r2-bucket service under its name, after asking. A name that is already there asks again before replacing it. Save needs `BUCKET_URL` and `BUCKET_API_KEY`; without them it shows as “Not set up”.
 
 ### A PDF
 
@@ -142,9 +143,29 @@ The address is `/pdf?id=<id>`, so an open PDF can be reloaded or bookmarked. An 
 
 ### Convert
 
-With a PDF open, **Convert** in the sidebar opens the right panel: pick the format (Word, `.docx`) and press **Convert**. The result is a **new file** in the overview; the PDF is never changed. The panel then offers to open the new document or download it as a `.docx`.
+With a PDF open, **Convert** in the sidebar opens the right panel: pick a format and press **Convert**. The result is a **new file** in the overview; the PDF is never changed. A Word document can be edited here; the other files are only downloaded.
 
-A PDF only says where each piece of text goes, so the backend guesses the paragraphs from the lines (how far apart, how long, how big) and treats large text as headings. Pictures come along; page breaks, columns and tables do not (a table row becomes text separated by tabs). Scanned PDFs without a text layer give a document of pictures.
+| PDF to | What you get |
+| --- | --- |
+| **Word** `.docx` | Text, headings and pictures. Page breaks, columns and tables are lost (a table row becomes text separated by tabs) |
+| **Excel** `.xlsx` | Text in cells, a sheet for each page. The cells are guessed from where the text is, so text that wraps inside a cell takes several rows. Numbers become numbers only when they can be read one way: `1.234` stays text. No pictures |
+| **PowerPoint** `.pptx` | A slide for each page, with its pictures and with text that can be edited, a box for each line |
+| **HTML** `.html` | The same as Word, in one file with its pictures inside |
+| **JPG**, **PNG** | A picture of each page at 150 dpi. One very large page lowers that for all of them, so that no side passes 5000 pixels. Several pages come in a `.zip` |
+
+| To PDF | What to expect |
+| --- | --- |
+| `.docx`, `.xlsx`, `.pptx` | Laid out by LibreOffice, so it can differ a little from Microsoft Office. Fonts the server doesn't have are replaced |
+| `.html` | Text, tables, basic styles and the pictures embedded in the file. Scripts and linked files (styles, pictures, frames) are left out. It has to be in UTF-8 or Windows-1252 (Latin) |
+| `.jpg`, `.png` | One page in the shape of the picture. For several pictures in one PDF, merge the results |
+
+A PDF only says where each piece of text goes, so Word and HTML guess the paragraphs from the lines (how far apart, how long, how big) and treat large text as headings. A scanned PDF without a text layer gives pictures in Word and HTML, and nothing in Excel.
+
+- **Who:** PDF to Word is open to everyone. The rest needs a signed-in user, or an app without sign-in.
+- **Safety:** nothing a file links to is loaded, from the network or the server, and macros never run: a file that has them is refused. So are files with a password.
+- **Not taken:** `.doc`, `.xls`, `.ppt`, files with macros (`.docm`, `.xlsm`, `.pptm`), and WebP, HEIC, TIFF and GIF pictures.
+- **Limits:** 25 MB for a sent file and 50 MB for a result; 500 pages, or 100 to make slides or pictures; an Office file up to 250 MB unpacked; a JPG up to 100 megapixels, and a PNG up to 40 and 30,000 pixels on a side. In HTML, a picture counts each time it shows. Office files get 2 minutes, pictures of pages 3 and slides 4.
+- **Programs:** slides, Office files and HTML need LibreOffice, and pictures of pages need Poppler. Without one, those formats show as not available.
 
 ### A document
 
@@ -198,7 +219,7 @@ With a PDF open, **Watermark** in the sidebar makes a **new PDF** (`report-water
 
 ## How it works
 
-1. An upload is stored as `<timestamp>-<name>.pdf`. A conversion is stored as `docs/<timestamp>-<name>.docx.json` (the text as blocks of styled runs) with its pictures in `docs/<id>/`, and the `.docx` file is written from it on download.
+1. An upload is stored as `<timestamp>-<name>.pdf`. A conversion is stored as `docs/<timestamp>-<name>.docx.json` (the text as blocks of styled runs) with its pictures in `docs/<id>/`, and the `.docx` file is written from it on download. Any other format is stored as it is, at `files/<timestamp>-<name>.<ext>`, without versions.
 2. The backend parses the PDF (classic or compressed cross-reference tables, object streams) and draws every page as SVG.
 3. Changes are written as an **incremental update** (the original bytes stay untouched). The stored file is saved to storage, and every change is also kept as a version (`history/<id>/<timestamp>-<kind>.pdf`).
 4. Download serves the stored, already updated file.
@@ -220,7 +241,7 @@ These features have no screen in the new UI yet. They are tested and available t
 
 ## API
 
-Every `/api/pdfs`, `/api/docs` and `/api/me` request needs a session when sign-in is set up, and only reaches the caller's own files.
+Every `/api/pdfs`, `/api/docs`, `/api/files`, `/api/tools` and `/api/me` request needs a session when sign-in is set up, and only reaches the caller's own files.
 
 | Method | Path | |
 | --- | --- | --- |
@@ -249,6 +270,9 @@ Every `/api/pdfs`, `/api/docs` and `/api/me` request needs a session when sign-i
 | `POST` | `/api/pdfs/{id}/split` | Make new PDFs from pages: `{"mode": "pages"}` or `{"mode": "ranges", "ranges": "1-3, 5"}`. Replies with the new files; the PDF is not touched |
 | `POST` | `/api/pdfs/{id}/tools/protect` | Make an encrypted copy: `{"openPassword", "ownerPassword", "blockPrinting", "blockChanges"}`, each optional, but at least a password to open or something to block, and blocking needs an owner password that differs. Replies with the new file; needs qpdf (`501` without it) |
 | `POST` | `/api/pdfs/{id}/convert?to=docx` | Create a document from the PDF (a new file, the PDF is not touched) |
+| `POST` | `/api/pdfs/{id}/convert?to={ext}` | The same for `xlsx`, `pptx`, `html`, `png` or `jpg`. Not for guests (`403`). Replies `{"files": [file]}`, a file of `/api/files` |
+| `POST` | `/api/tools/office-to-pdf?name=a.docx` | Make a PDF from a `.docx`, `.xlsx`, `.pptx` or `.html` file. Not for guests (`403`). The body is `{}` and a line break, then the file. Replies `{"files": [file]}` with the new PDF |
+| `POST` | `/api/tools/image-to-pdf?name=a.png` | The same from a `.jpg` or `.png` picture |
 | `GET` | `/api/pdfs/{id}/history` | Versions, newest first |
 | `GET` | `/api/pdfs/{id}/history/{version}` | That version's PDF (`?download=1` for an attachment) |
 | `GET` | `/api/pdfs/{id}/history/{version}/pages` | That version's pages as SVG |
@@ -262,6 +286,11 @@ Every `/api/pdfs`, `/api/docs` and `/api/me` request needs a session when sign-i
 | `GET` | `/api/docs/{id}/download` | The document as a file in the format of its id (`.docx`) |
 | `POST` | `/api/docs/{id}/save` | Admins only (`403`): copy the document as a file to the root of the bucket (same as for a PDF) |
 | `GET` | `/api/docs/{id}/images/{name}` | An image of the document |
+| `GET` | `/api/files` | List the files in other formats, newest first |
+| `GET` | `/api/files/{id}` | The file, always as an attachment |
+| `PATCH` | `/api/files/{id}` | Rename: `{"name"}`; the id changes with the name |
+| `DELETE` | `/api/files/{id}` | Delete the file |
+| `POST` | `/api/files/{id}/save` | Admins only (`403`): copy the file to the root of the bucket (same as for a PDF) |
 
 ### Client addresses
 
@@ -295,7 +324,7 @@ A request that fails answers its own status and `{"error"}`. Otherwise the answe
 - The server takes 512 connections at once, gives up on request headers after 10 seconds and on an idle connection after 90, and no request is read or answered for longer than 12 minutes.
 - Worst-case memory is about 1.5 GB for guests (four requests of 64 MB with their replies of 64 MB, plus two processes of 512 MB) and 1.7 GB for signed-in work (six bodies of 25 MB, plus two processes of 768 MB), a little more while a reply is being collected. On top of that, signed-in downloads and pages are held while they are read: their time is limited, their number only by the connection limit.
 - A PDF the server writes (merge, combine, an edit) is at most 50 MB, and the files of one split at most 100 MB together (`413`). A file already past that stays readable, renamable and deletable. A split range or a combined PDF can be named only once.
-- With sign-in on, each user keeps up to `USER_QUOTA_MB` (500 MB by default), counting PDFs, documents, pictures and versions. A change that needs more is refused whole (`507`), including its version in the history. Renaming and deleting always work, and nothing is deleted to make room. The check is made by the server process, so several instances sharing a database could let requests arriving at once go past it.
+- With sign-in on, each user keeps up to `USER_QUOTA_MB` (500 MB by default), counting PDFs, documents, pictures, converted files and versions. A change that needs more is refused whole (`507`), including its version in the history. Renaming and deleting always work, and nothing is deleted to make room. The check is made by the server process, so several instances sharing a database could let requests arriving at once go past it.
 - Merging appends; the PDFs of a document can be moved or removed as a whole, and splitting makes single pages movable too; to rotate or copy pages, use Organize, which makes a new PDF. Bookmarks and named destinations of the added PDF are left behind (its links to its own pages keep working).
 - Uploads of encrypted PDFs are refused. A PDF made by Protect is kept: it shows as protected, and can be downloaded, renamed and deleted, but the other tools can’t work on it. Only FlateDecode streams are decoded, which covers the structural streams of nearly every form.
 - Pure XFA forms (no AcroForm fields) have nothing to fill. Hybrid forms get their XFA dropped on the first edit so viewers show the AcroForm values.

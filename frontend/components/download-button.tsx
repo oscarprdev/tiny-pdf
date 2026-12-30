@@ -1,11 +1,9 @@
 "use client";
 
 import { Download } from "lucide-react";
-import { useState, useTransition } from "react";
-import { useSession } from "@/components/auth/session";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { errorText } from "@/lib/api";
+import { useDownload } from "@/components/use-download";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -18,20 +16,7 @@ interface Props {
 
 /** Downloads a file, saying why when it can't. */
 export function DownloadButton({ id, before, variant, size, className }: Props) {
-  const { store } = useSession();
-  const [pending, startTransition] = useTransition();
-  const [error, setError] = useState("");
-
-  const download = () =>
-    startTransition(async () => {
-      setError("");
-      try {
-        if (before && !(await before())) return;
-        await store.download(id);
-      } catch (e) {
-        setError(errorText(e));
-      }
-    });
+  const { download, pending, error } = useDownload(id, before);
 
   return (
     <div className={cn("flex max-w-64 shrink-0 flex-col items-end gap-1", className)}>
