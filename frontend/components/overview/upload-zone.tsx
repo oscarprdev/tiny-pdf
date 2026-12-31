@@ -6,6 +6,7 @@ import { useSession } from "@/components/auth/session";
 import { useRefreshFiles } from "@/components/files-provider";
 import { useToolAccess } from "@/components/tools/use-tool-access";
 import { Button } from "@/components/ui/button";
+import { RailTip } from "@/components/ui/rail-tip";
 import { Spinner } from "@/components/ui/spinner";
 import { errorText, madeFile } from "@/lib/api";
 import type { ToolAccess } from "@/lib/tools";
@@ -46,7 +47,7 @@ function refusal(file: File, accessTo: (tool: string) => ToolAccess): string | n
  */
 export function UploadZone() {
   const refresh = useRefreshFiles();
-  const { store, signIn } = useSession();
+  const { store } = useSession();
   const accessTo = useToolAccess();
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
@@ -56,6 +57,8 @@ export function UploadZone() {
   const named = (access: ToolAccess) => list.format(TO_PDF.filter((t) => accessTo(t.tool) === access).flatMap((t) => t.names));
   const convertible = named("ok");
   const afterSignIn = named("sign-in");
+  const hint =
+    [convertible && `${convertible} files become PDFs`, afterSignIn && `Sign in to add ${afterSignIn} files`].filter(Boolean).join(". ") || undefined;
 
   async function add(picked: File[]) {
     if (progress || picked.length === 0) return;
@@ -102,27 +105,13 @@ export function UploadZone() {
         )}
       >
         <Upload aria-hidden="true" className="size-8 text-muted-foreground" strokeWidth={1.5} />
-        <div className="flex flex-col gap-1">
-          <p className="text-base font-medium">{convertible ? "Drop files here" : "Drop PDFs here"}</p>
-          <p className="text-muted-foreground">or choose them from your computer</p>
-        </div>
-        <Button disabled={!!progress} onClick={() => input.current?.click()}>
-          {progress ? <Spinner /> : null}
-          {convertible ? "Choose files" : "Choose PDFs"}
-        </Button>
-        {convertible && <p className="text-xs text-muted-foreground">{convertible} files become PDFs.</p>}
-        {afterSignIn && (
-          <p className="text-xs text-muted-foreground">
-            <button
-              type="button"
-              onClick={signIn}
-              className="rounded-sm text-foreground underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-            >
-              Sign in
-            </button>{" "}
-            to turn {afterSignIn} files into PDFs.
-          </p>
-        )}
+        <p className="text-base font-medium">{convertible ? "Drop files here" : "Drop PDFs here"}</p>
+        <RailTip label="" hint={hint} id="upload-hint" side="bottom">
+          <Button disabled={!!progress} aria-describedby={hint ? "upload-hint" : undefined} onClick={() => input.current?.click()}>
+            {progress ? <Spinner /> : null}
+            {convertible ? "Choose files" : "Choose PDFs"}
+          </Button>
+        </RailTip>
         <input
           ref={input}
           type="file"

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useSession } from "@/components/auth/session";
 import { TOOLS } from "@/components/tools/registry";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClass } from "@/components/ui/button";
 import { RailTip } from "@/components/ui/rail-tip";
 import { useActivePdf } from "@/lib/use-active-file";
 import { cn } from "@/lib/utils";
@@ -49,7 +49,7 @@ export function Sidebar() {
             const chosen = !disabled && tool === id;
             return (
               <li key={id}>
-                <RailTip label={disabled ? `${label}. Open a PDF first` : label}>
+                <RailTip label={label} hint={disabled ? "Open a PDF first" : undefined}>
                   {/* aria-disabled, not disabled: it stays focusable and says why it is off. */}
                   <button
                     type="button"
@@ -67,14 +67,17 @@ export function Sidebar() {
             );
           })}
         </ul>
-        {!activePdf && <p className="px-3 pt-1 text-xs text-muted-foreground max-lg:sr-only">Open a PDF to use the tools.</p>}
       </section>
 
       {guest && (
-        <div className="mt-auto flex flex-col gap-1 px-2 max-lg:px-1">
-          <p className="px-3 text-xs text-muted-foreground max-lg:sr-only">Guest · files stay in this browser</p>
-          <RailTip label="Sign in">
-            <button type="button" onClick={signIn} className={cn(item, idle)}>
+        <div className="mt-auto flex flex-col px-2 max-lg:items-center max-lg:px-1">
+          <RailTip label="Sign in" hint="Guest files stay in this browser" id="guest-hint">
+            <button
+              type="button"
+              onClick={signIn}
+              aria-describedby="guest-hint"
+              className={buttonClass({ className: "w-full max-lg:w-9 max-lg:px-0" })}
+            >
               <LogIn aria-hidden="true" />
               <span className="max-lg:sr-only">Sign in</span>
             </button>
