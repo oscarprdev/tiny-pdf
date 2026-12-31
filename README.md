@@ -33,7 +33,7 @@ The dev server listens on `127.0.0.1` only: it forwards `/api` to the backend, s
 
 The backend enforces this; the UI only follows. An **admin** is someone whose role in Auth Manager is exactly `admin`.
 
-**Guest mode.** The sign-in page has **Continue as guest**. A guest's files stay in this browser and are not moved into an account on sign-in. Clearing the browser's site data deletes them, and anyone using the same browser profile can see them. To work on a file, the page sends it to the backend, which answers and keeps nothing (see `/api/guest` below). Guest mode exists only when sign-in is set up.
+**Guest mode.** The app opens as a guest, without asking to sign in. **Sign in** opens the sign-in page, where **Continue as guest** goes back. Signing out, or a session that ends, returns to guest mode. A guest's files stay in this browser and are not moved into an account on sign-in. Clearing the browser's site data deletes them, and anyone using the same browser profile can see them. To work on a file, the page sends it to the backend, which answers and keeps nothing (see `/api/guest` below). Guest mode exists only when sign-in is set up.
 
 ## Storage
 
@@ -104,7 +104,7 @@ BUCKET_API_KEY=
 
 ## Sign-in
 
-tiny-pdf signs users in through [Auth Manager](https://tiny-auth-manager.vercel.app), the Better Auth server shared by all the apps. Set `AUTH_URL` on the backend and the UI asks for an account (sign in or create one), or lets you continue as a guest. Leave it empty and the API is open to whoever can reach it, which is only this computer unless `LISTEN_HOST` says otherwise.
+tiny-pdf signs users in through [Auth Manager](https://tiny-auth-manager.vercel.app), the Better Auth server shared by all the apps. Set `AUTH_URL` on the backend and the UI opens as a guest, with **Sign in** to use an account (or create one). Leave it empty and the API is open to whoever can reach it, which is only this computer unless `LISTEN_HOST` says otherwise.
 
 | Variable | Meaning |
 | --- | --- |
@@ -137,7 +137,7 @@ Each card has a **⋯** menu in its corner (on hover or focus): **Edit** gives t
 
 ### A PDF
 
-The main view becomes the PDF: its pages, drawn by the backend as SVG with real text you can select and copy, and a **Download** button. Each PDF you open gets a **tab** above the main view, next to **Overview**. Leaving a PDF keeps its tab, so one click takes you back to it; the × on a tab closes it. The open tabs are kept in the browser between visits. Signing in or out, or switching to or from guest mode, reloads the app (in every browser tab) and drops them.
+The main view becomes the PDF: its pages, drawn by the backend as SVG with real text you can select and copy, and a **Download** button. Each PDF you open gets a **tab** above the main view, next to **Overview**. Leaving a PDF keeps its tab, so one click takes you back to it; the × on a tab closes it. The open tabs are kept in the browser between visits. Signing in or out reloads the app (in every browser tab) and drops them.
 
 The address is `/pdf?id=<id>`, so an open PDF can be reloaded or bookmarked. An id only opens for the user it belongs to.
 
