@@ -30,11 +30,7 @@ export function Library() {
   const shown = files.filter((f) => f.name.toLowerCase().includes(needle)).toSorted(SORTS[sort].compare);
 
   if (files.length === 0) {
-    return (
-      <EmptyState icon={FileText} title="No files yet">
-        <p className="text-muted-foreground">Drop a PDF above to start. It will show up here.</p>
-      </EmptyState>
-    );
+    return <EmptyState icon={FileText} title="No files yet" />;
   }
 
   return (

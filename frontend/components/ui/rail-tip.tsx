@@ -1,20 +1,46 @@
 import type { ReactNode } from "react";
+import { cn } from "@/lib/utils";
+
+interface Props {
+  label: string; // the item's name, shown while the sidebar is only icons (below lg)
+  hint?: string; // something the item does not say itself, shown at every width
+  id?: string; // for aria-describedby, when the hint is not otherwise announced
+  side?: "end" | "bottom";
+  children: ReactNode;
+}
+
+const sides = {
+  end: "start-full top-1/2 ms-2 -translate-y-1/2",
+  bottom: "start-1/2 top-full mt-2 -translate-x-1/2 text-center rtl:translate-x-1/2",
+};
 
 /**
- * A label that appears beside a sidebar item when the sidebar is only icons
- * (below lg). From lg up the label is on the item itself, so the tip never
- * shows. The item keeps its own accessible name; this is for sighted users.
+ * A tip that appears on hover or focus. The item keeps its own accessible name;
+ * this is for sighted users.
  */
-export function RailTip({ label, children }: { label: string; children: ReactNode }) {
+export function RailTip({ label, hint, id, side = "end", children }: Props) {
   return (
     <span className="group/tip relative flex">
       {children}
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute start-full top-1/2 z-30 ms-2 hidden -translate-y-1/2 rounded-xl bg-primary px-2.5 py-1 text-xs whitespace-nowrap text-primary-foreground opacity-0 transition-opacity group-focus-within/tip:opacity-100 group-hover/tip:opacity-100 max-lg:block"
-      >
-        {label}
-      </span>
+      {(label || hint) && (
+        <span
+          aria-hidden="true"
+          className={cn(
+            "pointer-events-none absolute z-30 w-max max-w-56 rounded-xl bg-primary px-2.5 py-1 text-xs text-primary-foreground opacity-0 transition-opacity group-has-focus-visible/tip:opacity-100 group-hover/tip:opacity-100",
+            sides[side],
+            !hint && "hidden max-lg:block",
+          )}
+        >
+          {hint ? (
+            <>
+              {label && <span className="lg:hidden">{label}. </span>}
+              <span id={id}>{hint}</span>
+            </>
+          ) : (
+            label
+          )}
+        </span>
+      )}
     </span>
   );
 }
