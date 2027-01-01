@@ -109,7 +109,7 @@ async function confirm(cfg: AuthConfig, t: string): Promise<void> {
   throw new Error(
     res.ok
       ? "Your email and password are right, but Auth Manager didn’t recognise the session it created. Try again."
-      : `Your email and password are right, but Auth Manager turned the session down. Try again.`,
+      : "Your email and password are right, but Auth Manager turned the session down. Try again.",
   );
 }
 

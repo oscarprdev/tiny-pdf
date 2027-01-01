@@ -11,7 +11,7 @@ import { PicturesNotice } from "@/components/pictures-notice";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useErrorToast } from "@/components/use-error-toast";
-import { type Page, type StoredFile } from "@/lib/api";
+import type { Page, StoredFile } from "@/lib/api";
 import { pdfHref } from "@/lib/files";
 import { displayName, formatSize } from "@/lib/format";
 import { usePictures } from "@/lib/use-pictures";
