@@ -168,10 +168,14 @@ func (d *Doc) content(pg page) []byte {
 	size := 0
 	add := func(o Object) {
 		if s, ok := d.Resolve(o).(*Stream); ok && size <= maxContent {
-			if data, err := d.decode(s); err == nil && size+len(data) <= maxContent {
+			data, cost, err := d.decodeCost(s)
+			switch {
+			case err != nil:
+				size += cost // skipped, but reading it was work all the same
+			case size+cost <= maxContent:
 				parts = append(parts, data)
-				size += len(data)
-			} else if err == nil {
+				size += cost
+			default:
 				size = maxContent + 1 // stop: the same stream may be listed endlessly
 			}
 		}
