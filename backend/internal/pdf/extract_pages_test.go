@@ -96,3 +96,17 @@ func TestExtractPagesRefusesWhatItCannotDo(t *testing.T) {
 		})
 	}
 }
+
+func TestExtractPagesBuildsFromTheKeptPages(t *testing.T) {
+	for name, pages := range map[string][]int{"two pages": {2, 0}, "one page": {2}} {
+		t.Run(name, func(t *testing.T) {
+			out, err := mustOpen(t, crossReferenced()).ExtractPages(pages)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := mentioned(t, out, "REMOVED"); got != nil {
+				t.Errorf("should not be in the file: %q", got)
+			}
+		})
+	}
+}

@@ -3,12 +3,14 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"tinypdf/internal/pdf"
 	"tinypdf/internal/storage"
 )
 
@@ -152,4 +154,80 @@ func TestSplitRefusesWhatItCannotDo(t *testing.T) {
 	if len(list) != 3 {
 		t.Fatalf("a refused split left files behind: %d files", len(list))
 	}
+}
+
+// A page that cannot be read stops anything that would leave pages out, and
+// nothing is stored.
+func TestTakingPagesFromAnUnreadablePDFStoresNothing(t *testing.T) {
+	store, _ := storage.NewLocal(t.TempDir())
+	srv := httptest.NewServer(New(store, "", nil))
+	defer srv.Close()
+	c := client{t, srv.URL}
+
+	first, err := pdf.Open(unreadableFixture())
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := pdf.Open(pagesFixture(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	merged, err := first.Merge(other, "a.pdf", "b.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file File
+	json.Unmarshal(c.call(http.MethodPost, "/api/pdfs?name=m.pdf", merged, http.StatusCreated), &file)
+
+	tests := []struct {
+		name, method, path string
+		body               any
+	}{
+		{"split", http.MethodPost, "/split", map[string]string{"mode": "ranges", "ranges": "1"}},
+		{"remove a part", http.MethodDelete, "/parts/1", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			body := c.call(tt.method, "/api/pdfs/"+file.ID+tt.path, tt.body, http.StatusUnprocessableEntity)
+			if !strings.Contains(string(body), "can’t be read") {
+				t.Errorf("error = %s", body)
+			}
+			if got := c.call(http.MethodGet, "/api/pdfs/"+file.ID, nil, http.StatusOK); !bytes.Equal(got, merged) {
+				t.Error("the file changed")
+			}
+			if vers := c.history(file.ID); len(vers) != 1 {
+				t.Errorf("history = %s", kinds(vers))
+			}
+			var list []File
+			json.Unmarshal(c.call(http.MethodGet, "/api/pdfs", nil, http.StatusOK), &list)
+			if len(list) != 1 {
+				t.Errorf("%d files, want 1", len(list))
+			}
+		})
+	}
+}
+
+// unreadableFixture is a one page PDF whose content uses a filter the engine
+// does not decode.
+func unreadableFixture() []byte {
+	objs := []string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R >>",
+		"<< /Filter /LZWDecode /Length 2 >>\nstream\nxx\nendstream",
+	}
+	var b bytes.Buffer
+	b.WriteString("%PDF-1.4\n")
+	offsets := make([]int, len(objs))
+	for i, o := range objs {
+		offsets[i] = b.Len()
+		fmt.Fprintf(&b, "%d 0 obj\n%s\nendobj\n", i+1, o)
+	}
+	xref := b.Len()
+	fmt.Fprintf(&b, "xref\n0 %d\n0000000000 65535 f\r\n", len(objs)+1)
+	for _, o := range offsets {
+		fmt.Fprintf(&b, "%010d 00000 n\r\n", o)
+	}
+	fmt.Fprintf(&b, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(objs)+1, xref)
+	return b.Bytes()
 }

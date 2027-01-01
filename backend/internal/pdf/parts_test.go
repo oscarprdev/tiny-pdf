@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -348,5 +349,89 @@ func TestRemovingAPartKeepsTheFieldsOfTheOthers(t *testing.T) {
 	}
 	if got := mustOpen(t, out); len(got.Fields()) != 6 || fieldNames(got) != "country (2),email (2),name (2),newsletter (2),notes (2),plan (2)" {
 		t.Fatalf("fields = %s", fieldNames(got))
+	}
+}
+
+func TestRemovePartBuildsFromTheKeptParts(t *testing.T) {
+	split := func(t *testing.T) ([]byte, error) {
+		return mustOpen(t, crossReferenced()).SplitPart(0, "a.pdf")
+	}
+	merged := func(t *testing.T) ([]byte, error) {
+		return mustOpen(t, crossReferenced()).Merge(mustOpen(t, pagesPDF(1)), "a.pdf", "b.pdf")
+	}
+	tests := []struct {
+		name  string
+		src   func(*testing.T) ([]byte, error)
+		index int
+		left  []string
+	}{
+		{"a single page", split, 1, []string{"REMOVED"}},
+		{"the first PDF", merged, 0, []string{"REMOVED", "(Report)"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			src, err := tt.src(t)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := mustOpen(t, src).RemovePart(tt.index)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := mentioned(t, out, tt.left...); got != nil {
+				t.Errorf("should not be in the file: %q", got)
+			}
+		})
+	}
+}
+
+// What is left after a removal is still a merged document that works.
+func TestRemovePartKeepsTheRestWorking(t *testing.T) {
+	linked := buildPDF("",
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 300 400] /Rotate 90 >>",
+		"<< /Type /Page /Parent 2 0 R /Annots [5 0 R 6 0 R] >>",
+		"<< /Type /Page /Parent 2 0 R >>",
+		"<< /Type /Annot /Subtype /Link /Rect [0 0 1 1] /A << /S /URI /URI (https://example.com) >> >>",
+		"<< /Type /Annot /Subtype /Link /Rect [0 0 1 1] /Dest [4 0 R /Fit] >>",
+	)
+	src, err := mustOpen(t, linked).Merge(mustOpen(t, Sample(true)), "links.pdf", "form.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err = mustOpen(t, src).Merge(mustOpen(t, pagesPDF(1)), "x", "last.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := mustOpen(t, src).RemovePart(2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := mustOpen(t, out)
+	parts := got.Parts()
+	if partNames(got) != "links.pdf,form.pdf" || parts[0].Pages != 2 || parts[1].Start != 2 {
+		t.Fatalf("parts = %+v", parts)
+	}
+	pages := got.pages()
+	if pages[0].rotate != 90 || pages[0].box != [4]float64{0, 0, 300, 400} {
+		t.Errorf("the first page lost what it inherited: %+v", pages[0])
+	}
+	links := got.array(pages[0].dict["Annots"])
+	if got.dict(got.dict(links[0])["A"])["URI"] == nil {
+		t.Error("the web link is gone")
+	}
+	if dest := got.array(got.dict(links[1])["Dest"]); len(dest) == 0 || dest[0] != Object(pages[1].ref) {
+		t.Errorf("the link to a kept page points at %v", dest)
+	}
+	filled, err := got.Fill(map[string]string{"name": "Grace"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := mustOpen(t, filled).Fields(); len(v) != 6 || !slices.ContainsFunc(v, func(f Field) bool { return f.Value == "Grace" }) {
+		t.Errorf("fields = %+v", v)
+	}
+	moved, err := got.MovePart(1, 0)
+	if err != nil || partNames(mustOpen(t, moved)) != "form.pdf,links.pdf" {
+		t.Errorf("move: %v", err)
 	}
 }
