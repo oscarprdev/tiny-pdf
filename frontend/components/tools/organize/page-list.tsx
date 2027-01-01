@@ -10,14 +10,16 @@ import { useRefreshFiles } from "@/components/files-provider";
 import { PicturesNotice } from "@/components/pictures-notice";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { errorText, type Page, type StoredFile } from "@/lib/api";
+import { useErrorToast } from "@/components/use-error-toast";
+import type { Page, StoredFile } from "@/lib/api";
 import { pdfHref } from "@/lib/files";
-import { formatSize } from "@/lib/format";
+import { displayName, formatSize } from "@/lib/format";
 import { usePictures } from "@/lib/use-pictures";
+import { dismiss } from "@/lib/toast";
 import { PageRow, type Action } from "./page-row";
 import { isOriginal, MAX_PAGES, move, original, toRequest, type Item } from "./pages";
 
-type Result = { status: "idle" } | { status: "done"; file: StoredFile } | { status: "error"; message: string };
+type Result = { status: "idle" } | { status: "done"; file: StoredFile };
 
 /**
  * The pages of the new PDF, to reorder, turn, copy and delete, and the button
@@ -40,13 +42,17 @@ export function PageList({ pdfId, pages }: { pdfId: string; pages: Page[] }) {
   const picture = useCallback((ref: string, signal: AbortSignal) => store.picture(ref, signal), [store, drawings]);
   const { failure, retry } = usePictures(list, picture, "li"); // a long PDF shows a few pages at a time
 
+  const report = useErrorToast();
   const [result, create, pending] = useActionState(async (): Promise<Result> => {
+    const key = `organize:${pdfId}`;
+    dismiss(key);
     try {
       const { files } = await store.runTool(pdfId, "organize", toRequest(items));
       refresh();
       return { status: "done", file: files[0] };
     } catch (e) {
-      return { status: "error", message: errorText(e) };
+      report(key, `Couldn’t organize “${displayName(pdfId)}”`, e);
+      return { status: "idle" };
     }
   }, { status: "idle" });
 
@@ -192,11 +198,6 @@ export function PageList({ pdfId, pages }: { pdfId: string; pages: Page[] }) {
       <div role="status" aria-live="polite">
         {result.status === "done" && !pending && <Done file={result.file} />}
       </div>
-      {result.status === "error" && !pending && (
-        <p role="alert" className="text-destructive">
-          {result.message}
-        </p>
-      )}
     </div>
   );
 }

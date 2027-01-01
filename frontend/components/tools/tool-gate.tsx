@@ -22,7 +22,7 @@ export function ToolGate({ label, inSentence = label, access }: Props) {
         <p>Sign in to use {inSentence}.</p>
         <p className="text-xs text-muted-foreground">It runs on the server.</p>
       </div>
-      <Button onClick={signIn}>Sign in</Button>
+      <Button onClick={() => signIn()}>Sign in</Button>
     </div>
   );
 }

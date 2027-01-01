@@ -3,6 +3,7 @@
 // localStorage; api.ts sends that token to the backend with every request.
 
 import { APP_HOME } from "./files";
+import { leave } from "./leave";
 
 export interface AuthConfig {
   url: string;
@@ -17,6 +18,7 @@ export interface User {
 const KEY = "tinypdf.token";
 
 export const MIN_PASSWORD_LENGTH = 8;
+export const MAX_PASSWORD_LENGTH = 128; // what Auth Manager takes
 
 export const token = () => (typeof localStorage === "undefined" ? "" : (localStorage.getItem(KEY) ?? ""));
 const keep = (t: string) => localStorage.setItem(KEY, t);
@@ -28,6 +30,9 @@ const MESSAGES: Record<string, string> = {
   USER_ALREADY_EXISTS: "There is already an account with that email. Try signing in.",
   PASSWORD_TOO_SHORT: `Use at least ${MIN_PASSWORD_LENGTH} characters for the password.`,
   BANNED_USER: "This account has been suspended.",
+  INVALID_PASSWORD: "The current password isn’t right.",
+  PASSWORD_TOO_LONG: `Use at most ${MAX_PASSWORD_LENGTH} characters for the password.`,
+  CREDENTIAL_ACCOUNT_NOT_FOUND: "This account has no password yet. Email yourself a link to set one.",
 };
 
 /** What to tell the user about a failed request to Auth Manager. */
@@ -56,9 +61,21 @@ async function call(cfg: AuthConfig, method: string, path: string, body?: unknow
   }
 }
 
-async function failure(res: Response): Promise<Error> {
+/** A request Auth Manager turned down, with its status and its code. */
+export class AuthError extends Error {
+  status: number;
+  code?: string;
+  constructor(status: number, code?: string) {
+    super(authMessage(status, code));
+    this.name = "AuthError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+async function failure(res: Response): Promise<AuthError> {
   const body = await res.json().catch(() => ({}));
-  return new Error(authMessage(res.status, body?.code));
+  return new AuthError(res.status, body?.code);
 }
 
 /** Who is signed in, or null. A token Auth Manager no longer knows is dropped. */
@@ -92,7 +109,7 @@ async function confirm(cfg: AuthConfig, t: string): Promise<void> {
   throw new Error(
     res.ok
       ? "Your email and password are right, but Auth Manager didn’t recognise the session it created. Try again."
-      : `Your email and password are right, but Auth Manager turned the session down (${res.status}). Try again.`,
+      : "Your email and password are right, but Auth Manager turned the session down. Try again.",
   );
 }
 
@@ -123,6 +140,32 @@ export async function signOut(cfg: AuthConfig): Promise<void> {
   const t = token();
   forget();
   if (t) await call(cfg, "POST", "/sign-out", {}, t).catch(() => undefined);
+}
+
+/** A request about the signed-in account. A session Auth Manager no longer knows ends here too. */
+async function asUser(cfg: AuthConfig, path: string, body: unknown): Promise<void> {
+  const t = token();
+  const res = await call(cfg, "POST", path, body, t);
+  if (res.status === 401) {
+    const ended = token() === t;
+    if (ended) forget();
+    leave(ended ? "session-ended" : undefined);
+  }
+  if (!res.ok) throw await failure(res);
+}
+
+// This session stays: revoking the others here would also replace the token the
+// page was opened with, so it is asked for on its own.
+export const changePassword = (cfg: AuthConfig, currentPassword: string, newPassword: string) =>
+  asUser(cfg, "/change-password", { currentPassword, newPassword, revokeOtherSessions: false });
+
+/** Signs the account out everywhere but here, in every app that uses it. */
+export const revokeOtherSessions = (cfg: AuthConfig) => asUser(cfg, "/revoke-other-sessions", {});
+
+/** Emails a link to set a new password, on Auth Manager's own page. */
+export async function requestPasswordReset(cfg: AuthConfig, email: string): Promise<void> {
+  const res = await call(cfg, "POST", "/request-password-reset", { email, redirectTo: "/reset-password" });
+  if (!res.ok) throw await failure(res);
 }
 
 /** Where the user resets a forgotten password. */

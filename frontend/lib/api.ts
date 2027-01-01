@@ -66,7 +66,7 @@ export interface Access {
 export const NO_ACCESS: Access = { admin: false, save: false };
 
 /** API version this UI needs; must match Version in backend/internal/api. */
-export const BACKEND_VERSION = 27;
+export const BACKEND_VERSION = 28;
 
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -88,10 +88,18 @@ export const isProtected = (e: unknown) => e instanceof ApiError && e.status ===
 
 export const UNREACHABLE = "Can’t reach the server. Check your connection and try again.";
 
+/** What to say when an answer gives no reason of its own, as one from a proxy does. */
+function reason(status: number) {
+  if (status === 413) return "That’s too large for the server.";
+  if (status === 429) return "Too many requests. Wait a moment and try again.";
+  if (status >= 502 && status <= 504) return "The server isn’t answering. Try again in a moment.";
+  return "Something went wrong. Try again.";
+}
+
 /** The error of a request the backend turned down, with the reason it gave. */
 export async function apiError(res: Response) {
   const body = await res.json().catch(() => ({}));
-  return new ApiError(body.error ?? `${res.status} ${res.statusText}`, res.status);
+  return new ApiError(body.error ?? reason(res.status), res.status);
 }
 
 /**
@@ -111,8 +119,11 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
     throw new Error(UNREACHABLE);
   }
   if (res.status === 401 && pageToken) {
-    if (token() === pageToken) forget(); // never another tab's newer one
-    leave();
+    // A token already gone or replaced was signed out on purpose, and a request
+    // still on its way then must not claim the session ended.
+    const ended = token() === pageToken;
+    if (ended) forget(); // never another tab's newer one
+    leave(ended ? "session-ended" : undefined);
   }
   if (!res.ok) throw await apiError(res);
   return res;
@@ -251,6 +262,8 @@ export const api = {
     };
   },
   me: () => request<Access>("/me"),
+  /** Deletes every file the signed-in user keeps on the server. The account stays. */
+  removeMyData: () => request<void>("/me", { method: "DELETE" }),
   /** Puts a copy at the root of the bucket under the file's name. A taken name fails with 409 unless replace is set. Admins only. */
   saveToBucket: (id: string, replace: boolean) => request<{ name: string }>(`${fileUrl(id)}/save${replace ? "?replace=1" : ""}`, { method: "POST" }),
 };

@@ -7,12 +7,12 @@ import { Button } from "@/components/ui/button";
 import { api, BACKEND_VERSION, errorText, NO_ACCESS, pageToken, serverStore, type Access } from "@/lib/api";
 import { currentUser, signOut as endSession, token, type AuthConfig, type User } from "@/lib/auth";
 import { guestStore } from "@/lib/guest";
-import { leave } from "@/lib/leave";
+import { keepNotice, leave, reloadHere, type Notice } from "@/lib/leave";
 import { clearTabs, discardTabs } from "@/lib/tabs";
 import type { ToolSupport } from "@/lib/tools";
 import { BootScreen } from "./boot-screen";
 import { Login } from "./login";
-import { SessionContext } from "./session";
+import { SessionContext, type Session } from "./session";
 
 /** What the backend says of itself. */
 interface Server {
@@ -39,7 +39,10 @@ async function fetchBoot(): Promise<Boot> {
     const user = await currentUser(health.auth);
     // Tabs name files, so they don't outlive who opened them: a session that
     // ended while the page was closed leaves none.
-    if (hadSession && !user) clearTabs();
+    if (hadSession && !user) {
+      clearTabs();
+      keepNotice("session-ended");
+    }
     return { kind: "auth", config: health.auth, user, access: await accessOf(user), ...server };
   } catch (e) {
     return { kind: "error", message: errorText(e) };
@@ -64,7 +67,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
 function Gate({ children }: { children: ReactNode }) {
   const result = use(boot());
-  const [signingIn, setSigningIn] = useState(false);
+  const [signingIn, setSigningIn] = useState<{ comeBack: boolean } | null>(null);
 
   // Who is using the app is settled when the page loads. Another tab signing in
   // or out, or a page brought back by the back button, starts over.
@@ -100,20 +103,24 @@ function Gate({ children }: { children: ReactNode }) {
   const access = result.kind === "auth" ? result.access : NO_ACCESS;
 
   if (result.kind === "auth" && !user && signingIn) {
-    // A guest's open files aren't the account's, so signing in starts at the overview.
-    const signedIn = async () => leave();
+    // A guest's open files aren't the account's, so signing in starts at the
+    // overview, unless it was asked for to open the file in the address.
+    const signedIn = async () => (signingIn.comeBack ? reloadHere() : leave());
     // Reloading also drops a sign-in still on its way, and keeps the address.
     return <Login config={result.config} onDone={signedIn} onGuest={() => window.location.reload()} />;
   }
 
-  const signOut = async () => {
+  const signOut = async (notice?: Notice) => {
+    // Before anything else: a request still on its way may leave the page first.
+    if (notice) keepNotice(notice);
     // First, and for good: the app stays usable while Auth Manager answers, and
     // the page may be closed before it does.
     discardTabs();
     if (result.kind === "auth") await endSession(result.config);
     leave();
   };
-  const session = {
+  const session: Session = {
+    auth: result.kind === "auth" ? result.config : null,
     user,
     guest,
     store: guest ? guestStore : serverStore,
@@ -121,7 +128,7 @@ function Gate({ children }: { children: ReactNode }) {
     tools: result.tools,
     admin: access.admin,
     canSave: access.save,
-    signIn: () => setSigningIn(true),
+    signIn: (options) => setSigningIn({ comeBack: options?.comeBack ?? false }),
     signOut,
   };
   return <SessionContext value={session}>{children}</SessionContext>;

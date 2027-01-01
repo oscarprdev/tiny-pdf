@@ -10,13 +10,15 @@ import { useRefreshFiles } from "@/components/files-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { errorText, type StoredFile } from "@/lib/api";
+import { useErrorToast } from "@/components/use-error-toast";
+import type { StoredFile } from "@/lib/api";
 import { pdfHref } from "@/lib/files";
 import { displayName, formatSize } from "@/lib/format";
+import { dismiss } from "@/lib/toast";
 import { base64, cleanText, isWritable, MAX_TEXT, pictureProblem, textPicture } from "./stamp";
 
 type Kind = "text" | "image";
-type Result = { status: "idle" } | { status: "done"; file: StoredFile } | { status: "error"; message: string };
+type Result = { status: "idle" } | { status: "done"; file: StoredFile };
 
 const KINDS: readonly { id: Kind; label: string }[] = [
   { id: "text", label: "Text" },
@@ -60,7 +62,10 @@ export function WatermarkPanel({ pdfId }: { pdfId: string }) {
   const written = cleanText(text);
   const ready = kind === "text" ? written !== "" : picture !== null;
 
+  const report = useErrorToast();
   const [result, create, pending] = useActionState(async (): Promise<Result> => {
+    const key = `watermark:${pdfId}`;
+    dismiss(key);
     try {
       let stamp: { text: string } | { image: string };
       if (kind === "image") {
@@ -73,7 +78,8 @@ export function WatermarkPanel({ pdfId }: { pdfId: string }) {
       refresh();
       return { status: "done", file: files[0] };
     } catch (e) {
-      return { status: "error", message: errorText(e) };
+      report(key, `Couldn’t watermark “${displayName(pdfId)}”`, e);
+      return { status: "idle" };
     }
   }, { status: "idle" });
 
@@ -202,11 +208,6 @@ export function WatermarkPanel({ pdfId }: { pdfId: string }) {
       <div role="status" aria-live="polite">
         {result.status === "done" && !pending && <Done file={result.file} />}
       </div>
-      {result.status === "error" && !pending && (
-        <p role="alert" className="text-destructive">
-          {result.message}
-        </p>
-      )}
     </form>
   );
 }

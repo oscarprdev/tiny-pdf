@@ -6,7 +6,7 @@ interface Props {
   icon?: LucideIcon;
   title: string;
   message: string; // why, in one sentence
-  children?: ReactNode; // the one way forward
+  children?: ReactNode; // the way forward
 }
 
 /** A view that couldn’t be shown: what failed, why, and one way forward. It stands in for the page. */

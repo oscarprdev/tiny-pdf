@@ -27,11 +27,15 @@ import (
 	"tinypdf/internal/storage"
 )
 
-const busy = "The server is busy with other files. Try again in a moment."
+const (
+	busy           = "The server is busy with other files. Try again in a moment."
+	uploadTooLarge = "That file is too large. The limit is 25 MB."
+	cutShort       = "The upload was cut short. Try again."
+)
 
 // Version is bumped whenever the frontend needs new endpoints, so the UI
 // can tell when it is talking to an older backend that is still running.
-const Version = 27
+const Version = 28
 
 var (
 	validID = regexp.MustCompile(`^[0-9]+-[A-Za-z0-9._-]+\.pdf$`)
@@ -132,8 +136,16 @@ func storeFail(w http.ResponseWriter, err error) {
 	case errors.Is(err, errPDFTooLarge):
 		tooLarge(w)
 	default:
-		fail(w, http.StatusBadGateway, err.Error())
+		failCause(w, http.StatusBadGateway, "Your files can’t be reached right now. Try again in a moment.", err)
 	}
+}
+
+// failCause answers msg and keeps what went wrong for the server's log.
+func failCause(w http.ResponseWriter, status int, msg string, err error) {
+	if _, guest := w.(*buffer); !guest { // nothing about a guest's files is logged
+		log.Printf("cause: %v", err)
+	}
+	fail(w, status, msg)
 }
 
 func tooLarge(w http.ResponseWriter) {
@@ -244,10 +256,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	var tooBig *http.MaxBytesError
 	switch {
 	case errors.As(err, &tooBig):
-		fail(w, http.StatusRequestEntityTooLarge, "file too large (max 25 MB)")
+		fail(w, http.StatusRequestEntityTooLarge, uploadTooLarge)
 		return
 	case err != nil:
-		fail(w, http.StatusBadRequest, "the request was cut short")
+		fail(w, http.StatusBadRequest, cutShort)
 		return
 	}
 	if t == nil && !s.checkSentPDF(w, r, body) {
@@ -403,7 +415,7 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxUpload))
 	if err != nil {
-		fail(w, http.StatusRequestEntityTooLarge, "file too large (max 25 MB)")
+		fail(w, http.StatusRequestEntityTooLarge, uploadTooLarge)
 		return
 	}
 	name := cleanName(r.URL.Query().Get("name"), ".pdf")
@@ -625,7 +637,7 @@ func (s *Server) merge(w http.ResponseWriter, r *http.Request, id string) {
 	if source == "" {
 		var err error
 		if other, err = io.ReadAll(http.MaxBytesReader(w, r.Body, maxUpload)); err != nil {
-			fail(w, http.StatusRequestEntityTooLarge, "file too large (max 25 MB)")
+			fail(w, http.StatusRequestEntityTooLarge, uploadTooLarge)
 			return
 		}
 	}
@@ -892,7 +904,7 @@ func (s *Server) saveCopy(w http.ResponseWriter, r *http.Request, name, contentT
 	case errors.Is(err, save.ErrExists):
 		fail(w, http.StatusConflict, fmt.Sprintf("“%s” is already in your bucket.", name))
 	case err != nil:
-		storeFail(w, err)
+		failCause(w, http.StatusBadGateway, "The copy couldn’t be saved to the bucket. Try again in a moment.", err)
 	default:
 		reply(w, http.StatusOK, map[string]string{"name": name})
 	}

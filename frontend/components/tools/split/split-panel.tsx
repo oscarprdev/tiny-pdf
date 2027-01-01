@@ -10,9 +10,11 @@ import { useRefreshFiles } from "@/components/files-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { errorText, type SplitHow, type StoredFile } from "@/lib/api";
+import { useErrorToast } from "@/components/use-error-toast";
+import { ApiError, type SplitHow, type StoredFile } from "@/lib/api";
 import { pdfHref } from "@/lib/files";
 import { displayName, formatSize } from "@/lib/format";
+import { dismiss } from "@/lib/toast";
 
 type SplitMode = SplitHow["mode"];
 
@@ -22,7 +24,7 @@ const SPLIT_MODES: readonly { id: SplitMode; label: string; hint: string }[] = [
   { id: "ranges", label: "Page ranges", hint: "Choose the pages for each PDF." },
 ];
 
-type Result = { status: "idle" } | { status: "done"; files: StoredFile[] } | { status: "error"; message: string };
+type Result = { status: "idle"; refused?: boolean } | { status: "done"; files: StoredFile[] };
 
 /**
  * Choose how to cut, split. The result is new PDFs in the library, so the PDF
@@ -34,16 +36,20 @@ export function SplitPanel({ pdfId }: { pdfId: string }) {
   const [mode, setMode] = useState<SplitMode>("pages");
   const rangesId = useId();
   const hintId = useId();
+  const report = useErrorToast();
   const [result, split, pending] = useActionState(async (_: Result, form: FormData): Promise<Result> => {
+    const key = `split:${pdfId}`;
+    dismiss(key);
     try {
       const files = await store.split(pdfId, mode === "pages" ? { mode } : { mode, ranges: String(form.get("ranges") ?? "") });
       refresh();
       return { status: "done", files };
     } catch (e) {
-      return { status: "error", message: errorText(e) };
+      report(key, `Couldn’t split “${displayName(pdfId)}”`, e);
+      return { status: "idle", refused: mode === "ranges" && e instanceof ApiError && (e.status === 400 || e.status === 422) };
     }
   }, { status: "idle" });
-  const failed = result.status === "error" && !pending;
+  const refused = result.status === "idle" && result.refused && !pending;
 
   // Not <form action>: React resets the form after an action, which would clear the ranges.
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -86,7 +92,7 @@ export function SplitPanel({ pdfId }: { pdfId: string }) {
             spellCheck={false}
             autoFocus
             disabled={pending}
-            aria-invalid={failed ? true : undefined}
+            aria-invalid={refused ? true : undefined}
             aria-describedby={hintId}
           />
           <p id={hintId} className="text-xs text-muted-foreground">
@@ -103,11 +109,6 @@ export function SplitPanel({ pdfId }: { pdfId: string }) {
       <div role="status" aria-live="polite" className="flex min-h-0 flex-col">
         {result.status === "done" && !pending && <Done files={result.files} />}
       </div>
-      {failed && (
-        <p role="alert" className="text-destructive">
-          {result.message}
-        </p>
-      )}
     </form>
   );
 }

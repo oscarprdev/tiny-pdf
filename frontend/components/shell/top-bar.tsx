@@ -19,7 +19,7 @@ export function TopBar() {
       <div className="ms-auto flex min-w-0 items-center gap-2">
         {guest && (
           <RailTip label="" hint="Guest files stay in this browser" id="guest-hint" side="bottom-end">
-            <Button variant="secondary" size="sm" onClick={signIn} aria-describedby="guest-hint">
+            <Button variant="secondary" size="sm" onClick={() => signIn()} aria-describedby="guest-hint">
               <LogIn aria-hidden="true" />
               Sign in
             </Button>
@@ -33,7 +33,7 @@ export function TopBar() {
             <span className="max-w-56 truncate max-sm:sr-only" title={user.email}>
               {user.email}
             </span>
-            <Button variant="ghost" size="icon-sm" aria-label="Sign out" onClick={signOut}>
+            <Button variant="ghost" size="icon-sm" aria-label="Sign out" onClick={() => signOut()}>
               <LogOut />
             </Button>
           </div>

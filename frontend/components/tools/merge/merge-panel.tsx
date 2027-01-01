@@ -10,14 +10,16 @@ import { useFiles, useRefreshFiles } from "@/components/files-provider";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
-import { errorText, type StoredFile } from "@/lib/api";
+import { useErrorToast } from "@/components/use-error-toast";
+import type { StoredFile } from "@/lib/api";
 import { fileKind, pdfHref } from "@/lib/files";
 import { displayName, formatSize } from "@/lib/format";
+import { dismiss } from "@/lib/toast";
 
 /** The most PDFs one merge takes; the backend turns down more. */
 const MAX_PICKED = 20;
 
-type Result = { status: "idle" } | { status: "done"; file: StoredFile } | { status: "error"; message: string };
+type Result = { status: "idle" } | { status: "done"; file: StoredFile };
 
 /**
  * Choose PDFs from the library to put after this one, in the order they are
@@ -27,14 +29,18 @@ export function MergePanel({ pdfId }: { pdfId: string }) {
   const refresh = useRefreshFiles();
   const { store } = useSession();
   const [picked, setPicked] = useState<string[]>([]);
+  const report = useErrorToast();
   const [result, merge, pending] = useActionState(async (): Promise<Result> => {
+    const key = `merge:${pdfId}`;
+    dismiss(key);
     try {
       const file = await store.combine(pdfId, picked);
       setPicked([]);
       refresh();
       return { status: "done", file };
     } catch (e) {
-      return { status: "error", message: errorText(e) };
+      report(key, `Couldn’t merge “${displayName(pdfId)}”`, e);
+      return { status: "idle" };
     }
   }, { status: "idle" });
 
@@ -68,11 +74,6 @@ export function MergePanel({ pdfId }: { pdfId: string }) {
       <div role="status" aria-live="polite">
         {result.status === "done" && !pending && <Done file={result.file} />}
       </div>
-      {result.status === "error" && !pending && (
-        <p role="alert" className="text-destructive">
-          {result.message}
-        </p>
-      )}
     </form>
   );
 }

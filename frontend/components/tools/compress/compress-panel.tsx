@@ -9,9 +9,11 @@ import { useSession } from "@/components/auth/session";
 import { useRefreshFiles } from "@/components/files-provider";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { errorText, type StoredFile } from "@/lib/api";
+import { useErrorToast } from "@/components/use-error-toast";
+import type { StoredFile } from "@/lib/api";
 import { pdfHref } from "@/lib/files";
 import { displayName, formatSize } from "@/lib/format";
+import { dismiss } from "@/lib/toast";
 
 /** What the backend says about a compression: sizes in bytes, and how many images lost some quality. */
 interface Compression {
@@ -22,21 +24,24 @@ interface Compression {
 
 type Result =
   | { status: "idle" }
-  | { status: "done"; sizes: Compression; file?: StoredFile } // no file: it couldn't be made smaller
-  | { status: "error"; message: string };
+  | { status: "done"; sizes: Compression; file?: StoredFile }; // no file: it couldn't be made smaller
 
 /** Makes a smaller copy of the PDF, and shows its size before and after. */
 export function CompressPanel({ pdfId }: { pdfId: string }) {
   const refresh = useRefreshFiles();
   const { store } = useSession();
+  const report = useErrorToast();
   const [result, compress, pending] = useActionState(async (): Promise<Result> => {
+    const key = `compress:${pdfId}`;
+    dismiss(key);
     try {
       const { files, info } = await store.runTool<Compression>(pdfId, "compress");
       if (!info) throw new Error("The server sent no sizes. Try again.");
       if (files.length > 0) refresh();
       return { status: "done", sizes: info, file: files[0] };
     } catch (e) {
-      return { status: "error", message: errorText(e) };
+      report(key, `Couldn’t compress “${displayName(pdfId)}”`, e);
+      return { status: "idle" };
     }
   }, { status: "idle" });
 
@@ -55,11 +60,6 @@ export function CompressPanel({ pdfId }: { pdfId: string }) {
       <div role="status" aria-live="polite">
         {result.status === "done" && !pending && <Done sizes={result.sizes} file={result.file} />}
       </div>
-      {result.status === "error" && !pending && (
-        <p role="alert" className="text-destructive">
-          {result.message}
-        </p>
-      )}
     </form>
   );
 }

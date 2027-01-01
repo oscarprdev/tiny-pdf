@@ -67,19 +67,12 @@ export function FileCard({ file }: { file: StoredFile }) {
 
 /** The card of a file that has no view: a click downloads it. */
 function DownloadCard({ file }: { file: StoredFile }) {
-  const { download, pending, error } = useDownload(file.id);
+  const { download, pending } = useDownload(file.id);
   return (
-    <>
-      <button type="button" onClick={() => !pending && download()} aria-disabled={pending} title={`Download “${file.name}”`} className={card}>
-        <span className="sr-only">Download</span>
-        <CardBody file={file} pending={pending} />
-      </button>
-      {error && (
-        <p role="alert" className="px-3 text-xs text-destructive">
-          {error}
-        </p>
-      )}
-    </>
+    <button type="button" onClick={() => !pending && download()} aria-disabled={pending} title={`Download “${file.name}”`} className={card}>
+      <span className="sr-only">Download</span>
+      <CardBody file={file} pending={pending} />
+    </button>
   );
 }
 

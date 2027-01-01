@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 	"sync"
@@ -31,6 +32,8 @@ type Session struct {
 	Name        string
 	Role        string // role in this app, "" when the user is not a member yet
 	Permissions []string
+
+	expires time.Time // when Auth Manager ends it, zero when it doesn't say
 }
 
 // ErrUnauthorized means the token is missing, unknown or expired.
@@ -107,7 +110,12 @@ func (m *Manager) Verify(ctx context.Context, token string) (*Session, error) {
 	// Only definite answers are remembered: an outage shouldn't lock anyone out.
 	switch {
 	case err == nil:
-		m.remember(key, s, nil, cacheOK)
+		// Never trusted past its own end.
+		ttl := cacheOK
+		if !s.expires.IsZero() {
+			ttl = min(ttl, s.expires.Sub(m.now()))
+		}
+		m.remember(key, s, nil, ttl)
 	case errors.Is(err, ErrUnauthorized):
 		m.remember(key, nil, err, cacheBad)
 	}
@@ -141,6 +149,9 @@ func (m *Manager) lookup(ctx context.Context, token string) (*Session, error) {
 			Email string `json:"email"`
 			Name  string `json:"name"`
 		} `json:"user"`
+		Session *struct {
+			ExpiresAt string `json:"expiresAt"`
+		} `json:"session"`
 		App *struct {
 			Role        string   `json:"role"`
 			Permissions []string `json:"permissions"`
@@ -155,6 +166,15 @@ func (m *Manager) lookup(ctx context.Context, token string) (*Session, error) {
 	s := &Session{UserID: body.User.ID, Email: body.User.Email, Name: body.User.Name}
 	if body.App != nil {
 		s.Role, s.Permissions = body.App.Role, body.App.Permissions
+	}
+	// A date that can't be read is as if there were none: the minute still holds.
+	if body.Session != nil {
+		if at, err := time.Parse(time.RFC3339, body.Session.ExpiresAt); err == nil {
+			if !m.now().Before(at) {
+				return nil, ErrUnauthorized
+			}
+			s.expires = at
+		}
 	}
 	return s, nil
 }
@@ -188,16 +208,17 @@ func Authenticate(v Verifier, r *http.Request) (*Session, int, string) {
 	}
 	token := BearerToken(r)
 	if token == "" {
-		return nil, http.StatusUnauthorized, "sign in to use tiny-pdf"
+		return nil, http.StatusUnauthorized, "Sign in to use tiny-pdf."
 	}
 	s, err := v.Verify(r.Context(), token)
 	switch {
 	case err == nil:
 		return s, 0, ""
 	case errors.Is(err, ErrUnauthorized):
-		return nil, http.StatusUnauthorized, "your session has ended, sign in again"
+		return nil, http.StatusUnauthorized, "Your session has ended. Sign in again."
 	default:
-		return nil, http.StatusBadGateway, "could not check your sign-in: " + err.Error()
+		log.Print(err) // the cause stays here
+		return nil, http.StatusBadGateway, "We couldn’t check your sign-in. Try again in a moment."
 	}
 }
 

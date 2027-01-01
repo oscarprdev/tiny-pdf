@@ -19,13 +19,17 @@ import (
 
 // signIn stands in for Auth Manager: the token is the user's id. A token that
 // starts with "admin" has the admin role, one that starts with "norole" has no
-// role at all, and every other one is a member.
+// role at all, one that starts with "expired" is rejected, and every other one
+// is a member.
 func signIn(t *testing.T) auth.Verifier {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		app := `{"role":"member"}`
 		switch {
+		case strings.HasPrefix(id, "expired"):
+			w.WriteHeader(http.StatusUnauthorized)
+			return
 		case strings.HasPrefix(id, "admin"):
 			app = `{"role":"admin"}`
 		case strings.HasPrefix(id, "norole"):
@@ -67,12 +71,25 @@ func testStore(t *testing.T) storage.Storage {
 	return store
 }
 
-func TestSignedOutRequestsReachNoStoredFile(t *testing.T) {
-	srv := httptest.NewServer(New(testStore(t), "", signIn(t)))
-	defer srv.Close()
-	c := client{t, srv.URL}
+// toolAddress is where a signed-in caller asks for a tool.
+func toolAddress(t *Tool) string {
+	format, isFormat := strings.CutPrefix(t.ID, "convert/")
+	switch {
+	case isFormat:
+		return "/api/pdfs/1-a.pdf/convert?to=" + format
+	case t.Upload:
+		return "/api/tools/" + t.ID + "?name=a.docx"
+	}
+	return "/api/pdfs/1-a.pdf/tools/" + t.ID
+}
 
-	for _, route := range []struct{ method, path string }{
+func TestSignedOutRequestsReachNoStoredFile(t *testing.T) {
+	s := New(testStore(t), "", signIn(t))
+	srv := httptest.NewServer(s)
+	defer srv.Close()
+
+	type route struct{ method, path string }
+	routes := []route{
 		{http.MethodGet, "/api/me"},
 		{http.MethodGet, "/api/pdfs"},
 		{http.MethodPost, "/api/pdfs?name=a.pdf"},
@@ -83,8 +100,24 @@ func TestSignedOutRequestsReachNoStoredFile(t *testing.T) {
 		{http.MethodGet, "/api/docs"},
 		{http.MethodPut, "/api/docs/1-a.docx"},
 		{http.MethodPost, "/api/docs/1-a.docx/save"},
+		{http.MethodGet, "/api/files"},
+		{http.MethodPost, "/api/tools/image-to-pdf?name=a.png"},
+		{http.MethodPost, "/api/pdfs/1-a.pdf/convert?to=xlsx"},
+		{http.MethodPost, "/api/pdfs/1-a.pdf/tools/compress"},
+	}
+	for _, tool := range registry { // every tool, also those open to guests
+		routes = append(routes, route{http.MethodPost, toolAddress(tool)})
+	}
+	for name, c := range map[string]client{
+		"no token":         {t, srv.URL},
+		"rejected session": as(t, s, "expired-session"),
 	} {
-		c.call(route.method, route.path, nil, http.StatusUnauthorized)
+		t.Run(name, func(t *testing.T) {
+			c.t = t
+			for _, route := range routes {
+				c.call(route.method, route.path, nil, http.StatusUnauthorized)
+			}
+		})
 	}
 }
 

@@ -89,7 +89,7 @@ func (s *Server) guest(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusRequestEntityTooLarge, guestTooBig)
 		return
 	case err != nil:
-		fail(w, http.StatusBadRequest, "the request was cut short")
+		fail(w, http.StatusBadRequest, cutShort)
 		return
 	}
 
@@ -199,7 +199,7 @@ func readGuestInput(contentType string, body []byte) (guestInput, int, string) {
 		case parts >= maxGuestParts:
 			return in, http.StatusRequestEntityTooLarge, guestTooBig
 		case err != nil:
-			return in, http.StatusBadRequest, "the request was cut short"
+			return in, http.StatusBadRequest, cutShort
 		}
 		switch name := part.FormName(); {
 		case name == "method":
