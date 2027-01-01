@@ -109,7 +109,7 @@ export const QUESTIONS: readonly Question[] = [
     id: "account",
     question: "Do I need an account?",
     answer:
-      "No. You can upload a PDF and use most tools as a guest. Converting to anything but Word, and turning other files into PDFs, asks you to sign in.",
+      "No. All eight tools work as a guest. Of the conversions, only PDF to Word does: the others, including turning other files into PDFs, ask you to sign in.",
   },
   {
     id: "storage",
@@ -132,13 +132,13 @@ export const QUESTIONS: readonly Question[] = [
     id: "formats",
     question: "Which formats can I convert?",
     answer:
-      "From PDF: .docx, .xlsx, .pptx, .html, .jpg and .png. To PDF: .docx, .xlsx, .pptx, .html, .jpg and .png. Word and HTML guess paragraphs from where the text sits, Excel guesses the cells, and a scan without a text layer has no text to take.",
+      "From PDF: .docx, .xlsx, .pptx, .html, .jpg and .png. To PDF: .docx, .xlsx, .pptx, .html, .jpg and .png. Word and HTML guess paragraphs from where the text sits, Excel guesses the cells, and a scan without a text layer has no text to take. Several pictures come as a .zip, and pictures and slides stop at 100 pages.",
   },
   {
     id: "limits",
     question: "What are the size limits?",
     answer:
-      "An upload can be up to 25 MB. As a guest, the files sent for one job can’t pass 64 MB together. Signed in, you can keep 500 MB by default, and whoever runs the server can change that.",
+      "A file you add can be up to 25 MB. As a guest, the files sent for one job can’t pass 64 MB together. Signed in, you get 500 MB of storage by default, and whoever runs the server can change that. A copy kept of each PDF counts too, so a PDF takes about twice its size.",
   },
   {
     id: "signing",
