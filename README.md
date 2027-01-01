@@ -145,6 +145,8 @@ A box to drop files on, or to choose from your computer (one after the other), a
 
 Each card has a **⋯** menu in its corner (on hover or focus): **Edit** gives the file a new name, **Delete** removes it after asking, and, for admins only, **Save** puts a copy (a document as `.docx`) at the root of your my-r2-bucket service under its name, after asking. A name that is already there asks again before replacing it. Save needs `BUCKET_URL` and `BUCKET_API_KEY`; without them it shows as “Not set up”.
 
+Above the box, a notice asks everyone to check PDFs made earlier with Split, and merged PDFs a PDF was removed from: they may still contain what was left out. It says what to do about it. The app can’t tell which files are affected, so it stays until it is dismissed, which is remembered per browser (`localStorage`, key `tinypdf.earlier-files-notice`).
+
 ### A PDF
 
 The main view becomes the PDF: its pages, drawn by the backend as SVG with real text you can select and copy, and a **Download** button. Each PDF you open gets a **tab** above the main view, next to **Overview**. Leaving a PDF keeps its tab, so one click takes you back to it; the × on a tab closes it. The open tabs are kept in the browser between visits. Signing in or out reloads the app (in every browser tab) and drops them.

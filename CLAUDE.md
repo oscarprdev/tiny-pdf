@@ -81,7 +81,7 @@ frontend/                Next.js 16 (App Router) + Tailwind v4, static export; `
   components/auth/       sign-in gate (health + session), login form, session context
   components/shell/      app-shell (top bar and three columns), top-bar, sidebar, right-panel, tab-bar, workspace (chosen tool), account-button, use-notice (why the app was loaded again)
   components/account/    account-dialog: name and email, change password, reset link, remove my data
-  components/overview/   upload-zone, library (search + sort + grid), file-card (⋯ menu), file-dialogs (edit name, save to bucket, delete)
+  components/overview/   earlier-files-notice (dismissible, about PDFs split or cut down earlier), upload-zone, library (search + sort + grid), file-card (⋯ menu), file-dialogs (edit name, save to bucket, delete)
   components/pdf/        pdf-view (pages as SVG, download)
   components/doc/        doc-view (loads a document), doc-editor (header, toolbar, sheet), doc-sheet (the contenteditable), doc-toolbar, use-autosave
   components/tools/      the right-panel body of each tool (convert-panel, split-panel, merge-panel, protect-panel, sign-panel with its draw, certificate and check modes; sign-in-chip)
