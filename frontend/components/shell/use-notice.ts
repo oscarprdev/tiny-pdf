@@ -17,6 +17,6 @@ export function useNotice() {
         action: guest ? { label: "Sign in", run: () => signIn() } : undefined,
       });
     }
-    if (notice === "data-removed") toast({ key: notice, kind: "info", title: "Your tiny-pdf data was removed" });
+    if (notice === "account-deleted") toast({ key: notice, kind: "info", title: "Your account was deleted" });
   }, [guest, signIn]);
 }

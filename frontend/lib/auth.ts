@@ -33,6 +33,7 @@ const MESSAGES: Record<string, string> = {
   INVALID_PASSWORD: "The current password isn’t right.",
   PASSWORD_TOO_LONG: `Use at most ${MAX_PASSWORD_LENGTH} characters for the password.`,
   CREDENTIAL_ACCOUNT_NOT_FOUND: "This account has no password yet. Email yourself a link to set one.",
+  ACCOUNT_PROTECTED: "This account is protected and can’t be deleted here.",
 };
 
 /** What to tell the user about a failed request to Auth Manager. */
@@ -143,7 +144,7 @@ export async function signOut(cfg: AuthConfig): Promise<void> {
 }
 
 /** A request about the signed-in account. A session Auth Manager no longer knows ends here too. */
-async function asUser(cfg: AuthConfig, path: string, body: unknown): Promise<void> {
+async function asUser(cfg: AuthConfig, path: string, body: unknown): Promise<Response> {
   const t = token();
   const res = await call(cfg, "POST", path, body, t);
   if (res.status === 401) {
@@ -152,6 +153,7 @@ async function asUser(cfg: AuthConfig, path: string, body: unknown): Promise<voi
     leave(ended ? "session-ended" : undefined);
   }
   if (!res.ok) throw await failure(res);
+  return res;
 }
 
 // This session stays: revoking the others here would also replace the token the
@@ -161,6 +163,34 @@ export const changePassword = (cfg: AuthConfig, currentPassword: string, newPass
 
 /** Signs the account out everywhere but here, in every app that uses it. */
 export const revokeOtherSessions = (cfg: AuthConfig) => asUser(cfg, "/revoke-other-sessions", {});
+
+/**
+ * Confirms the password before the account is deleted. It goes only to Auth
+ * Manager, which answers the short-lived token our backend deletes with.
+ */
+export async function startAccountDeletion(cfg: AuthConfig, password: string): Promise<string> {
+  let res: Response;
+  try {
+    res = await asUser(cfg, "/account-deletion/start", { password });
+  } catch (e) {
+    // An Auth Manager from before accounts could be deleted.
+    if (e instanceof AuthError && e.status === 404) throw new Error("Accounts can’t be deleted yet. Nothing was deleted.");
+    throw e;
+  }
+  const body = await res.json().catch(() => null);
+  if (typeof body?.token !== "string") throw new Error("Auth Manager didn’t confirm your password. Nothing was deleted.");
+  return body.token;
+}
+
+/** True only when Auth Manager says the account of a deletion token is gone. */
+export async function accountDeleted(cfg: AuthConfig, deletionToken: string): Promise<boolean> {
+  try {
+    const res = await call(cfg, "POST", "/account-deletion/check", { token: deletionToken });
+    return res.ok && (await res.json())?.status === "deleted";
+  } catch {
+    return false;
+  }
+}
 
 /** Emails a link to set a new password, on Auth Manager's own page. */
 export async function requestPasswordReset(cfg: AuthConfig, email: string): Promise<void> {

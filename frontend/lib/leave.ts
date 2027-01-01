@@ -2,7 +2,7 @@ import { APP_HOME } from "./files";
 import { discardTabs } from "./tabs";
 
 /** What the next page has to tell. Only a code is kept, never a text or a file name. */
-export type Notice = "session-ended" | "data-removed";
+export type Notice = "session-ended" | "account-deleted";
 
 const KEY = "tinypdf.notice";
 let leaving = false; // the page is on its way out, and the notice is for the next one
@@ -15,7 +15,7 @@ export function takeNotice(): Notice | null {
   if (leaving) return null;
   const notice = sessionStorage.getItem(KEY);
   sessionStorage.removeItem(KEY);
-  return notice === "session-ended" || notice === "data-removed" ? notice : null;
+  return notice === "session-ended" || notice === "account-deleted" ? notice : null;
 }
 
 /**
