@@ -230,6 +230,9 @@ func (d *Doc) readXref(off int) (Dict, bool, error) {
 
 // parseIndirect reads "num gen obj ... endobj" at off.
 func (d *Doc) parseIndirect(off int) (num, gen int, obj Object, err error) {
+	if off < 0 || off >= len(d.data) {
+		return 0, 0, nil, errBadXref
+	}
 	p := &parser{b: d.data, pos: off}
 	if num, err = p.int(); err != nil {
 		return
@@ -259,7 +262,7 @@ func (d *Doc) parseIndirect(off int) (num, gen int, obj Object, err error) {
 		p.pos++
 	}
 	start, end := p.pos, -1
-	if n, ok := d.int(dict["Length"]); ok && n >= 0 && start+n <= len(d.data) {
+	if n, ok := d.int(dict["Length"]); ok && n >= 0 && n <= len(d.data)-start {
 		q := &parser{b: d.data, pos: start + n}
 		q.skipWS()
 		if q.hasPrefix("endstream") {
@@ -338,8 +341,12 @@ func (d *Doc) loadObjStm(num int) *objStm {
 		if err1 != nil || err2 != nil {
 			break
 		}
+		at := first + off
+		if at < 0 {
+			at = len(data) // listed all the same, with nothing to read
+		}
 		os.nums = append(os.nums, on)
-		os.offs = append(os.offs, first+off)
+		os.offs = append(os.offs, at)
 	}
 	d.stms[num] = os
 	return os
