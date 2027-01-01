@@ -197,6 +197,27 @@ func (o *organizer) drop() {
 	for n := range kept {
 		delete(o.dropped, n)
 	}
+	if o.removing {
+		o.dropResources()
+	}
+}
+
+// dropResources adds the resource lists of the document. A new file gets its
+// own, cut down to what is drawn, so no reference to an old one is followed.
+func (o *organizer) dropResources() {
+	add := func(v Object) {
+		if r, ok := v.(Ref); ok {
+			o.dropped[r.Num] = true
+		}
+	}
+	for _, pg := range o.pages {
+		add(pg.inh["Resources"])
+		for category, v := range pg.resources {
+			if category != "ColorSpace" && category != "ProcSet" { // kept whole
+				add(v)
+			}
+		}
+	}
 }
 
 // skip tells the copier what never to follow a reference into: whatever was

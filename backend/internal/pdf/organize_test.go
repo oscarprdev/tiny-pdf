@@ -822,6 +822,17 @@ func TestPagesTakenKeepOnlyWhatTheyUse(t *testing.T) {
 			),
 			nil, []string{"LEFT-OPTION"},
 		},
+		{
+			"resource lists named elsewhere",
+			document("", "/Annots [8 0 R] /Contents 9 0 R /Resources 5 0 R",
+				"<< /XObject 6 0 R >>",
+				"<< /Used 7 0 R /Unused 10 0 R >>",
+				streamObj("/Type /XObject /Subtype /Form /BBox [0 0 1 1]", "(KEPT-DRAWING) Tj"),
+				"<< /Type /Annot /Subtype /Text /Rect [0 0 1 1] /DR 5 0 R /Extra 6 0 R >>",
+				streamObj("", "/Used Do"),
+				streamObj("/Type /XObject /Subtype /Form /BBox [0 0 1 1]", "(LEFT-DRAWING) Tj")),
+			[]string{"KEPT-DRAWING"}, []string{"LEFT-DRAWING"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
