@@ -39,8 +39,8 @@ export function TextLink({ href, children }: { href: string; children: ReactNode
   );
 }
 
-/** A heading with a link at its end, over a divider. */
-export function SectionHeader({ id, title, note, href, link }: { id: string; title: string; note?: string; href: string; link: string }) {
+/** A heading, over a divider, with a link at its end if it has one. */
+export function SectionHeader({ id, title, note, href, link }: { id: string; title: string; note?: string; href?: string; link?: string }) {
   return (
     <div className="mb-8 flex flex-wrap items-end justify-between gap-4 border-b pb-6">
       <div className="flex flex-col gap-2">
@@ -49,7 +49,7 @@ export function SectionHeader({ id, title, note, href, link }: { id: string; tit
         </h2>
         {note && <p className="text-muted-foreground">{note}</p>}
       </div>
-      <TextLink href={href}>{link}</TextLink>
+      {href && <TextLink href={href}>{link}</TextLink>}
     </div>
   );
 }
