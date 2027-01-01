@@ -59,7 +59,12 @@ func (s *Server) deleteAccount(w http.ResponseWriter, r *http.Request) {
 	if !s.deleteFiles(ctx, w, owner) {
 		return
 	}
-	if err := s.finishDeletion(ctx, body.Token, owner); err != nil {
+	err = s.finishDeletion(ctx, body.Token, owner)
+	// Whatever came of it the account may be gone, and what was stored for it
+	// from now on nobody could reach. Closed before the turn is handed on; a
+	// request with a session that is still alive opens it again, see route.
+	s.edits.close(owner)
+	if err != nil {
 		// A refusal after an attempt with no answer proves nothing, so every
 		// failure says the same.
 		failUnconfirmed(w, err)

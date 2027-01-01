@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -351,4 +353,89 @@ func TestDeletingMyAccountWaitsForMyOtherChanges(t *testing.T) {
 	if w.Code != http.StatusServiceUnavailable || len(kept(t, store, user)) != before || am.asked("check") != 0 {
 		t.Fatalf("answered %d while a change was running", w.Code)
 	}
+}
+
+// A session is remembered for a minute, which must not outlive the account.
+func TestADeletedAccountStoresNothingMore(t *testing.T) {
+	store := testStore(t)
+	user := fmt.Sprintf("gone-%d", time.Now().UnixNano())
+	s := New(store, "", signIn(t))
+	c := as(t, s, user)
+	upload(c, "a", pdf.Sample(false))
+	// A tool that was already running when the account was deleted.
+	tool := &inTurn{Storage: s.store, turns: &s.edits, owner: user}
+	defer tool.release()
+
+	remove(c, "del-"+user, http.StatusNoContent)
+
+	c.call(http.MethodGet, "/api/pdfs", nil, http.StatusUnauthorized)
+	c.call(http.MethodPost, "/api/pdfs?name=b.pdf", pdf.Sample(false), http.StatusUnauthorized)
+	owned := storage.WithOwner(context.Background(), user)
+	if err := tool.Put(owned, "1-late.pdf", []byte("%PDF-")); err == nil {
+		t.Fatal("a running tool stored a file")
+	}
+	if left := kept(t, store, user); len(left) != 0 {
+		t.Fatalf("left %v", left)
+	}
+}
+
+// heldStore keeps the first deletion waiting until it is let go.
+type heldStore struct {
+	storage.Storage
+	reached, free chan struct{}
+	once          *sync.Once
+}
+
+func (s heldStore) Delete(ctx context.Context, key string) error {
+	s.once.Do(func() { close(s.reached); <-s.free })
+	return s.Storage.Delete(ctx, key)
+}
+
+func TestAChangeThatWasWaitingStoresNothing(t *testing.T) {
+	store := testStore(t)
+	user := fmt.Sprintf("waiting-%d", time.Now().UnixNano())
+	held := heldStore{store, make(chan struct{}), make(chan struct{}), &sync.Once{}}
+	s := New(held, "", signIn(t))
+	c := as(t, s, user)
+	upload(c, "a", pdf.Sample(false))
+
+	var running sync.WaitGroup
+	running.Add(2)
+	removed, uploaded := httptest.NewRecorder(), httptest.NewRecorder()
+	go func() {
+		defer running.Done()
+		s.ServeHTTP(removed, removal(context.Background(), user))
+	}()
+	<-held.reached
+	go func() {
+		defer running.Done()
+		r := httptest.NewRequest(http.MethodPost, "/api/pdfs?name=b.pdf", bytes.NewReader(pdf.Sample(false)))
+		r.Header.Set("Authorization", "Bearer "+user)
+		s.ServeHTTP(uploaded, r)
+	}()
+	for waiting := 0; waiting < 2; time.Sleep(time.Millisecond) {
+		s.edits.mu.Lock()
+		waiting = s.edits.keys[user].waiting
+		s.edits.mu.Unlock()
+	}
+	close(held.free)
+	running.Wait()
+
+	if removed.Code != http.StatusNoContent || uploaded.Code != http.StatusServiceUnavailable {
+		t.Fatalf("removal = %d, upload = %d", removed.Code, uploaded.Code)
+	}
+	if left := kept(t, store, user); len(left) != 0 {
+		t.Fatalf("left %v", left)
+	}
+}
+
+// When the account turns out to be there still, it works as before.
+func TestAnAccountThatSurvivedWorksAgain(t *testing.T) {
+	am := &accounts{}
+	user := fmt.Sprintf("survived-%d", time.Now().UnixNano())
+	c := as(t, New(testStore(t), "", signInWith(t, am)), user)
+	am.fail("finish", amAnswer{status: 400, body: `{"code":"INVALID_TOKEN"}`})
+	remove(c, "del-"+user, http.StatusBadGateway)
+
+	upload(c, "a", pdf.Sample(false))
 }
