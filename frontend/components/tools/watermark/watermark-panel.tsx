@@ -3,6 +3,8 @@
 import { Check, FileText, Image as ImageIcon } from "lucide-react";
 import Link from "next/link";
 import { startTransition, useActionState, useId, useState, type ChangeEvent, type FormEvent } from "react";
+import { IconChip } from "@/components/ui/icon-chip";
+import { choiceRow, linkRow } from "@/components/ui/row";
 import { useSession } from "@/components/auth/session";
 import { useRefreshFiles } from "@/components/files-provider";
 import { Button } from "@/components/ui/button";
@@ -105,7 +107,7 @@ export function WatermarkPanel({ pdfId }: { pdfId: string }) {
             {KINDS.map(({ id, label }) => (
               <label
                 key={id}
-                className="group flex cursor-pointer items-center gap-2 rounded-tile bg-secondary p-3 transition-colors hover:bg-accent has-checked:bg-accent has-focus-visible:ring-3 has-focus-visible:ring-ring"
+                className={`${choiceRow} px-3.5`}
               >
                 <input type="radio" name="watermark-kind" checked={kind === id} onChange={() => setKind(id)} className="sr-only" />
                 <span className="font-medium">{label}</span>
@@ -136,7 +138,7 @@ export function WatermarkPanel({ pdfId }: { pdfId: string }) {
           </div>
         ) : (
           <div className="flex flex-col gap-2">
-            <label className="flex cursor-pointer items-center gap-3 rounded-tile bg-secondary p-3 transition-colors hover:bg-accent has-focus-visible:ring-3 has-focus-visible:ring-ring">
+            <label className={choiceRow}>
               <input
                 type="file"
                 accept="image/png,image/jpeg"
@@ -144,7 +146,7 @@ export function WatermarkPanel({ pdfId }: { pdfId: string }) {
                 aria-describedby={pictureHintId}
                 className="sr-only"
               />
-              <ImageIcon aria-hidden="true" className="size-5 shrink-0" />
+              <IconChip icon={ImageIcon} />
               <span className="flex min-w-0 flex-col">
                 <span className="truncate font-medium" title={picture?.name}>
                   {picture ? picture.name : "Choose a picture"}
@@ -171,7 +173,7 @@ export function WatermarkPanel({ pdfId }: { pdfId: string }) {
               <label
                 key={id}
                 title={label}
-                className="group flex size-10 cursor-pointer items-center justify-center rounded-icon bg-secondary transition-colors hover:bg-accent has-checked:bg-accent has-focus-visible:ring-3 has-focus-visible:ring-ring"
+                className="group flex size-10 cursor-pointer items-center justify-center rounded-icon border bg-card transition-colors hover:bg-accent has-checked:border-brand has-checked:bg-accent has-focus-visible:ring-3 has-focus-visible:ring-ring"
               >
                 <input
                   type="radio"
@@ -258,9 +260,9 @@ function Done({ file }: { file: StoredFile }) {
       <p className="text-xs text-muted-foreground">Watermarked PDF created</p>
       <Link
         href={pdfHref(file.id)}
-        className="flex min-w-0 items-center gap-3 rounded-tile bg-secondary p-3 outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring"
+        className={linkRow}
       >
-        <FileText aria-hidden="true" className="size-5 shrink-0" />
+        <IconChip icon={FileText} />
         <span className="flex min-w-0 flex-col">
           <span className="truncate font-medium" title={file.name}>
             {file.name}

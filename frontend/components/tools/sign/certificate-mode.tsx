@@ -2,6 +2,8 @@
 
 import { Eye, EyeOff, FileKey } from "lucide-react";
 import { startTransition, useActionState, useId, useState, type FormEvent } from "react";
+import { IconChip } from "@/components/ui/icon-chip";
+import { choiceRow } from "@/components/ui/row";
 import { useSession } from "@/components/auth/session";
 import { useRefreshFiles } from "@/components/files-provider";
 import { Button } from "@/components/ui/button";
@@ -66,8 +68,8 @@ export function CertificateMode({ pdfId }: { pdfId: string }) {
       </div>
 
       <div className="flex flex-col gap-2">
-        <label className="flex cursor-pointer items-center gap-3 rounded-tile bg-secondary p-3 transition-colors hover:bg-accent has-disabled:pointer-events-none has-disabled:opacity-50 has-focus-visible:ring-3 has-focus-visible:ring-ring">
-          <FileKey aria-hidden="true" className="size-5 shrink-0" />
+        <label className={`${choiceRow} has-disabled:pointer-events-none has-disabled:opacity-50`}>
+          <IconChip icon={FileKey} />
           <span className="flex min-w-0 flex-col">
             <span className="truncate font-medium" title={certificate?.name}>
               {certificate?.name ?? "Choose your certificate"}
@@ -118,7 +120,7 @@ export function CertificateMode({ pdfId }: { pdfId: string }) {
           <Button
             variant="ghost"
             size="icon-sm"
-            className="absolute end-0.5 top-0.5"
+            className="absolute end-1 top-1"
             aria-label={shown ? "Hide password" : "Show password"}
             onClick={() => setShown(!shown)}
           >

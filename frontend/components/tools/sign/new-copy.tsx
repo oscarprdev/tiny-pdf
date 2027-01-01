@@ -1,5 +1,7 @@
 import { FileText } from "lucide-react";
 import Link from "next/link";
+import { IconChip } from "@/components/ui/icon-chip";
+import { linkRow } from "@/components/ui/row";
 import type { StoredFile } from "@/lib/api";
 import { pdfHref } from "@/lib/files";
 import { formatSize } from "@/lib/format";
@@ -11,9 +13,9 @@ export function NewCopy({ title, file }: { title: string; file: StoredFile }) {
       <p className="text-xs text-muted-foreground wrap-break-word">{title}</p>
       <Link
         href={pdfHref(file.id)}
-        className="flex min-w-0 items-center gap-3 rounded-tile bg-secondary p-3 outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring"
+        className={linkRow}
       >
-        <FileText aria-hidden="true" className="size-5 shrink-0" />
+        <IconChip icon={FileText} />
         <span className="flex min-w-0 flex-col">
           <span className="truncate font-medium" title={file.name}>
             {file.name}

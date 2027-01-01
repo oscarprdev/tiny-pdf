@@ -46,12 +46,12 @@ export function SignPanel({ pdfId }: { pdfId: string }) {
 
   return (
     <div className="flex min-h-0 flex-col gap-6">
-      <fieldset className="grid shrink-0 grid-cols-3 gap-1 rounded-pill bg-background p-1">
+      <fieldset className="grid shrink-0 grid-cols-3 gap-1 rounded-pill border bg-background p-1">
         <legend className="sr-only">Way to sign</legend>
         {MODES.map(({ id, label }) => (
           <label
             key={id}
-            className="flex h-8 cursor-pointer items-center justify-center rounded-pill font-medium text-muted-foreground transition-colors hover:text-foreground has-checked:bg-accent has-checked:text-foreground has-focus-visible:ring-3 has-focus-visible:ring-ring"
+            className="flex h-8 cursor-pointer items-center justify-center rounded-pill font-medium text-muted-foreground transition-colors hover:text-foreground has-checked:bg-brand has-checked:text-brand-foreground has-focus-visible:ring-3 has-focus-visible:ring-ring"
           >
             <input type="radio" name="sign-mode" value={id} checked={mode === id} onChange={() => setMode(id)} className="sr-only" />
             {label}

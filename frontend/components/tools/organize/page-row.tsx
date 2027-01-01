@@ -32,7 +32,7 @@ export function PageRow({ item, page, position, disabled, selected, onSelect, on
   return (
     <li
       data-key={item.key}
-      className={cn("flex cursor-grab items-center gap-3 rounded-tile p-2 transition-colors", selected ? "bg-accent" : "bg-secondary", className)}
+      className={cn("flex cursor-grab items-center gap-3 rounded-tile border p-2 transition-colors", selected ? "border-brand bg-accent" : "bg-card", className)}
       {...props}
     >
       <label className="group relative shrink-0 cursor-pointer rounded-icon has-focus-visible:ring-3 has-focus-visible:ring-ring">
@@ -40,7 +40,7 @@ export function PageRow({ item, page, position, disabled, selected, onSelect, on
         <PageThumbnail page={page} rotate={item.rotate} prefix={`organize-${item.key}`} />
         <span
           aria-hidden="true"
-          className="absolute start-0 top-0 grid size-5 place-items-center rounded-pill bg-popover text-popover group-has-checked:bg-primary group-has-checked:text-primary-foreground"
+          className="absolute start-0 top-0 grid size-5 place-items-center rounded-pill bg-popover text-popover group-has-checked:bg-brand group-has-checked:text-brand-foreground"
         >
           <Check className="size-3.5" />
         </span>
