@@ -1,6 +1,8 @@
 "use client";
 
+import { FileText } from "lucide-react";
 import { useActionState, useState } from "react";
+import { IconChip } from "@/components/ui/icon-chip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
@@ -17,9 +19,12 @@ export function Login({ config, onDone, onGuest }: Props) {
   const [creating, setCreating] = useState(false);
 
   return (
-    <main className="grid min-h-dvh place-items-center p-4">
-      <div className="flex w-full max-w-sm flex-col gap-6 rounded-panel bg-muted p-8">
-        <p className="text-lg font-semibold">tiny-pdf</p>
+    <main className="canvas grid min-h-dvh place-items-center p-4">
+      <div className="flex w-full max-w-sm flex-col gap-6 rounded-panel border bg-muted p-8">
+        <p className="flex items-center gap-2 font-semibold">
+          <IconChip icon={FileText} className="size-8" />
+          tiny-pdf
+        </p>
         {/* A new form for each mode, so an error of one never shows in the other. */}
         <AccountForm key={creating ? "create" : "sign-in"} config={config} creating={creating} onDone={onDone} onSwitch={() => setCreating(!creating)} />
         <div className="flex flex-col gap-1">
@@ -70,7 +75,7 @@ function AccountForm({ config, creating, onDone, onSwitch }: Pick<Props, "config
     return (
       <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-1">
-          <h1 className="text-xl font-semibold">Check your email</h1>
+          <h1 className="text-2xl font-medium">Check your email</h1>
           <p className="text-muted-foreground">We sent you a link to verify your address. Open it, then sign in.</p>
         </div>
         <Button variant="secondary" onClick={onSwitch}>
@@ -83,7 +88,7 @@ function AccountForm({ config, creating, onDone, onSwitch }: Pick<Props, "config
   return (
     <form action={action} className="flex flex-col gap-6">
       <div className="flex flex-col gap-1">
-        <h1 className="text-xl font-semibold">{creating ? "Create an account" : "Sign in"}</h1>
+        <h1 className="text-2xl font-medium">{creating ? "Create an account" : "Sign in"}</h1>
         <p className="text-muted-foreground">{creating ? "Create an account to start managing PDFs." : "Sign in to open your PDFs."}</p>
       </div>
       <div className="flex flex-col gap-4">
@@ -109,7 +114,7 @@ function AccountForm({ config, creating, onDone, onSwitch }: Pick<Props, "config
               href={forgotPasswordUrl(config)}
               target="_blank"
               rel="noreferrer"
-              className="rounded-pill px-2 py-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+              className="rounded-pill px-2 py-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring"
             >
               Forgot password?
             </a>

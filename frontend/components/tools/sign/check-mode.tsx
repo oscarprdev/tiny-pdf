@@ -98,7 +98,7 @@ function Signatures({ report: { signatures, empty } }: { report: Report }) {
 function SignatureItem({ signature: { signer, date, integrity, changedAfter, certificate } }: { signature: Signature }) {
   const { icon: Icon, text, bad } = INTEGRITY[integrity];
   return (
-    <li className="flex flex-col gap-2 rounded-tile bg-secondary p-3">
+    <li className="flex flex-col gap-2 rounded-tile border bg-card p-3">
       <div className="flex flex-col">
         <span className="font-medium wrap-break-word">{signer || "Unknown signer"}</span>
         <span className="text-xs text-muted-foreground tabular-nums">

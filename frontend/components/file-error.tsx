@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ErrorState } from "@/components/ui/error-state";
 import { errorText, isNotFound } from "@/lib/api";
-import { fileHref } from "@/lib/files";
+import { APP_HOME, fileHref } from "@/lib/files";
 import { displayName } from "@/lib/format";
 import { closeTab } from "@/lib/tabs";
 import { useActiveDoc, useActivePdf } from "@/lib/use-active-file";
@@ -39,7 +39,7 @@ export function FileError({ noun, error, reset }: Props) {
   if (isNotFound(error)) {
     const close = () => {
       const next = id ? closeTab(id) : null;
-      router.push(next ? fileHref(next) : "/");
+      router.push(next ? fileHref(next) : APP_HOME);
     };
     return (
       <ErrorState icon={FileX} title={`This ${noun} isn’t here anymore`} message={`“${name}” may have been deleted.`}>

@@ -83,7 +83,7 @@ export function SignaturePad({ drawing, onDraw }: Props) {
         onPointerCancel={end}
         onLostPointerCapture={end}
         onContextMenu={(e) => e.preventDefault()}
-        className="block w-full cursor-crosshair touch-none rounded-tile bg-paper text-primary-foreground select-none"
+        className="block w-full cursor-crosshair touch-none rounded-tile bg-paper text-cream-foreground select-none"
         style={{ aspectRatio: `1 / ${PAD_RATIO}` }}
       />
       <Button variant="ghost" size="sm" className="self-end" disabled={strokes.length === 0} onClick={() => onDraw(NO_DRAWING)}>

@@ -3,6 +3,8 @@
 import { Check, Eye, EyeOff, FileText } from "lucide-react";
 import Link from "next/link";
 import { startTransition, useActionState, useId, useState, type FormEvent } from "react";
+import { IconChip } from "@/components/ui/icon-chip";
+import { choiceRow, linkRow } from "@/components/ui/row";
 import { useSession } from "@/components/auth/session";
 import { useRefreshFiles } from "@/components/files-provider";
 import { Button } from "@/components/ui/button";
@@ -158,7 +160,7 @@ function PasswordField({ label, hint, value, onChange, shown, onToggle, disabled
         <Button
           variant="ghost"
           size="icon-sm"
-          className="absolute end-0.5 top-0.5"
+          className="absolute end-1 top-1"
           aria-label={shown ? "Hide passwords" : "Show passwords"}
           onClick={onToggle}
         >
@@ -174,7 +176,7 @@ function PasswordField({ label, hint, value, onChange, shown, onToggle, disabled
 
 function Restriction({ label, hint, checked, onChange }: { label: string; hint?: string; checked: boolean; onChange: (checked: boolean) => void }) {
   return (
-    <label className="group flex cursor-pointer items-center gap-3 rounded-tile bg-secondary p-3 transition-colors hover:bg-accent has-checked:bg-accent has-focus-visible:ring-3 has-focus-visible:ring-ring/50">
+    <label className={`${choiceRow} min-h-14 px-3.5`}>
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="sr-only" />
       <span className="flex min-w-0 flex-col">
         <span className="font-medium">{label}</span>
@@ -191,9 +193,9 @@ function Done({ file }: { file: StoredFile }) {
       <p className="text-xs text-muted-foreground">Protected PDF created</p>
       <Link
         href={pdfHref(file.id)}
-        className="flex min-w-0 items-center gap-3 rounded-tile bg-secondary p-3 outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
+        className={linkRow}
       >
-        <FileText aria-hidden="true" className="size-5 shrink-0" />
+        <IconChip icon={FileText} />
         <span className="flex min-w-0 flex-col">
           <span className="truncate font-medium" title={file.name}>
             {file.name}

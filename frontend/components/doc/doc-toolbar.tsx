@@ -73,7 +73,7 @@ export function DocToolbar({ sheet, onEdit }: { sheet: RefObject<HTMLDivElement 
   );
 
   return (
-    <div role="toolbar" aria-label="Formatting" className="flex shrink-0 items-center gap-1 px-6 pb-3">
+    <div role="toolbar" aria-label="Formatting" className="mx-6 mb-3 flex w-fit shrink-0 items-center gap-1 rounded-pill border bg-muted p-1">
       {STYLES.map(({ command, label, icon: Icon, flag }) => {
         const on = flags.includes(flag);
         return (

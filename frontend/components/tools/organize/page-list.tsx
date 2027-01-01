@@ -3,6 +3,8 @@
 import { FileText } from "lucide-react";
 import Link from "next/link";
 import { startTransition, useActionState, useCallback, useEffect, useRef, useState, type DragEvent } from "react";
+import { IconChip } from "@/components/ui/icon-chip";
+import { linkRow } from "@/components/ui/row";
 import { useSession } from "@/components/auth/session";
 import { useRefreshFiles } from "@/components/files-provider";
 import { PicturesNotice } from "@/components/pictures-notice";
@@ -171,7 +173,7 @@ export function PageList({ pdfId, pages }: { pdfId: string; pages: Page[] }) {
               selected={selected.has(item.key)}
               onSelect={() => setSelected(selected.has(item.key) ? without(selected, item.key) : new Set(selected).add(item.key))}
               onAction={(action) => act(i, action)}
-              className={over === item.key ? "bg-accent" : undefined}
+              className={over === item.key ? "border-brand bg-accent" : undefined}
               {...drag(i, item)}
             />
           ))}
@@ -213,9 +215,9 @@ function Done({ file }: { file: StoredFile }) {
       <p className="text-xs text-muted-foreground">PDF created</p>
       <Link
         href={pdfHref(file.id)}
-        className="flex min-w-0 items-center gap-3 rounded-tile bg-secondary p-3 outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
+        className={linkRow}
       >
-        <FileText aria-hidden="true" className="size-5 shrink-0" />
+        <IconChip icon={FileText} />
         <span className="flex min-w-0 flex-col">
           <span className="truncate font-medium" title={file.name}>
             {file.name}

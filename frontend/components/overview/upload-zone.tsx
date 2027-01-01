@@ -2,6 +2,7 @@
 
 import { Upload } from "lucide-react";
 import { useRef, useState, type DragEvent } from "react";
+import { IconChip } from "@/components/ui/icon-chip";
 import { useSession } from "@/components/auth/session";
 import { useRefreshFiles } from "@/components/files-provider";
 import { useToolAccess } from "@/components/tools/use-tool-access";
@@ -100,12 +101,12 @@ export function UploadZone() {
         onDragLeave={() => setOver(false)}
         onDrop={drop}
         className={cn(
-          "flex flex-col items-center gap-4 rounded-panel px-6 py-10 text-center transition-colors",
-          over ? "bg-accent" : "bg-secondary",
+          "flex flex-col items-center gap-4 rounded-panel border border-dashed px-6 py-10 text-center transition-colors",
+          over ? "border-brand bg-accent" : "border-input bg-muted",
         )}
       >
-        <Upload aria-hidden="true" className="size-8 text-muted-foreground" strokeWidth={1.5} />
-        <p className="text-base font-medium">{convertible ? "Drop files here" : "Drop PDFs here"}</p>
+        <IconChip icon={Upload} className="size-11" />
+        <p className="font-serif text-xl">{convertible ? "Drop files here" : "Drop PDFs here"}</p>
         <RailTip label="" hint={hint} id="upload-hint" side="bottom">
           <Button disabled={!!progress} aria-describedby={hint ? "upload-hint" : undefined} onClick={() => input.current?.click()}>
             {progress ? <Spinner /> : null}

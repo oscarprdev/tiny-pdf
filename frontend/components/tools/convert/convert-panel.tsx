@@ -3,6 +3,8 @@
 import { Check, FileText, Pencil } from "lucide-react";
 import Link from "next/link";
 import { useActionState, useState } from "react";
+import { IconChip } from "@/components/ui/icon-chip";
+import { choiceRow } from "@/components/ui/row";
 import { useSession } from "@/components/auth/session";
 import { DownloadButton } from "@/components/download-button";
 import { useRefreshFiles } from "@/components/files-provider";
@@ -53,7 +55,7 @@ export function ConvertPanel({ pdfId }: { pdfId: string }) {
         {formats.map(({ id, label, hint, icon: Icon, access }) => (
           <label
             key={id}
-            className="group flex cursor-pointer items-center gap-3 rounded-tile bg-secondary p-3 transition-colors hover:bg-accent has-checked:bg-accent has-disabled:cursor-default has-disabled:hover:bg-secondary has-focus-visible:ring-3 has-focus-visible:ring-ring/50"
+            className={`${choiceRow} has-disabled:cursor-default has-disabled:hover:bg-card`}
           >
             {/* React resets the form after each run, to the default: that has to be the last choice. */}
             <input
@@ -65,7 +67,7 @@ export function ConvertPanel({ pdfId }: { pdfId: string }) {
               disabled={access !== "ok"}
               className="sr-only"
             />
-            <Icon aria-hidden="true" className="size-5 shrink-0 group-has-disabled:opacity-50" />
+            <IconChip icon={Icon} className="group-has-disabled:opacity-50" />
             <span className="flex min-w-0 flex-col">
               <span className="font-medium group-has-disabled:opacity-50">
                 {label} <span className="font-normal text-muted-foreground">.{id}</span>
@@ -109,9 +111,9 @@ function Done({ file }: { file: StoredFile }) {
   const { icon: Icon, opens } = KINDS[kind];
   const editable = kind === "docx";
   return (
-    <div className="flex flex-col gap-3 rounded-tile bg-secondary p-3">
+    <div className="flex flex-col gap-3 rounded-tile border bg-card p-3">
       <div className="flex min-w-0 items-center gap-3">
-        <Icon aria-hidden="true" className="size-5 shrink-0" />
+        <IconChip icon={Icon} />
         <div className="flex min-w-0 flex-col">
           <span className="truncate font-medium" title={file.name}>
             {file.name}

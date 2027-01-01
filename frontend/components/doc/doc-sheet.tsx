@@ -52,7 +52,7 @@ export function DocSheet({ id, doc, sheet, onEdit, onLeave }: Props) {
           e.preventDefault();
           document.execCommand("insertText", false, e.clipboardData.getData("text/plain"));
         }}
-        className="doc-sheet mx-auto w-full max-w-[860px] rounded-xs px-[clamp(1.5rem,6vw,4.5rem)] py-[clamp(2rem,6vw,4rem)] shadow-2xl shadow-black/40 focus-visible:ring-3 focus-visible:ring-ring/50"
+        className="doc-sheet mx-auto w-full max-w-[860px] rounded-xs px-[clamp(1.5rem,6vw,4.5rem)] py-[clamp(2rem,6vw,4rem)] shadow-2xl shadow-black/40 focus-visible:ring-3 focus-visible:ring-ring"
       />
     </>
   );

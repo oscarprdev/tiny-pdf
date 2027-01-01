@@ -3,6 +3,7 @@
 import { CloudUpload, Pencil, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState } from "react";
+import { IconChip } from "@/components/ui/icon-chip";
 import { useSession } from "@/components/auth/session";
 import { Menu } from "@/components/ui/menu";
 import { Spinner } from "@/components/ui/spinner";
@@ -15,7 +16,7 @@ import { DeleteDialog, RenameDialog, SaveDialog } from "./file-dialogs";
 type Action = "edit" | "save" | "delete";
 
 const card =
-  "flex w-full min-w-0 flex-col gap-3 rounded-tile p-2 text-start outline-none transition-colors group-hover:bg-accent/60 focus-visible:ring-3 focus-visible:ring-ring/50";
+  "flex w-full min-w-0 flex-col gap-3 rounded-tile border bg-muted p-2 text-start outline-none transition-colors group-hover:bg-card focus-visible:ring-3 focus-visible:ring-ring";
 
 /**
  * A file in the grid. The card of a PDF or a document is a real link, so it
@@ -86,9 +87,9 @@ function CardBody({ file, pending }: { file: StoredFile; pending?: boolean }) {
   const { icon: Icon, label } = KINDS[fileKind(file.id)];
   return (
     <>
-      <span className="grid aspect-[3/4] place-items-center rounded-icon bg-secondary text-muted-foreground transition-colors group-hover:bg-accent">
+      <span className="grid aspect-[3/4] place-items-center rounded-icon bg-background text-muted-foreground">
         <span className="flex flex-col items-center gap-2">
-          {pending ? <Spinner className="size-8" /> : <Icon aria-hidden="true" className="size-8" strokeWidth={1.5} />}
+          {pending ? <Spinner className="size-8" /> : <IconChip icon={Icon} className="size-11" />}
           <span className="text-xs">{label}</span>
         </span>
       </span>

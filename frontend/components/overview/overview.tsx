@@ -8,7 +8,7 @@ export function Overview() {
   return (
     <div className="flex-1 overflow-auto p-6">
       <div className="mx-auto flex max-w-5xl flex-col gap-8">
-        <h1 className="text-xl font-semibold">Overview</h1>
+        <h1 className="text-3xl font-medium">Overview</h1>
         <UploadZone />
         <Suspense fallback={<LibrarySkeleton />}>
           <Library />
@@ -28,7 +28,7 @@ function LibrarySkeleton() {
       </div>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-2">
         {Array.from({ length: 6 }, (_, i) => (
-          <div key={i} className="flex flex-col gap-3 p-2">
+          <div key={i} className="flex flex-col gap-3 rounded-tile border bg-muted p-2">
             <Skeleton className="aspect-[3/4] rounded-icon" />
             <Skeleton className="h-4 w-3/4" />
           </div>

@@ -5,13 +5,14 @@ interface Props {
   label: string; // the item's name, shown while the sidebar is only icons (below lg)
   hint?: string; // something the item does not say itself, shown at every width
   id?: string; // for aria-describedby, when the hint is not otherwise announced
-  side?: "end" | "bottom";
+  side?: "end" | "bottom" | "bottom-end";
   children: ReactNode;
 }
 
 const sides = {
   end: "start-full top-1/2 ms-2 -translate-y-1/2",
   bottom: "start-1/2 top-full mt-2 -translate-x-1/2 text-center rtl:translate-x-1/2",
+  "bottom-end": "end-0 top-full mt-2",
 };
 
 /**
@@ -26,7 +27,7 @@ export function RailTip({ label, hint, id, side = "end", children }: Props) {
         <span
           aria-hidden="true"
           className={cn(
-            "pointer-events-none absolute z-30 w-max max-w-56 rounded-xl bg-primary px-2.5 py-1 text-xs text-primary-foreground opacity-0 transition-opacity group-has-focus-visible/tip:opacity-100 group-hover/tip:opacity-100",
+            "pointer-events-none absolute z-30 w-max max-w-56 rounded-icon bg-cream px-2.5 py-1 text-xs text-cream-foreground opacity-0 transition-opacity group-has-focus-visible/tip:opacity-100 group-hover/tip:opacity-100",
             sides[side],
             !hint && "hidden max-lg:block",
           )}

@@ -3,6 +3,8 @@
 import { FileText } from "lucide-react";
 import Link from "next/link";
 import { startTransition, Suspense, useActionState, useState, type FormEvent } from "react";
+import { IconChip } from "@/components/ui/icon-chip";
+import { choiceRow, linkRow } from "@/components/ui/row";
 import { useSession } from "@/components/auth/session";
 import { useFiles, useRefreshFiles } from "@/components/files-provider";
 import { Button } from "@/components/ui/button";
@@ -86,7 +88,7 @@ function Picker({ pdfId, picked, onToggle }: { pdfId: string; picked: string[]; 
         const place = picked.indexOf(file.id) + 1;
         return (
           <li key={file.id}>
-            <label className="group flex cursor-pointer items-center gap-3 rounded-tile bg-secondary p-3 transition-colors hover:bg-accent has-checked:bg-accent has-disabled:cursor-default has-disabled:opacity-50 has-focus-visible:ring-3 has-focus-visible:ring-ring/50">
+            <label className={`${choiceRow} has-disabled:cursor-default has-disabled:opacity-50`}>
               <input
                 type="checkbox"
                 checked={place > 0}
@@ -94,7 +96,7 @@ function Picker({ pdfId, picked, onToggle }: { pdfId: string; picked: string[]; 
                 onChange={() => onToggle(file.id)}
                 className="sr-only"
               />
-              <FileText aria-hidden="true" className="size-5 shrink-0" />
+              <IconChip icon={FileText} />
               <span className="flex min-w-0 flex-col">
                 <span className="truncate font-medium" title={file.name}>
                   {file.name}
@@ -103,7 +105,7 @@ function Picker({ pdfId, picked, onToggle }: { pdfId: string; picked: string[]; 
               </span>
               <span
                 aria-hidden="true"
-                className="ms-auto grid size-6 shrink-0 place-items-center rounded-pill text-xs font-medium tabular-nums group-has-checked:bg-primary group-has-checked:text-primary-foreground"
+                className="ms-auto grid size-6 shrink-0 place-items-center rounded-pill text-xs font-medium tabular-nums group-has-checked:bg-brand group-has-checked:text-brand-foreground"
               >
                 {place > 0 && place}
               </span>
@@ -119,7 +121,7 @@ function PickerSkeleton() {
   return (
     <div role="status" aria-label="Loading your PDFs" className="flex flex-col gap-2">
       {Array.from({ length: 3 }, (_, i) => (
-        <Skeleton key={i} className="h-[4.25rem]" />
+        <Skeleton key={i} className="h-[3.75rem]" />
       ))}
     </div>
   );
@@ -131,9 +133,9 @@ function Done({ file }: { file: StoredFile }) {
       <p className="text-xs text-muted-foreground">PDF created</p>
       <Link
         href={pdfHref(file.id)}
-        className="flex min-w-0 items-center gap-3 rounded-tile bg-secondary p-3 outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
+        className={linkRow}
       >
-        <FileText aria-hidden="true" className="size-5 shrink-0" />
+        <IconChip icon={FileText} />
         <span className="flex min-w-0 flex-col">
           <span className="truncate font-medium" title={file.name}>
             {file.name}

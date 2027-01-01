@@ -25,10 +25,10 @@ export function RightPanel() {
   return (
     <aside
       aria-labelledby="panel-heading"
-      className="fixed inset-y-2 end-2 z-20 flex min-h-0 w-80 max-w-[calc(100%-1rem)] flex-col gap-6 rounded-panel bg-popover p-4 shadow-2xl xl:static xl:z-auto xl:bg-muted xl:shadow-none"
+      className="fixed top-14 bottom-0 end-0 z-20 flex min-h-0 w-80 max-w-full flex-col gap-6 border-s bg-muted p-4 shadow-2xl xl:static xl:z-auto xl:shadow-none"
     >
       <header className="flex items-center justify-between gap-2">
-        <h2 id="panel-heading" className="text-base font-medium">
+        <h2 id="panel-heading" className="text-xl font-medium">
           {label}
         </h2>
         <Button variant="ghost" size="icon-sm" aria-label="Close panel" onClick={() => setTool(null)}>

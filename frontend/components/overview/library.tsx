@@ -36,8 +36,8 @@ export function Library() {
   return (
     <section aria-labelledby="library-heading" className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
-        <h2 id="library-heading" className="me-auto text-base font-medium">
-          Your files <span className="ms-1 font-normal text-muted-foreground tabular-nums">{files.length}</span>
+        <h2 id="library-heading" className="me-auto text-xl font-medium">
+          Your files <span className="ms-1 font-sans text-base font-normal text-muted-foreground tabular-nums">{files.length}</span>
         </h2>
         <div className="relative w-full sm:w-64">
           <Search aria-hidden="true" className="pointer-events-none absolute start-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />

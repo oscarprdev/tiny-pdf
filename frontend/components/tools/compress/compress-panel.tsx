@@ -3,6 +3,8 @@
 import { FileText } from "lucide-react";
 import Link from "next/link";
 import { useActionState } from "react";
+import { IconChip } from "@/components/ui/icon-chip";
+import { linkRow } from "@/components/ui/row";
 import { useSession } from "@/components/auth/session";
 import { useRefreshFiles } from "@/components/files-provider";
 import { Button } from "@/components/ui/button";
@@ -71,7 +73,7 @@ function saved({ before, after }: Compression) {
 function Done({ sizes, file }: { sizes: Compression; file?: StoredFile }) {
   return (
     <div className="flex flex-col gap-2">
-      <dl className="flex flex-col gap-2 rounded-tile bg-secondary p-3 tabular-nums">
+      <dl className="flex flex-col gap-2 rounded-tile border bg-card p-3 tabular-nums">
         <div className="flex justify-between gap-3">
           <dt className="text-muted-foreground">Before</dt>
           <dd>{formatSize(sizes.before)}</dd>
@@ -91,9 +93,9 @@ function Done({ sizes, file }: { sizes: Compression; file?: StoredFile }) {
           </p>
           <Link
             href={pdfHref(file.id)}
-            className="flex min-w-0 items-center gap-3 rounded-tile bg-secondary p-3 outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
+            className={linkRow}
           >
-            <FileText aria-hidden="true" className="size-5 shrink-0" />
+            <IconChip icon={FileText} />
             <span className="truncate font-medium" title={file.name}>
               {file.name}
             </span>

@@ -10,8 +10,8 @@ Tiny PDF platform: upload, list, open and download PDFs, with tools to convert (
 - **Few libraries.** The backend uses only the Go standard library, plus `github.com/lib/pq` for Postgres. The frontend depends only on Next.js, React, Tailwind, lucide-react (icons), `clsx` + `tailwind-merge` (the `cn` helper) and TypeScript. Don't add dependencies without asking.
 - **No browser dialogs** (`confirm`, `alert`, `prompt`): build an in-page dialog when one is needed.
 - **Static export.** `next.config.ts` sets `output: "export"` for `next build` (the site lands in `frontend/out/`, which Docker copies to `/app/dist`). That rules out server features: no Server Actions, route handlers that read the request, rewrites or dynamic routes without `generateStaticParams`. Pages that need a value from the address use `?id=` and `useSearchParams` inside `<Suspense>`. Everything that touches the session is client-rendered, because the token lives in `localStorage`.
-- **Layout:** three columns, left sidebar (Overview and the tools), main view, right panel (details of the chosen tool; closed on the overview). The tools are disabled until a PDF is open.
-- **Dark mode only** and a minimal UI, in the tiny-bucket look (skill `tiny-bucket-ui`) with the craft rules of `pro-ui`. Tailwind v4 with the tokens at the top of `frontend/app/globals.css`: use the semantic utilities (`bg-muted`, `text-muted-foreground`), no raw colors, nothing new but `--paper`. Spacing and fills separate things, never borders. `gap-*`, logical utilities (`ms-`, `pe-`, `text-start`). Icons are `lucide-react`. One primary button per view; ghost for Cancel; icon buttons get an `aria-label`. Copy: sentence case, curly quotes “ ” around names, no em dashes, `·` between metadata. Dates look like `19 Dec 2026` (`formatDate`).
+- **Layout:** `/` is the landing page (sticky header, sections between two rails, footer); the app is at `/app`, `/pdf` and `/doc`. In the app, a top bar (name, session status, sign in or out) over three columns: left sidebar (Overview and the tools), main view on a dotted canvas, right panel (details of the chosen tool; closed on the overview). The tools are disabled until a PDF is open.
+- **Dark mode only** and a minimal UI: warm near-black layers told apart by fill and a subtle 1px border, serif headings (Source Serif 4) over Source Sans 3 (both through `next/font`), pill buttons and fields, cream icon chips (`components/ui/icon-chip.tsx`), rows from `components/ui/row.ts`, magenta for selection and focus. Craft rules of `pro-ui`; wording rules of `tiny-bucket-ui` (its palette and its no-borders rule don't apply here). Tailwind v4 with the tokens at the top of `frontend/app/globals.css`: use the semantic utilities (`bg-muted`, `bg-card`, `text-muted-foreground`), no raw colors in components; a new color is a new token there. `gap-*`, logical utilities (`ms-`, `pe-`, `text-start`). Icons are `lucide-react`. One primary (pink) button per view; ghost for Cancel; icon buttons get an `aria-label`. Copy: sentence case, curly quotes “ ” around names, no em dashes, `·` between metadata. Dates look like `19 Dec 2026` (`formatDate`).
 - **Swappable implementations use the Strategy pattern:** an interface, one type per provider, and constructor injection. See `backend/internal/storage`.
 - **Commits:** one commit per work unit, then push to `origin main`. Every message ends with a blank line and `Co-Authored-By: Raycast Agent <agent@raycast.com>`.
 - **Sign-in** goes through Auth Manager: the `auth.Verifier` strategy (`backend/internal/auth`: `Manager` or `Open`) is injected into `api.New`, and the UI keeps the token in `localStorage` (`frontend/lib/auth.ts`). Keep `/api/health` public.
@@ -73,15 +73,19 @@ backend/                 Go module "tinypdf", go 1.27, stdlib + lib/pq
     manage.go            rename (PATCH: the name is part of the id, so the file moves) and delete of documents
     history.go           versions stored as history/<id>/<unixms>-<kind>.pdf
 frontend/                Next.js 16 (App Router) + Tailwind v4, static export; `next dev` proxies /api to :8080
-  app/                   layout, providers (gate + shell), page.tsx (overview), pdf/page.tsx (a PDF, ?id=), doc/page.tsx (a converted document, ?id=)
+  app/                   layout (fonts), providers (gate + shell), not-found
+    (landing)/           page.tsx: the landing page at /, no gate, health check or shell
+    (app)/               layout (providers); app/page.tsx (overview, /app), pdf/page.tsx (a PDF, ?id=), doc/page.tsx (a converted document, ?id=)
+  components/landing/    the landing page, a file per section; content.ts holds its tools and questions (check claims against the code)
   components/auth/       sign-in gate (health + session), login form, session context
-  components/shell/      app-shell (three columns), sidebar, right-panel, tab-bar, workspace (chosen tool)
+  components/shell/      app-shell (top bar and three columns), top-bar, sidebar, right-panel, tab-bar, workspace (chosen tool)
   components/overview/   upload-zone, library (search + sort + grid), file-card (⋯ menu), file-dialogs (edit name, save to bucket, delete)
   components/pdf/        pdf-view (pages as SVG, download)
   components/doc/        doc-view (loads a document), doc-editor (header, toolbar, sheet), doc-sheet (the contenteditable), doc-toolbar, use-autosave
   components/tools/      the right-panel body of each tool (convert-panel, split-panel, merge-panel, protect-panel, sign-panel with its draw, certificate and check modes)
   components/ui/         button, input, skeleton, spinner, empty/error state, rail-tip, menu (popover API), dialog (<dialog> showModal)
   components/files-provider.tsx   the list request, read with use() under <Suspense>
+  components/in-shell.tsx      puts the root not-found page inside the app shell, loaded only when it renders
   components/download-button.tsx  Download, for any file, with its error (use-download.ts)
   components/file-error.tsx       the error boundary body of a file's view (gone: close its tab; failed: try again)
   lib/                   api.ts (FileStore, the server one), guest.ts + guest-db.ts (the guest one, in IndexedDB), auth.ts, tabs.ts (open tabs, localStorage store), tools.ts (tools, formats), files.ts (kinds, hrefs), signed.ts (asks before a signature is broken; components/signed-dialog), doc-dom.ts (document <-> DOM), format.ts
