@@ -8,7 +8,7 @@ const POINTS = [
   { icon: FilePlus2, title: "Tools never change your PDF", text: "What a tool makes is always a new file." },
   { icon: PanelTop, title: "Pick up where you left off", text: "Files you open stay as tabs until you close them or sign in or out." },
   { icon: UserRound, title: "Your own space when signed in", text: "Each account only reaches its own files." },
-  { icon: ShieldAlert, title: "Signed PDFs get a warning", text: "The app asks before making a new PDF from a signed one." },
+  { icon: ShieldAlert, title: "Signed PDFs get a warning", text: "The app asks before making a copy that would break its signature." },
 ];
 
 const name = "w-fit rounded-pill bg-cream-foreground px-3 py-1 text-xs whitespace-nowrap text-cream";
