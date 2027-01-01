@@ -10,11 +10,13 @@ import { useRefreshFiles } from "@/components/files-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { errorText, type StoredFile } from "@/lib/api";
+import { useErrorToast } from "@/components/use-error-toast";
+import type { StoredFile } from "@/lib/api";
 import { pdfHref } from "@/lib/files";
 import { displayName, formatSize } from "@/lib/format";
+import { dismiss } from "@/lib/toast";
 
-type Result = { status: "idle" } | { status: "done"; file: StoredFile } | { status: "error"; message: string };
+type Result = { status: "idle" } | { status: "done"; file: StoredFile } | { status: "invalid"; message: string };
 
 const UNCLEAR_PASSWORD = "Some PDF readers read a character of this password differently. Use other letters, numbers or symbols.";
 
@@ -39,9 +41,12 @@ export function ProtectPanel({ pdfId }: { pdfId: string }) {
   const [shown, setShown] = useState(false);
   const blocked = blockPrinting || blockChanges;
 
+  const report = useErrorToast();
   const [result, protect, pending] = useActionState(async (): Promise<Result> => {
     const owner = blocked ? ownerPassword : ""; // one typed before unticking is not sent
-    if (isUnclear(openPassword) || isUnclear(owner)) return { status: "error", message: UNCLEAR_PASSWORD };
+    if (isUnclear(openPassword) || isUnclear(owner)) return { status: "invalid", message: UNCLEAR_PASSWORD };
+    const key = `protect:${pdfId}`;
+    dismiss(key);
     try {
       const { files } = await store.runTool(pdfId, "protect", {
         openPassword: openPassword.normalize("NFC"),
@@ -55,7 +60,8 @@ export function ProtectPanel({ pdfId }: { pdfId: string }) {
       refresh();
       return { status: "done", file: files[0] };
     } catch (e) {
-      return { status: "error", message: errorText(e) };
+      report(key, `Couldn’t protect “${displayName(pdfId)}”`, e);
+      return { status: "idle" };
     }
   }, { status: "idle" });
 
@@ -116,7 +122,7 @@ export function ProtectPanel({ pdfId }: { pdfId: string }) {
       <div role="status" aria-live="polite">
         {result.status === "done" && !pending && <Done file={result.file} />}
       </div>
-      {result.status === "error" && !pending && (
+      {result.status === "invalid" && !pending && (
         <p role="alert" className="text-destructive">
           {result.message}
         </p>

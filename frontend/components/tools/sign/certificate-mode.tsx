@@ -9,14 +9,16 @@ import { useRefreshFiles } from "@/components/files-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { errorText, type StoredFile } from "@/lib/api";
+import { useErrorToast } from "@/components/use-error-toast";
+import type { StoredFile } from "@/lib/api";
 import { displayName, formatSize } from "@/lib/format";
+import { dismiss } from "@/lib/toast";
 import { NewCopy } from "./new-copy";
 
 /** What the backend takes (maxCertificate), checked here before anything is sent. */
 const MAX_CERTIFICATE = 256 << 10;
 
-type Result = { status: "idle" } | { status: "done"; file: StoredFile; signer: string } | { status: "error"; message: string };
+type Result = { status: "idle" } | { status: "done"; file: StoredFile; signer: string };
 
 const base64 = (file: File) =>
   new Promise<string>((resolve, reject) => {
@@ -40,8 +42,11 @@ export function CertificateMode({ pdfId }: { pdfId: string }) {
   const passwordId = useId();
   const hintId = useId();
 
+  const report = useErrorToast();
   const [result, sign, pending] = useActionState(async (): Promise<Result> => {
     if (!certificate) return { status: "idle" };
+    const key = `sign:${pdfId}`;
+    dismiss(key);
     try {
       const { files, info } = await store.runTool<{ signer: string }>(pdfId, "sign", { certificate: await base64(certificate), password });
       // Kept after an error, so they can be corrected.
@@ -51,7 +56,8 @@ export function CertificateMode({ pdfId }: { pdfId: string }) {
       refresh();
       return { status: "done", file: files[0], signer: info?.signer ?? "" };
     } catch (e) {
-      return { status: "error", message: errorText(e) };
+      report(key, `Couldn’t sign “${displayName(pdfId)}”`, e);
+      return { status: "idle" };
     }
   }, { status: "idle" });
 
@@ -142,11 +148,6 @@ export function CertificateMode({ pdfId }: { pdfId: string }) {
           <NewCopy title={result.signer ? `Signed as ${result.signer}` : "Signed PDF created"} file={result.file} />
         )}
       </div>
-      {result.status === "error" && !pending && (
-        <p role="alert" className="text-destructive">
-          {result.message}
-        </p>
-      )}
     </form>
   );
 }

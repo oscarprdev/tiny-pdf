@@ -11,13 +11,15 @@ import { useRefreshFiles } from "@/components/files-provider";
 import { Button, buttonClass } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useToolAccess } from "@/components/tools/use-tool-access";
-import { errorText, type StoredFile } from "@/lib/api";
+import { useErrorToast } from "@/components/use-error-toast";
+import type { StoredFile } from "@/lib/api";
 import { canOpen, fileHref, fileKind, KINDS } from "@/lib/files";
 import { displayName, formatSize } from "@/lib/format";
 import { openTab } from "@/lib/tabs";
+import { dismiss } from "@/lib/toast";
 import { FORMATS } from "./formats";
 
-type Result = { status: "idle" } | { status: "done"; file: StoredFile } | { status: "error"; message: string };
+type Result = { status: "idle" } | { status: "done"; file: StoredFile };
 
 /**
  * Choose a format, convert. The result is a new file in the library, so the
@@ -32,14 +34,18 @@ export function ConvertPanel({ pdfId }: { pdfId: string }) {
   const usable = formats.filter((f) => f.access === "ok");
   const [picked, setPicked] = useState("");
   const chosen = usable.find((f) => f.id === picked) ?? usable[0];
+  const report = useErrorToast();
   const [result, convert, pending] = useActionState(async (_: Result, form: FormData): Promise<Result> => {
+    const key = `convert:${pdfId}`;
+    dismiss(key);
     try {
       const file = await store.convert(pdfId, String(form.get("format")));
       refresh();
       if (canOpen(file.id)) openTab(file.id);
       return { status: "done", file };
     } catch (e) {
-      return { status: "error", message: errorText(e) };
+      report(key, `Couldn’t convert “${displayName(pdfId)}”`, e);
+      return { status: "idle" };
     }
   }, { status: "idle" });
 
@@ -97,11 +103,6 @@ export function ConvertPanel({ pdfId }: { pdfId: string }) {
       <div role="status" aria-live="polite">
         {result.status === "done" && !pending && <Done file={result.file} />}
       </div>
-      {result.status === "error" && !pending && (
-        <p role="alert" className="text-destructive">
-          {result.message}
-        </p>
-      )}
     </form>
   );
 }
@@ -128,7 +129,7 @@ function Done({ file }: { file: StoredFile }) {
             {editable ? "Edit" : "Open"}
           </Link>
         )}
-        <DownloadButton id={file.id} variant="secondary" size="sm" className="items-start" />
+        <DownloadButton id={file.id} variant="secondary" size="sm" />
       </div>
     </div>
   );

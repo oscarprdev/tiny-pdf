@@ -9,7 +9,8 @@ import { useToolAccess } from "@/components/tools/use-tool-access";
 import { Button } from "@/components/ui/button";
 import { RailTip } from "@/components/ui/rail-tip";
 import { Spinner } from "@/components/ui/spinner";
-import { errorText, madeFile } from "@/lib/api";
+import { ApiError, errorText, madeFile } from "@/lib/api";
+import { dismiss, toast } from "@/lib/toast";
 import type { ToolAccess } from "@/lib/tools";
 import { cn } from "@/lib/utils";
 
@@ -27,18 +28,26 @@ const toolFor = (file: File) => TO_PDF.find((t) => t.extensions.some((ext) => fi
 
 const list = new Intl.ListFormat("en-GB");
 
+/** A file that wasn't added: why, and whether signing in would have let it in. */
+interface Refusal {
+  name: string;
+  reason: string;
+  signIn?: boolean;
+}
+
 /** Why a file can't be sent, or null when it can. */
-function refusal(file: File, accessTo: (tool: string) => ToolAccess): string | null {
+function refusal(file: File, accessTo: (tool: string) => ToolAccess): Refusal | null {
   if (isPdf(file)) return null;
+  const { name } = file;
   const tool = toolFor(file);
-  if (!tool) return `“${file.name}” can’t be added. Use a PDF, .docx, .xlsx, .pptx, .html, .jpg or .png file.`;
+  if (!tool) return { name, reason: "Use a PDF, .docx, .xlsx, .pptx, .html, .jpg or .png file." };
   switch (accessTo(tool)) {
     case "ok":
       return null;
     case "sign-in":
-      return `Sign in to turn “${file.name}” into a PDF.`;
+      return { name, reason: "Sign in to turn it into a PDF.", signIn: true };
     case "unavailable":
-      return `“${file.name}” can’t be turned into a PDF on this server.`;
+      return { name, reason: "It can’t be turned into a PDF on this server." };
   }
 }
 
@@ -48,12 +57,11 @@ function refusal(file: File, accessTo: (tool: string) => ToolAccess): string | n
  */
 export function UploadZone() {
   const refresh = useRefreshFiles();
-  const { store } = useSession();
+  const { store, guest, signIn } = useSession();
   const accessTo = useToolAccess();
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number; name: string; converting: boolean } | null>(null);
-  const [errors, setErrors] = useState<string[]>([]);
 
   const named = (access: ToolAccess) => list.format(TO_PDF.filter((t) => accessTo(t.tool) === access).flatMap((t) => t.names));
   const convertible = named("ok");
@@ -63,7 +71,8 @@ export function UploadZone() {
 
   async function add(picked: File[]) {
     if (progress || picked.length === 0) return;
-    const failed: string[] = [];
+    dismiss("upload");
+    const failed: Refusal[] = [];
     const sent: File[] = [];
     for (const file of picked) {
       const reason = refusal(file, accessTo);
@@ -77,12 +86,25 @@ export function UploadZone() {
         if (tool) madeFile(await store.runUploadTool(tool, file));
         else await store.upload(file);
       } catch (e) {
-        failed.push(`“${file.name}”: ${errorText(e)}`);
+        failed.push({ name: file.name, reason: errorText(e), signIn: guest && e instanceof ApiError && e.status === 403 });
       }
     }
     setProgress(null);
-    setErrors(failed);
+    report(failed);
     if (sent.length > 0) refresh();
+  }
+
+  // One toast for the whole batch, naming each file that was turned down.
+  function report(failed: Refusal[]) {
+    if (failed.length === 0) return;
+    const one = failed.length === 1;
+    toast({
+      key: "upload",
+      kind: "error",
+      title: one ? `Couldn’t add “${failed[0].name}”` : `Couldn’t add ${failed.length} files`,
+      message: one ? failed[0].reason : failed.map((f) => `“${f.name}”: ${f.reason}`).join("\n"),
+      action: failed.some((f) => f.signIn) ? { label: "Sign in", run: () => signIn() } : undefined,
+    });
   }
 
   function drop(e: DragEvent) {
@@ -132,11 +154,6 @@ export function UploadZone() {
             {progress.converting ? "Converting" : "Uploading"} {progress.done + 1} of {progress.total} · {progress.name}
           </p>
         )}
-        {errors.map((message, i) => (
-          <p key={`${i} ${message}`} role="alert" className="text-destructive">
-            {message}
-          </p>
-        ))}
       </div>
     </section>
   );

@@ -7,9 +7,11 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogActions } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { api, ApiError, errorText, type StoredFile } from "@/lib/api";
+import { useErrorToast } from "@/components/use-error-toast";
+import { api, ApiError, type StoredFile } from "@/lib/api";
 import { fileKind } from "@/lib/files";
 import { closeTab, renameTab } from "@/lib/tabs";
+import { dismiss } from "@/lib/toast";
 
 interface Props {
   file: StoredFile;
@@ -29,6 +31,7 @@ export function RenameDialog({ file, onClose }: Props) {
   const [base, ext] = splitName(file.name);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState("");
+  const report = useErrorToast();
   const inputId = useId();
   const errorId = useId();
 
@@ -38,13 +41,15 @@ export function RenameDialog({ file, onClose }: Props) {
     if (!name) return setError("Give the file a name.");
     if (name === base) return onClose();
     startTransition(async () => {
+      const key = `rename:${file.id}`;
+      dismiss(key);
       try {
         const renamed = await store.rename(file.id, name + ext);
         renameTab(file.id, renamed.id);
         refresh();
         onClose();
       } catch (err) {
-        setError(errorText(err));
+        report(key, `Couldn’t rename “${file.name}”`, err);
       }
     });
   };
@@ -97,17 +102,19 @@ export function DeleteDialog({ file, onClose }: Props) {
   const refresh = useRefreshFiles();
   const { store } = useSession();
   const [pending, startTransition] = useTransition();
-  const [error, setError] = useState("");
+  const report = useErrorToast();
 
   const confirm = () =>
     startTransition(async () => {
+      const key = `delete:${file.id}`;
+      dismiss(key);
       try {
         await store.remove(file.id);
         closeTab(file.id);
         refresh();
         onClose();
       } catch (err) {
-        setError(errorText(err));
+        report(key, `Couldn’t delete “${file.name}”`, err);
       }
     });
 
@@ -118,11 +125,6 @@ export function DeleteDialog({ file, onClose }: Props) {
           ? "It’s deleted for good, with its history. Files made from it stay."
           : "It’s deleted for good. The PDF it was made from stays."}
       </p>
-      {error && (
-        <p role="alert" className="text-destructive">
-          {error}
-        </p>
-      )}
       <DialogActions>
         <Button variant="ghost" onClick={onClose} disabled={pending}>
           Cancel
@@ -141,18 +143,19 @@ export function SaveDialog({ file, onClose }: Props) {
   const [pending, startTransition] = useTransition();
   const [taken, setTaken] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [error, setError] = useState("");
+  const report = useErrorToast();
   const word = fileKind(file.id) === "docx";
 
   const save = () =>
     startTransition(async () => {
-      setError("");
+      const key = `save:${file.id}`;
+      dismiss(key);
       try {
         await api.saveToBucket(file.id, taken);
         setSaved(true);
       } catch (err) {
         if (err instanceof ApiError && err.status === 409) setTaken(true);
-        else setError(errorText(err));
+        else report(key, `Couldn’t save “${file.name}” to your bucket`, err);
       }
     });
 
@@ -175,11 +178,6 @@ export function SaveDialog({ file, onClose }: Props) {
         {word ? "A Word copy" : "A copy"} goes to the top of your bucket as “{file.name}”. The file here stays as it is.
       </p>
       {taken && <p role="alert">“{file.name}” is already in your bucket. Replace it with this copy?</p>}
-      {error && (
-        <p role="alert" className="text-destructive">
-          {error}
-        </p>
-      )}
       <DialogActions>
         <Button variant="ghost" onClick={onClose} disabled={pending}>
           Cancel

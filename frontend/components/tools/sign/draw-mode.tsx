@@ -6,8 +6,10 @@ import { useRefreshFiles } from "@/components/files-provider";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
-import { errorText, type Page, type StoredFile } from "@/lib/api";
+import { useErrorToast } from "@/components/use-error-toast";
+import { type Page, type StoredFile } from "@/lib/api";
 import { displayName } from "@/lib/format";
+import { dismiss } from "@/lib/toast";
 import type { Drawing } from "./ink";
 import { NewCopy } from "./new-copy";
 import { PlaceSignature } from "./place-signature";
@@ -28,7 +30,7 @@ interface Props {
   onPlace: (placement: Put) => void;
 }
 
-type Result = { status: "idle" } | { status: "done"; file: StoredFile } | { status: "error"; message: string };
+type Result = { status: "idle" } | { status: "done"; file: StoredFile };
 
 /** Draw a signature and put it on a page of a copy. */
 export function DrawMode(props: Props) {
@@ -57,8 +59,11 @@ function DrawForm({ pdfId, pages: request, onRetry, drawing, onDraw, page, onPag
   const ratio = sheet && picture ? heightRatio(sheet, picture) : null;
   const shown = picture && ratio !== null ? place(placement, ratio, picture.span) : null;
 
+  const report = useErrorToast();
   const [result, sign, pending] = useActionState(async (): Promise<Result> => {
     if (!picture || !shown) return { status: "idle" };
+    const key = `sign-draw:${pdfId}`;
+    dismiss(key);
     try {
       const { files } = await store.runTool(pdfId, "sign-draw", {
         page: number,
@@ -68,7 +73,8 @@ function DrawForm({ pdfId, pages: request, onRetry, drawing, onDraw, page, onPag
       refresh();
       return { status: "done", file: files[0] };
     } catch (e) {
-      return { status: "error", message: errorText(e) };
+      report(key, `Couldn’t sign “${displayName(pdfId)}”`, e);
+      return { status: "idle" };
     }
   }, { status: "idle" });
 
@@ -122,11 +128,6 @@ function DrawForm({ pdfId, pages: request, onRetry, drawing, onDraw, page, onPag
       <div role="status" aria-live="polite">
         {result.status === "done" && !pending && <NewCopy title="Signed PDF created" file={result.file} />}
       </div>
-      {result.status === "error" && !pending && (
-        <p role="alert" className="text-destructive">
-          {result.message}
-        </p>
-      )}
     </form>
   );
 }

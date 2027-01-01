@@ -5,8 +5,9 @@ import { useActionState } from "react";
 import { useSession } from "@/components/auth/session";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { errorText } from "@/lib/api";
+import { useErrorToast } from "@/components/use-error-toast";
 import { displayName, formatDate } from "@/lib/format";
+import { dismiss } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
 /** What sign-check says of a signature. */
@@ -23,7 +24,7 @@ interface Report {
   empty: number; // fields still to sign
 }
 
-type Result = { status: "idle" } | { status: "done"; report: Report } | { status: "error"; message: string };
+type Result = { status: "idle" } | { status: "done"; report: Report };
 
 const INTEGRITY: Record<Signature["integrity"], { icon: LucideIcon; text: string; bad?: boolean }> = {
   intact: { icon: Check, text: "The signed content hasn’t changed" },
@@ -35,13 +36,17 @@ const INTEGRITY: Record<Signature["integrity"], { icon: LucideIcon; text: string
 /** Lists the digital signatures of the PDF. It never says who to trust. */
 export function CheckMode({ pdfId }: { pdfId: string }) {
   const { store } = useSession();
+  const report = useErrorToast();
   const [result, check, pending] = useActionState(async (): Promise<Result> => {
+    const key = `sign-check:${pdfId}`;
+    dismiss(key);
     try {
       const { info } = await store.runTool<Report>(pdfId, "sign-check");
       if (!info) throw new Error("The server sent no report. Try again.");
       return { status: "done", report: info };
     } catch (e) {
-      return { status: "error", message: errorText(e) };
+      report(key, `Couldn’t check “${displayName(pdfId)}”`, e);
+      return { status: "idle" };
     }
   }, { status: "idle" });
 
@@ -57,11 +62,6 @@ export function CheckMode({ pdfId }: { pdfId: string }) {
       <div role="status" aria-live="polite">
         {result.status === "done" && !pending && <Signatures report={result.report} />}
       </div>
-      {result.status === "error" && !pending && (
-        <p role="alert" className="text-destructive">
-          {result.message}
-        </p>
-      )}
     </form>
   );
 }
