@@ -77,7 +77,7 @@ frontend/                Next.js 16 (App Router) + Tailwind v4, static export; `
   app/                   layout (fonts), providers (gate + shell), not-found
     (landing)/           page.tsx: the landing page at /, no gate, health check or shell
     (app)/               layout (providers); app/page.tsx (overview, /app), pdf/page.tsx (a PDF, ?id=), doc/page.tsx (a converted document, ?id=)
-  components/landing/    the landing page, a file per section; content.ts holds its tools and questions (check claims against the code)
+  components/landing/    the landing page, a file per section; content.ts holds its tools and questions (check claims against the code); shots/ are screenshots of the app with made-up files (retake them when those screens change)
   components/auth/       sign-in gate (health + session), login form, session context
   components/shell/      app-shell (top bar and three columns), top-bar, sidebar, right-panel, tab-bar, workspace (chosen tool), account-button, use-notice (why the app was loaded again)
   components/account/    account-dialog: name and email, change password, reset link, remove my data

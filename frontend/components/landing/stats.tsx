@@ -1,12 +1,10 @@
-import { FileUp, Share2, UserRound, Wrench } from "lucide-react";
-import { IconChip } from "@/components/ui/icon-chip";
 import { Section, h2, lead } from "./primitives";
 
 const STATS = [
-  { icon: Wrench, value: "8", label: "tools for an open PDF", note: "Convert, compress, organize, split, merge, protect, sign, watermark" },
-  { icon: Share2, value: "6", label: "formats to convert a PDF to", note: "Word, Excel, PowerPoint, HTML, JPG, PNG" },
-  { icon: FileUp, value: "25 MB", label: "per upload", note: "The largest file you can send" },
-  { icon: UserRound, value: "0", label: "sign-ups before your first PDF", note: "Some conversions ask you to sign in" },
+  { value: "8", label: "tools for an open PDF", note: "Convert, compress, organize, split, merge, protect, sign, watermark" },
+  { value: "6", label: "formats to convert a PDF to", note: "Word, Excel, PowerPoint, HTML, JPG, PNG" },
+  { value: "25 MB", label: "per file", note: "The largest file you can add" },
+  { value: "No account", label: "for all eight tools and PDF to Word", note: "Every other conversion asks you to sign in" },
 ];
 
 export function Stats() {
@@ -22,12 +20,11 @@ export function Stats() {
         </p>
       </div>
       <ul className="grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
-        {STATS.map(({ icon, value, label, note }) => (
-          <li key={label} className="flex flex-col items-start gap-2 border-t pt-6">
-            <IconChip icon={icon} className="size-8" />
+        {STATS.map(({ value, label, note }) => (
+          <li key={label} className="flex flex-col gap-1 border-t pt-6">
             <p className="font-serif text-4xl font-medium">{value}</p>
             <p className="text-base">{label}</p>
-            <p className="text-xs text-muted-foreground">{note}</p>
+            <p className="text-muted-foreground">{note}</p>
           </li>
         ))}
       </ul>
