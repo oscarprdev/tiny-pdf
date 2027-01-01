@@ -34,12 +34,21 @@ func adminOnly(w http.ResponseWriter, r *http.Request) bool {
 }
 
 // me is about the caller: GET /api/me tells the UI what to offer them, and
-// DELETE removes what they keep here, see account.go.
+// POST /api/me/delete-account deletes them, see account.go.
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == deleteAccountPath {
+		if r.Method != http.MethodPost {
+			fail(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		s.deleteAccount(w, r)
+		return
+	}
 	switch r.Method {
 	case http.MethodGet:
 	case http.MethodDelete:
-		s.removeMyData(w, r)
+		// A page of an older version, which asks without any proof.
+		fail(w, http.StatusGone, "Reload the page to delete your account.")
 		return
 	default:
 		fail(w, http.StatusMethodNotAllowed, "method not allowed")

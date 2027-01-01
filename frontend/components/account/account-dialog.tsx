@@ -1,7 +1,7 @@
 "use client";
 
 import { Check } from "lucide-react";
-import { useId, useState, useTransition, type FormEvent, type TransitionStartFunction } from "react";
+import { useId, useRef, useState, useTransition, type FormEvent, type TransitionStartFunction } from "react";
 import { useSession } from "@/components/auth/session";
 import { useRefreshFiles } from "@/components/files-provider";
 import { Button } from "@/components/ui/button";
@@ -10,8 +10,9 @@ import { Input } from "@/components/ui/input";
 import { choiceRow, staticRow } from "@/components/ui/row";
 import { Spinner } from "@/components/ui/spinner";
 import { useErrorToast } from "@/components/use-error-toast";
-import { api, errorText } from "@/lib/api";
+import { api, ApiError, errorText, UNREACHABLE } from "@/lib/api";
 import {
+  accountDeleted,
   AuthError,
   authMessage,
   changePassword,
@@ -19,17 +20,18 @@ import {
   MIN_PASSWORD_LENGTH,
   requestPasswordReset,
   revokeOtherSessions,
+  startAccountDeletion,
   type AuthConfig,
   type User,
 } from "@/lib/auth";
 import { dismiss, toast } from "@/lib/toast";
 
-type View = "account" | "password" | "remove";
+type View = "account" | "password" | "delete";
 
 const TITLES: Record<View, string> = {
   account: "Your account",
   password: "Change password",
-  remove: "Remove your tiny-pdf data?",
+  delete: "Delete your account?",
 };
 
 interface ViewProps {
@@ -40,7 +42,7 @@ interface ViewProps {
   onBack: () => void;
 }
 
-/** Who is signed in, and what they can do about their password and their data. */
+/** Who is signed in, and what they can do about their password and their account. */
 export function AccountDialog({ config, user, onClose }: { config: AuthConfig; user: User; onClose: () => void }) {
   const [view, setView] = useState<View>("account");
   const [from, setFrom] = useState<View>("account"); // the view just left, to give the focus back to its button
@@ -56,7 +58,7 @@ export function AccountDialog({ config, user, onClose }: { config: AuthConfig; u
     <Dialog title={TITLES[view]} onClose={onClose} busy={pending}>
       {view === "account" && <AccountView {...props} from={from} onView={setView} onClose={onClose} />}
       {view === "password" && <PasswordView {...props} />}
-      {view === "remove" && <RemoveView {...props} />}
+      {view === "delete" && <DeleteView {...props} />}
     </Dialog>
   );
 }
@@ -106,8 +108,8 @@ function AccountView({
           {pending && <Spinner />}
           Email me a reset link
         </Button>
-        <Button variant="destructive" autoFocus={from === "remove"} disabled={pending} onClick={() => onView("remove")}>
-          Remove my data
+        <Button variant="destructive" autoFocus={from === "delete"} disabled={pending} onClick={() => onView("delete")}>
+          Delete my account
         </Button>
       </div>
       <DialogActions>
@@ -239,58 +241,108 @@ function PasswordView({ config, user, pending, startTransition, onBack }: ViewPr
   );
 }
 
-function RemoveView({ user, pending, startTransition, onBack }: ViewProps) {
+/** The refusals of a deletion that stay beside the password. */
+const DELETION_INLINE = new Set(["INVALID_PASSWORD", "CREDENTIAL_ACCOUNT_NOT_FOUND", "ACCOUNT_PROTECTED"]);
+
+function DeleteView({ config, user, pending, startTransition, onBack }: ViewProps) {
   const { signOut, canSave } = useSession();
   const refresh = useRefreshFiles();
   const report = useErrorToast();
-  const [typed, setTyped] = useState("");
+  const [password, setPassword] = useState("");
+  const [problem, setProblem] = useState("");
+  const unsettled = useRef(""); // the deletion token of a try that got no clear answer
   const id = useId();
-  const confirmed = typed.trim().toLowerCase() === user.email.toLowerCase();
+  const problemId = useId();
+
+  /** Deletes the account. It returns only when that is confirmed, and throws otherwise. */
+  const remove = async () => {
+    if (unsettled.current && (await accountDeleted(config, unsettled.current))) return;
+    const proof = await startAccountDeletion(config, password);
+    try {
+      await api.deleteAccount(proof);
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.status >= 500) {
+        // Our backend deletes the account last, so gone means all of it is.
+        if (await accountDeleted(config, proof)) return;
+        unsettled.current = proof;
+      }
+      throw e;
+    }
+  };
+
+  const failed = (e: unknown) => {
+    if (e instanceof AuthError) {
+      if (e.code && DELETION_INLINE.has(e.code)) setProblem(e.message);
+      else report("delete-account", "Couldn’t delete your account", e);
+      return;
+    }
+    refresh(); // some or all of the files may be gone
+    if (e instanceof ApiError && e.status === 404) {
+      report("delete-account", "Couldn’t delete your account", new Error("This server can’t delete accounts yet. Nothing was deleted."));
+    } else if (e instanceof ApiError && e.body.error) {
+      report("delete-account", e.body.unconfirmed ? "Couldn’t confirm the deletion" : "Couldn’t delete your account", e);
+    } else if (e instanceof ApiError || (e instanceof Error && e.message === UNREACHABLE)) {
+      // Nothing from our backend: it may still be working.
+      const unknown = new Error("We couldn’t confirm that your account was deleted. Wait a moment and try again.");
+      report("delete-account", "Couldn’t confirm the deletion", unknown);
+    } else {
+      report("delete-account", "Couldn’t delete your account", e);
+    }
+  };
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!confirmed || pending) return;
-    dismiss("remove-data");
+    setProblem(password ? "" : "Enter your current password.");
+    if (!password || pending) return;
+    dismiss("delete-account");
     startTransition(async () => {
       try {
-        await api.removeMyData();
-        await signOut("data-removed");
+        await remove();
       } catch (e) {
-        refresh(); // some files may be gone
-        report("remove-data", "Couldn’t remove your data", e);
+        failed(e);
+        return;
       }
+      await signOut("account-deleted");
     });
   };
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4">
+    <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+      <p className="font-medium">Your account is deleted for every app that uses it, not only tiny-pdf. This can’t be undone.</p>
       <p className="text-muted-foreground">
-        Every file you keep here is deleted for good, with its history. Your sign-in account stays, because other apps use it too.
-        {canSave && " Copies saved to the bucket stay too."}
+        Every file you keep here is deleted too, with its history. What you keep in the other apps isn’t deleted, but you lose access to it.
+        {canSave && " Copies saved to the bucket stay."}
       </p>
+      {/* Tells a password manager whose password this is. */}
+      <input type="text" name="username" autoComplete="username" value={user.email} readOnly hidden />
       <div className="flex flex-col gap-2">
-        <label htmlFor={id} className="text-xs text-muted-foreground wrap-break-word">
-          Type {user.email} to confirm
+        <label htmlFor={id} className="text-xs text-muted-foreground">
+          Current password
         </label>
         <Input
           id={id}
-          type="email"
-          autoComplete="off"
-          autoCapitalize="off"
-          spellCheck={false}
+          type="password"
+          autoComplete="current-password"
           autoFocus
-          value={typed}
-          onChange={(e) => setTyped(e.target.value)}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
           disabled={pending}
+          aria-invalid={problem ? true : undefined}
+          aria-describedby={problem ? problemId : undefined}
         />
       </div>
+      {problem && (
+        <p id={problemId} role="alert" className="text-destructive">
+          {problem}
+        </p>
+      )}
       <DialogActions>
         <Button variant="ghost" onClick={onBack} disabled={pending}>
           Cancel
         </Button>
-        <Button type="submit" variant="destructive" disabled={pending || !confirmed}>
+        <Button type="submit" variant="destructive" disabled={pending}>
           {pending && <Spinner />}
-          Delete everything
+          Delete account
         </Button>
       </DialogActions>
     </form>

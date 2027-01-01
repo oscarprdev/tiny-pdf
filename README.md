@@ -137,7 +137,7 @@ With a session, the button at the bottom of the sidebar opens a dialog with your
 
 - **Change password** asks for the current one and a new one (8 to 128 characters). By default it also signs you out everywhere else, in every app that uses the account.
 - **Email me a reset link** sends a link to your address, to set a new password on Auth Manager’s page. It needs email set up in Auth Manager. Someone who can’t sign in uses **Forgot password?** on the sign-in page.
-- **Remove my data** asks you to type your email, then deletes every file you keep in tiny-pdf, with its history, and signs you out. It does **not** delete your sign-in account, which other apps share: signing in again gives an empty library. Copies an admin saved to the bucket stay, and a tool still running on another device can store one more file.
+- **Delete my account** asks for your current password, then deletes every file you keep in tiny-pdf, with its history, and your sign-in account. **The account is shared: it is deleted for every app that uses it, and this can’t be undone.** What you keep in the other apps isn’t deleted, but you lose access to it. Copies an admin saved to the bucket stay, as do a guest’s files in the browser, database backups and server logs. The password goes only to Auth Manager, which answers a short-lived deletion token; the backend checks it, deletes the files and only then the account. A wrong password deletes nothing, and success is only reported once Auth Manager confirms it; if something fails halfway, trying again is safe. Auth Manager refuses accounts without a password (set one with a reset link first), its dashboard admins, `ADMIN_EMAILS` addresses and the demo user. Deleting the account from another app leaves the tiny-pdf files where they are.
 
 ### Overview
 
@@ -269,7 +269,8 @@ Every `/api/pdfs`, `/api/docs`, `/api/files`, `/api/tools` and `/api/me` request
 | --- | --- | --- |
 | `GET` | `/api/health` | Public: version, storage kind, where to sign in |
 | `GET` | `/api/me` | `{"admin", "save"}`: `save` is true for an admin when the bucket is set up |
-| `DELETE` | `/api/me` | Delete every file of the caller, with its history (`204`). The sign-in account stays. `403` without sign-in; `502` when some file couldn’t be deleted, and asking again is safe |
+| `POST` | `/api/me/delete-account` | `{"token"}`, the deletion token from Auth Manager’s `/account-deletion/start`: delete every file of the caller and then their account, in every app (`204`). `400` without a token; `403` without sign-in, for an expired token, another account’s or a protected one; `429` too many tries; `503` busy, or an Auth Manager without account deletion; `502` when it couldn’t be done or confirmed (`"unconfirmed": true` when the files are gone and the account may be too). Asking again is safe |
+| `DELETE` | `/api/me` | `410`: deletes nothing. It is what pages of an earlier version ask |
 | `POST` | `/api/guest` | Public: runs one request on the files sent with it (below) |
 | `GET` | `/api/pdfs` | List PDFs, newest first |
 | `POST` | `/api/pdfs?name=file.pdf` | Upload (raw PDF body, max 25 MB) |

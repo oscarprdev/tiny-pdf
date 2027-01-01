@@ -14,7 +14,7 @@ Tiny PDF platform: upload, list, open and download PDFs, with tools to convert (
 - **Dark mode only** and a minimal UI: warm near-black layers told apart by fill and a subtle 1px border, serif headings (Source Serif 4) over Source Sans 3 (both through `next/font`), pill buttons and fields, cream icon chips (`components/ui/icon-chip.tsx`), rows from `components/ui/row.ts`, magenta for selection and focus. Craft rules of `pro-ui`; wording rules of `tiny-bucket-ui` (its palette and its no-borders rule don't apply here). Tailwind v4 with the tokens at the top of `frontend/app/globals.css`: use the semantic utilities (`bg-muted`, `bg-card`, `text-muted-foreground`), no raw colors in components; a new color is a new token there. `gap-*`, logical utilities (`ms-`, `pe-`, `text-start`). Icons are `lucide-react`. One primary (pink) button per view; ghost for Cancel; icon buttons get an `aria-label`. Copy: sentence case, curly quotes “ ” around names, no em dashes, `·` between metadata. Dates look like `19 Dec 2026` (`formatDate`).
 - **Swappable implementations use the Strategy pattern:** an interface, one type per provider, and constructor injection. See `backend/internal/storage`.
 - **Commits:** one commit per work unit, then push to `origin main`. Every message ends with a blank line and `Co-Authored-By: Raycast Agent <agent@raycast.com>`.
-- **Sign-in** goes through Auth Manager: the `auth.Verifier` strategy (`backend/internal/auth`: `Manager` or `Open`) is injected into `api.New`, and the UI keeps the token in `localStorage` (`frontend/lib/auth.ts`). Keep `/api/health` public.
+- **Sign-in** goes through Auth Manager: the `auth.Verifier` strategy (`backend/internal/auth`: `Manager` or `Open`) is injected into `api.New` (it also checks and finishes account deletions, `deletion.go`), and the UI keeps the token in `localStorage` (`frontend/lib/auth.ts`). Keep `/api/health` public.
 - **Bump `api.Version`** (`backend/internal/api/api.go`) together with `BACKEND_VERSION` (`frontend/lib/api.ts`) whenever the API changes, so the UI can spot a stale backend.
 
 ## Skills to read before implementing
@@ -64,7 +64,7 @@ backend/                 Go module "tinypdf", go 1.27, stdlib + lib/pq
     sign_check.go        sign-check: pdfsig on the file, and how far what it prints is believed
     signed.go            a signed PDF is only changed, or made something from, with ?signed=break
     access.go            the admin role (the only one that may save to the bucket), GET /api/me
-    account.go           DELETE /api/me: every stored file of the caller
+    account.go           POST /api/me/delete-account: every stored file of the caller, then their Auth Manager account
     guest.go             POST /api/guest: a file request run on the files sent with it, nothing kept
     split.go             split: new PDFs from page ranges or every page (the PDF is only read)
     combine.go           combine: a new PDF made of one PDF followed by others (the PDFs are only read)
@@ -80,7 +80,7 @@ frontend/                Next.js 16 (App Router) + Tailwind v4, static export; `
   components/landing/    the landing page, a file per section; content.ts holds its tools and questions (check claims against the code); shots/ are screenshots of the app with made-up files (retake them when those screens change)
   components/auth/       sign-in gate (health + session), login form, session context
   components/shell/      app-shell (top bar and three columns), top-bar, sidebar, right-panel, tab-bar, workspace (chosen tool), account-button, use-notice (why the app was loaded again)
-  components/account/    account-dialog: name and email, change password, reset link, remove my data
+  components/account/    account-dialog: name and email, change password, reset link, delete my account
   components/overview/   upload-zone, library (search + sort + grid), file-card (⋯ menu), file-dialogs (edit name, save to bucket, delete)
   components/pdf/        pdf-view (pages as SVG, download)
   components/doc/        doc-view (loads a document), doc-editor (header, toolbar, sheet), doc-sheet (the contenteditable), doc-toolbar, use-autosave

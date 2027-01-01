@@ -66,17 +66,19 @@ export interface Access {
 export const NO_ACCESS: Access = { admin: false, save: false };
 
 /** API version this UI needs; must match Version in backend/internal/api. */
-export const BACKEND_VERSION = 28;
+export const BACKEND_VERSION = 29;
 
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** A request the backend turned down, with its HTTP status. */
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  body: { error?: string; unconfirmed?: boolean }; // what the backend itself said, empty from a proxy
+  constructor(message: string, status: number, body: ApiError["body"] = {}) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.body = body;
   }
 }
 
@@ -99,7 +101,7 @@ function reason(status: number) {
 /** The error of a request the backend turned down, with the reason it gave. */
 export async function apiError(res: Response) {
   const body = await res.json().catch(() => ({}));
-  return new ApiError(body.error ?? reason(res.status), res.status);
+  return new ApiError(body.error ?? reason(res.status), res.status, body);
 }
 
 /**
@@ -262,8 +264,8 @@ export const api = {
     };
   },
   me: () => request<Access>("/me"),
-  /** Deletes every file the signed-in user keeps on the server. The account stays. */
-  removeMyData: () => request<void>("/me", { method: "DELETE" }),
+  /** Deletes the signed-in user's files and their account, with the token from startAccountDeletion. */
+  deleteAccount: (token: string) => request<void>("/me/delete-account", sendJson("POST", { token })),
   /** Puts a copy at the root of the bucket under the file's name. A taken name fails with 409 unless replace is set. Admins only. */
   saveToBucket: (id: string, replace: boolean) => request<{ name: string }>(`${fileUrl(id)}/save${replace ? "?replace=1" : ""}`, { method: "POST" }),
 };

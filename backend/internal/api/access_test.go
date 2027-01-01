@@ -5,10 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,28 +19,128 @@ import (
 	"tinypdf/internal/storage"
 )
 
-// signIn stands in for Auth Manager: the token is the user's id. A token that
+// accounts stands in for Auth Manager: the token is the user's id. A token that
 // starts with "admin" has the admin role, one that starts with "norole" has no
 // role at all, one that starts with "expired" is rejected, and every other one
-// is a member.
-func signIn(t *testing.T) auth.Verifier {
-	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		id := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		app := `{"role":"member"}`
-		switch {
-		case strings.HasPrefix(id, "expired"):
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		case strings.HasPrefix(id, "admin"):
-			app = `{"role":"admin"}`
-		case strings.HasPrefix(id, "norole"):
-			app = `null`
+// is a member. The deletion token of a user is "del-" and their id.
+type accounts struct {
+	mu      sync.Mutex
+	deleted map[string]bool       // their sessions are gone with them
+	ended   map[string]bool       // signed out
+	next    map[string][]amAnswer // what the next calls of a step answer instead
+	calls   []string              // the deletion steps asked for
+}
+
+// amAnswer is a way for a deletion step to go wrong. Status 0 answers nothing.
+type amAnswer struct {
+	status  int
+	body    string
+	deletes bool // the account goes all the same
+}
+
+func (a *accounts) fail(step string, answers ...amAnswer) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.next == nil {
+		a.next = map[string][]amAnswer{}
+	}
+	a.next[step] = answers
+}
+
+// asked counts the calls of a deletion step.
+func (a *accounts) asked(step string) (n int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, c := range a.calls {
+		if c == step {
+			n++
 		}
-		fmt.Fprintf(w, `{"user":{"id":%q,"email":%q},"app":%s}`, id, id+"@example.com", app)
-	}))
+	}
+	return n
+}
+
+func (a *accounts) gone(user string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.deleted[user]
+}
+
+func (a *accounts) signOut(user string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.ended == nil {
+		a.ended = map[string]bool{}
+	}
+	a.ended[user] = true
+}
+
+func (a *accounts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if step, ok := strings.CutPrefix(r.URL.Path, "/api/auth/account-deletion/"); ok {
+		a.deletion(w, r, step)
+		return
+	}
+	id := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	app := `{"role":"member"}`
+	switch {
+	case strings.HasPrefix(id, "expired") || a.deleted[id] || a.ended[id]:
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	case strings.HasPrefix(id, "admin"):
+		app = `{"role":"admin"}`
+	case strings.HasPrefix(id, "norole"):
+		app = `null`
+	}
+	fmt.Fprintf(w, `{"user":{"id":%q,"email":%q},"app":%s}`, id, id+"@example.com", app)
+}
+
+func (a *accounts) deletion(w http.ResponseWriter, r *http.Request, step string) {
+	a.calls = append(a.calls, step)
+	var body struct{ Token string }
+	json.NewDecoder(r.Body).Decode(&body)
+	user, known := strings.CutPrefix(body.Token, "del-")
+	if a.deleted == nil {
+		a.deleted = map[string]bool{}
+	}
+	if next := a.next[step]; len(next) > 0 {
+		a.next[step] = next[1:]
+		if next[0].deletes {
+			a.deleted[user] = true
+		}
+		if next[0].status == 0 {
+			panic(http.ErrAbortHandler)
+		}
+		w.WriteHeader(next[0].status)
+		io.WriteString(w, next[0].body)
+		return
+	}
+	if !known {
+		w.WriteHeader(http.StatusBadRequest)
+		io.WriteString(w, `{"code":"INVALID_TOKEN"}`)
+		return
+	}
+	if step == "finish" {
+		a.deleted[user] = true
+	}
+	status := "pending"
+	if a.deleted[user] {
+		status = "deleted"
+	}
+	fmt.Fprintf(w, `{"userId":%q,"status":%q}`, user, status)
+}
+
+// signInWith checks tokens against a fake Auth Manager.
+func signInWith(t *testing.T, a *accounts) auth.Verifier {
+	t.Helper()
+	srv := httptest.NewServer(a)
 	t.Cleanup(srv.Close)
 	return auth.NewManager(srv.URL, "tiny-pdf", srv.Client())
+}
+
+func signIn(t *testing.T) auth.Verifier {
+	t.Helper()
+	return signInWith(t, &accounts{})
 }
 
 // as is a client of s that is signed in with token.
@@ -91,6 +193,8 @@ func TestSignedOutRequestsReachNoStoredFile(t *testing.T) {
 	type route struct{ method, path string }
 	routes := []route{
 		{http.MethodGet, "/api/me"},
+		{http.MethodDelete, "/api/me"},
+		{http.MethodPost, "/api/me/delete-account"},
 		{http.MethodGet, "/api/pdfs"},
 		{http.MethodPost, "/api/pdfs?name=a.pdf"},
 		{http.MethodGet, "/api/pdfs/1-a.pdf"},

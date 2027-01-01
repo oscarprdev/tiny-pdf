@@ -38,6 +38,16 @@ const (
 	maxWatermarkImage = 2 << 20 // bytes of the picture
 )
 
+// Deleting an account, see account.go.
+const (
+	maxDeletionBody  = 4 << 10
+	maxDeletionToken = 256
+	finishAttempts   = 3 // to delete the account while Auth Manager doesn't answer
+)
+
+// The pause between those attempts. A variable, so tests can lower it.
+var finishPause = time.Second
+
 // Guests: POST /api/guest.
 const (
 	maxGuestRequest = 64 << 20  // files and body of one request

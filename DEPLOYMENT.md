@@ -4,6 +4,8 @@ Tiny-pdf deploys to Railway as one service: the Go backend serves the API and th
 
 ## Before you deploy this version
 
+**Deploy Auth Manager with account deletion first** (its `/api/auth/account-deletion` endpoints). Against an older one, **Delete my account** says that accounts can’t be deleted yet and deletes nothing. No variable is new: `AUTH_URL` and `AUTH_APP_ID` are enough, and the page’s origin must be registered in Auth Manager, as for signing in.
+
 A server without both `AUTH_URL` and `DATABASE_URL` listens on `127.0.0.1` only, so the deployment can't be reached. Add the database and both variables **before** this version goes out.
 
 Files stored by earlier versions (in the bucket, in R2 or on disk) are not moved into the database and no longer show in the app. They are not deleted. See “Files stored by earlier versions” in the README.

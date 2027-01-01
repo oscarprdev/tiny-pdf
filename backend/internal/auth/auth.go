@@ -45,6 +45,11 @@ type Verifier interface {
 	// Config is nil when no sign-in is needed.
 	Config() *Config
 	Verify(ctx context.Context, token string) (*Session, error)
+	// VerifyFresh is Verify without anything remembered, for what can't be undone.
+	VerifyFresh(ctx context.Context, token string) (*Session, error)
+	// CheckDeletion and FinishDeletion delete accounts, see deletion.go.
+	CheckDeletion(ctx context.Context, token string) (userID string, err error)
+	FinishDeletion(ctx context.Context, token string) (userID string, err error)
 }
 
 // Open needs no sign-in.
@@ -106,6 +111,12 @@ func (m *Manager) Verify(ctx context.Context, token string) (*Session, error) {
 	if s, err, ok := m.cached(key); ok {
 		return s, err
 	}
+	return m.VerifyFresh(ctx, token)
+}
+
+// VerifyFresh asks Auth Manager again and remembers the new answer.
+func (m *Manager) VerifyFresh(ctx context.Context, token string) (*Session, error) {
+	key := sha256.Sum256([]byte(token))
 	s, err := m.lookup(ctx, token)
 	// Only definite answers are remembered: an outage shouldn't lock anyone out.
 	switch {
@@ -202,6 +213,15 @@ func (m *Manager) remember(key [sha256.Size]byte, s *Session, err error, ttl tim
 // Authenticate reads the bearer token of r and checks it. It returns the
 // session, or the HTTP status and message to answer with.
 func Authenticate(v Verifier, r *http.Request) (*Session, int, string) {
+	return authenticate(v, r, v.Verify)
+}
+
+// AuthenticateFresh is Authenticate asking about the session again.
+func AuthenticateFresh(v Verifier, r *http.Request) (*Session, int, string) {
+	return authenticate(v, r, v.VerifyFresh)
+}
+
+func authenticate(v Verifier, r *http.Request, verify func(context.Context, string) (*Session, error)) (*Session, int, string) {
 	if v.Config() == nil {
 		s, _ := v.Verify(r.Context(), "")
 		return s, 0, ""
@@ -210,7 +230,7 @@ func Authenticate(v Verifier, r *http.Request) (*Session, int, string) {
 	if token == "" {
 		return nil, http.StatusUnauthorized, "Sign in to use tiny-pdf."
 	}
-	s, err := v.Verify(r.Context(), token)
+	s, err := verify(r.Context(), token)
 	switch {
 	case err == nil:
 		return s, 0, ""
