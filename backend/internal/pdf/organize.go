@@ -13,9 +13,10 @@ import (
 // The result is built from nothing: only what the chosen pages draw, their
 // annotations and their form fields are copied over. A reference to a page left out, to one of its annotations or to a field
 // that only it had is dropped wherever it is found, and shared resources are cut
-// down to what the chosen pages use. So nothing of a page left out is in the new
-// file. Bookmarks, named destinations, page labels, the structure tree and the
-// XML metadata are not carried over, since any of them may describe those pages.
+// down to what the chosen pages use. Bookmarks, named destinations, page labels,
+// the structure tree and the XML metadata are not carried over, since they are
+// about the document as a whole. When pages are left out, layers, form fonts
+// and private data of other programs are cut down in the same way.
 
 // ErrInseparable is returned when a page can't be read well enough to tell what
 // it shares with the pages to leave out.
@@ -110,7 +111,8 @@ func (d *Doc) Organize(picks []PagePick) ([]byte, error) {
 		return nil, err
 	}
 	catalog := Dict{"Type": Name("Catalog"), "Pages": tree}
-	if form := o.form(); form != nil {
+	form := o.form()
+	if form != nil {
 		catalog["AcroForm"] = o.u.add(form)
 	}
 	for i := 0; i < len(o.picks) && !o.c.over(); i++ {
@@ -120,13 +122,22 @@ func (d *Doc) Organize(picks []PagePick) ([]byte, error) {
 
 	source := d.dict(d.trailer["Root"])
 	for _, k := range []Name{"Lang", "OCProperties", "OutputIntents"} {
-		if v, ok := source[k]; ok {
+		if v, ok := source[k]; ok && (k != "OCProperties" || !o.removing) {
 			catalog[k] = o.c.value(v)
 		}
 	}
 	o.u.objs[root.Num] = catalog
 	o.info(blank)
 	o.c.run()
+	if o.removing { // both depend on what was copied
+		if layers := o.layers(source["OCProperties"]); layers != nil {
+			catalog["OCProperties"] = layers
+		}
+		if form != nil {
+			o.formFonts(form)
+		}
+		o.c.run()
+	}
 
 	switch {
 	case o.unread:
@@ -269,14 +280,16 @@ func (o *organizer) form() Dict {
 			form[k] = o.c.value(v)
 		}
 	}
-	dr := Dict{}
-	for _, k := range []Name{"Font", "Encoding"} {
-		if v, ok := o.d.dict(source["DR"])[k]; ok {
-			dr[k] = o.c.value(v)
+	if !o.removing { // otherwise formFonts does it, once the fields are written
+		dr := Dict{}
+		for _, k := range []Name{"Font", "Encoding"} {
+			if v, ok := o.d.dict(source["DR"])[k]; ok {
+				dr[k] = o.c.value(v)
+			}
 		}
-	}
-	if len(dr) > 0 {
-		form["DR"] = dr
+		if len(dr) > 0 {
+			form["DR"] = dr
+		}
 	}
 	var order Array
 	for _, f := range o.d.array(source["CO"]) {
@@ -341,21 +354,26 @@ func (o *organizer) field(ref, parent Ref, kind Name, depth int) []Ref {
 	perWidget := kind == "Btn" && len(options) == len(kids)
 	var out []Ref
 	var values Array
+	lost := false // a kid has nothing on the new pages
 	for i, k := range kids {
 		r, ok := k.(Ref)
 		kd := o.d.dict(k)
 		if !ok || kd == nil {
+			lost = true
 			continue
 		}
 		_, named := kd["T"]
 		if _, parented := kd["Kids"]; named || parented {
-			out = append(out, o.field(r, own, kind, depth+1)...)
+			below := o.field(r, own, kind, depth+1)
+			lost = lost || len(below) == 0
+			out = append(out, below...)
 			continue
 		}
 		if o.visited[r.Num] {
 			continue // a widget is taken once, however often it is listed
 		}
 		o.visited[r.Num] = true
+		lost = lost || len(o.copies[r.Num]) == 0
 		for _, w := range o.copies[r.Num] {
 			o.parents[w] = own
 			out = append(out, w)
@@ -372,7 +390,9 @@ func (o *organizer) field(ref, parent Ref, kind Name, depth int) []Ref {
 	delete(fd, "Kids")
 	delete(fd, "Parent")
 	delete(fd, "P")
-	if perWidget {
+	// A button's export values that can't be matched to its widgets go when
+	// some widget does.
+	if perWidget || kind == "Btn" && lost && o.removing {
 		delete(fd, "Opt")
 	}
 	fd, _ = o.c.value(fd).(Dict)
@@ -551,12 +571,15 @@ func (o *organizer) names(content []byte, res Dict, used map[resource]bool, seen
 	}
 }
 
-// trim cuts the resources of a drawing (a form, a pattern or a font made of
-// drawings) down to what it draws with, before it is copied: they are often the
-// list every page shares.
+// trim prepares a dictionary or a stream to be copied when pages are left out.
+// It drops what may be about other pages (private data of other programs, the
+// targets of actions that name structure elements or article threads) and cuts
+// the resources of a drawing (a form, a pattern or a font made of drawings) down
+// to what it draws with: they are often the list every page shares.
 func (o *organizer) trim(v Object) Object {
 	switch v := v.(type) {
 	case *Stream:
+		v = &Stream{Dict: o.strip(v.Dict), Data: v.Data}
 		if v.Dict["Resources"] == nil {
 			return v
 		}
@@ -572,6 +595,7 @@ func (o *organizer) trim(v Object) Object {
 		dict["Resources"] = o.cut(res, used)
 		return &Stream{Dict: dict, Data: v.Data}
 	case Dict:
+		v = o.strip(v)
 		if v["CharProcs"] == nil || v["Resources"] == nil {
 			return v
 		}
@@ -591,6 +615,120 @@ func (o *organizer) trim(v Object) Object {
 		return dict
 	}
 	return v
+}
+
+// strip returns the dictionary without the entries trim drops, copying it only
+// when it has any.
+func (o *organizer) strip(dict Dict) Dict {
+	drop := []Name{"PieceInfo"}
+	switch o.d.name(dict["S"]) {
+	case "GoTo":
+		drop = append(drop, "SD")
+	case "Thread":
+		drop = append(drop, "D", "B")
+	}
+	if !slices.ContainsFunc(drop, func(k Name) bool { _, has := dict[k]; return has }) {
+		return dict
+	}
+	out := dict.clone()
+	for _, k := range drop {
+		delete(out, k)
+	}
+	return out
+}
+
+// layers rebuilds the optional content properties from the layers the new pages
+// use, with their default visibility, or returns nil when they use none. The
+// order, the labels and the alternative configurations are free text about the
+// whole document, so they stay behind.
+func (o *organizer) layers(source Object) Dict {
+	props := o.d.dict(source)
+	used := func(list Object) Array {
+		out := Array{}
+		for _, e := range o.d.array(list) {
+			if r, ok := e.(Ref); ok {
+				if n, copied := o.c.refs[r.Num]; copied {
+					out = append(out, n)
+				}
+			}
+		}
+		return out
+	}
+	all := used(props["OCGs"])
+	if len(all) == 0 {
+		return nil
+	}
+	from := o.d.dict(props["D"])
+	config := Dict{}
+	if v, ok := from["BaseState"]; ok {
+		config["BaseState"] = o.c.value(v)
+	}
+	for _, k := range []Name{"ON", "OFF"} {
+		if list := used(from[k]); len(list) > 0 {
+			config[k] = list
+		}
+	}
+	var automatic Array
+	for _, e := range o.d.array(from["AS"]) {
+		usage := o.d.dict(e)
+		list := used(usage["OCGs"])
+		if len(list) == 0 {
+			continue
+		}
+		entry := Dict{"OCGs": list}
+		for _, k := range []Name{"Event", "Category"} {
+			if v, ok := usage[k]; ok {
+				entry[k] = o.c.value(v)
+			}
+		}
+		automatic = append(automatic, entry)
+	}
+	if len(automatic) > 0 {
+		config["AS"] = automatic
+	}
+	return Dict{"OCGs": all, "D": config}
+}
+
+// formFonts gives the form the fonts that it and what was copied of it write
+// with, as the default appearance strings name them.
+func (o *organizer) formFonts(form Dict) {
+	named := map[Name]bool{}
+	collect := func(da Object) {
+		if r, ok := da.(Ref); ok {
+			da = o.u.objs[r.Num]
+		}
+		s, _ := da.(String)
+		for _, op := range parseContent(s) {
+			for _, a := range op.args {
+				if name, ok := a.(Name); ok {
+					named[name] = true
+				}
+			}
+		}
+	}
+	collect(form["DA"])
+	for _, v := range o.u.objs {
+		if dict, ok := v.(Dict); ok {
+			collect(dict["DA"])
+		}
+	}
+	source := o.d.dict(o.d.acroForm()["DR"])
+	dr := Dict{}
+	fonts := Dict{}
+	for name, f := range o.d.dict(source["Font"]) {
+		if named[name] {
+			fonts[name] = o.c.value(f)
+		}
+	}
+	if len(fonts) > 0 {
+		dr["Font"] = fonts
+	}
+	if v, ok := source["Encoding"]; ok {
+		dr["Encoding"] = o.c.value(v)
+	}
+	if len(dr) > 0 {
+		form["DR"] = dr
+	}
 }
 
 // annotation is the copy of one annotation for the page it is now on.
@@ -638,8 +776,13 @@ func (o *organizer) lands(dest Object) bool {
 	return ok && kept
 }
 
-// info carries over what the document says about itself.
+// info carries over what the document says about itself. A merged document says
+// what one of its PDFs did, and which can't be told, so it is left behind with
+// the pages.
 func (o *organizer) info(blank *Doc) {
+	if _, _, merged := o.d.partsRoot(); merged && o.removing {
+		return
+	}
 	source := o.d.dict(o.d.trailer["Info"])
 	info := Dict{}
 	for _, k := range []Name{"Title", "Author", "Subject", "Keywords", "Creator", "Producer", "CreationDate", "ModDate"} {
