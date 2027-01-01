@@ -102,6 +102,15 @@
   p {
     text-wrap: pretty;
   }
+  /* The landing page scrolls to its anchors, clear of the header on top. */
+  html:has(.landing) {
+    scroll-padding-top: 5.5rem;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    html:has(.landing) {
+      scroll-behavior: smooth;
+    }
+  }
 }
 
 @layer components {
