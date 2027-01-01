@@ -12,13 +12,16 @@ import (
 	"tinypdf/internal/storage"
 )
 
-// The built frontend is a static Next.js export: "/" is index.html, "/pdf" is
-// pdf.html, assets are files. Without a 404.html, anything unknown falls back
-// to the overview.
+// The built frontend is a static Next.js export: "/" is index.html (the landing
+// page), "/app" is app.html (the overview) even though a folder of the same name
+// sits beside it, assets are files. Without a 404.html, anything unknown falls
+// back to index.html.
 func TestStaticServesTheExport(t *testing.T) {
 	dir := t.TempDir()
 	for name, body := range map[string]string{
-		"index.html":          "overview",
+		"index.html":          "landing",
+		"app.html":            "overview",
+		"app/__next._tree":    "segment data",
 		"pdf.html":            "pdf view",
 		"doc.html":            "doc view",
 		"_next/static/app.js": "script",
@@ -36,14 +39,15 @@ func TestStaticServesTheExport(t *testing.T) {
 	defer srv.Close()
 
 	for path, want := range map[string]string{
-		"/":                    "overview",
+		"/":                    "landing",
+		"/app":                 "overview",
 		"/pdf":                 "pdf view",
 		"/pdf?id=1-a.pdf":      "pdf view",
 		"/doc?id=1-a.docx":     "doc view",
 		"/_next/static/app.js": "script",
 		"/docs":                "docs", // a folder serves its index
 		"/docs/page":           "docs page",
-		"/nowhere":             "overview",
+		"/nowhere":             "landing",
 	} {
 		res, err := http.Get(srv.URL + path)
 		if err != nil {

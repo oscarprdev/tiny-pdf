@@ -10,6 +10,7 @@ import { buttonClass } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { isProtected, type Page } from "@/lib/api";
+import { APP_HOME } from "@/lib/files";
 import { displayName } from "@/lib/format";
 import { openTab } from "@/lib/tabs";
 import { useActivePdf } from "@/lib/use-active-file";
@@ -21,7 +22,7 @@ export function PdfView() {
   if (!id) {
     return (
       <EmptyState icon={FileQuestion} title="No PDF selected">
-        <Link href="/" className={buttonClass({ variant: "secondary", className: "mt-2" })}>
+        <Link href={APP_HOME} className={buttonClass({ variant: "secondary", className: "mt-2" })}>
           Go to the overview
         </Link>
       </EmptyState>

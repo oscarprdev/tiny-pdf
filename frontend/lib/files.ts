@@ -28,6 +28,9 @@ export function fileKind(id: string): FileKind {
 /** True for a file with a view: only those have an address and a tab. */
 export const canOpen = (id: string) => KINDS[fileKind(id)].opens;
 
+/** The address of the app's overview; "/" is the landing page. */
+export const APP_HOME = "/app";
+
 /** The address of a PDF's detail view. */
 export const pdfHref = (id: string) => `/pdf?id=${encodeURIComponent(id)}`;
 

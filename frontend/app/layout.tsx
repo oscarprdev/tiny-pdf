@@ -1,7 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Source_Sans_3, Source_Serif_4 } from "next/font/google";
 import "./globals.css";
-import { Providers } from "./providers";
 
 // Downloaded at build time and served by the app itself.
 const sans = Source_Sans_3({ subsets: ["latin", "latin-ext"], variable: "--font-source-sans" });
@@ -21,7 +20,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className={`dark ${sans.variable} ${serif.variable}`}>
       <body>
-        <Providers>{children}</Providers>
+        {children}
       </body>
     </html>
   );

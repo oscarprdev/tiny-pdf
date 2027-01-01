@@ -73,7 +73,9 @@ backend/                 Go module "tinypdf", go 1.27, stdlib + lib/pq
     manage.go            rename (PATCH: the name is part of the id, so the file moves) and delete of documents
     history.go           versions stored as history/<id>/<unixms>-<kind>.pdf
 frontend/                Next.js 16 (App Router) + Tailwind v4, static export; `next dev` proxies /api to :8080
-  app/                   layout, providers (gate + shell), page.tsx (overview), pdf/page.tsx (a PDF, ?id=), doc/page.tsx (a converted document, ?id=)
+  app/                   layout (fonts), providers (gate + shell), not-found
+    (landing)/           page.tsx: the landing page at /, no gate, health check or shell
+    (app)/               layout (providers); app/page.tsx (overview, /app), pdf/page.tsx (a PDF, ?id=), doc/page.tsx (a converted document, ?id=)
   components/auth/       sign-in gate (health + session), login form, session context
   components/shell/      app-shell (top bar and three columns), top-bar, sidebar, right-panel, tab-bar, workspace (chosen tool)
   components/overview/   upload-zone, library (search + sort + grid), file-card (⋯ menu), file-dialogs (edit name, save to bucket, delete)

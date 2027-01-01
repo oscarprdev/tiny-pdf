@@ -1,3 +1,4 @@
+import { APP_HOME } from "./files";
 import { discardTabs } from "./tabs";
 
 /**
@@ -7,5 +8,5 @@ import { discardTabs } from "./tabs";
  */
 export function leave() {
   discardTabs();
-  window.location.replace("/");
+  window.location.replace(APP_HOME);
 }

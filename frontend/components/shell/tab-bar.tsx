@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useSyncExternalStore } from "react";
 import { displayName } from "@/lib/format";
-import { fileHref, fileKind, KINDS } from "@/lib/files";
+import { APP_HOME, fileHref, fileKind, KINDS } from "@/lib/files";
 import { closeTab, getServerTabs, getTabs, subscribe } from "@/lib/tabs";
 import { useActiveDoc, useActivePdf } from "@/lib/use-active-file";
 import { cn } from "@/lib/utils";
@@ -31,15 +31,15 @@ export function TabBar() {
 
   const close = (id: string) => {
     const next = closeTab(id);
-    if (id === active) router.push(next ? fileHref(next) : "/");
+    if (id === active) router.push(next ? fileHref(next) : APP_HOME);
   };
 
   return (
     <nav aria-label="Open files" className="flex shrink-0 items-center gap-2 overflow-x-auto border-b bg-background p-2">
       <Link
-        href="/"
-        aria-current={pathname === "/" ? "page" : undefined}
-        className={cn(tab, "shrink-0 pe-3", pathname === "/" ? "bg-muted text-foreground" : "border-transparent text-muted-foreground hover:bg-accent/60 hover:text-foreground")}
+        href={APP_HOME}
+        aria-current={pathname === APP_HOME ? "page" : undefined}
+        className={cn(tab, "shrink-0 pe-3", pathname === APP_HOME ? "bg-muted text-foreground" : "border-transparent text-muted-foreground hover:bg-accent/60 hover:text-foreground")}
       >
         <LayoutGrid aria-hidden="true" className="size-4" />
         Overview

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { TOOLS } from "@/components/tools/registry";
 import { RailTip } from "@/components/ui/rail-tip";
+import { APP_HOME } from "@/lib/files";
 import { useActivePdf } from "@/lib/use-active-file";
 import { cn } from "@/lib/utils";
 import { useWorkspace } from "./workspace";
@@ -28,7 +29,7 @@ export function Sidebar() {
           Library
         </h2>
         <RailTip label="Overview">
-          <Link href="/" aria-current={pathname === "/" ? "page" : undefined} className={cn(item, pathname === "/" ? selected : idle)}>
+          <Link href={APP_HOME} aria-current={pathname === APP_HOME ? "page" : undefined} className={cn(item, pathname === APP_HOME ? selected : idle)}>
             <LayoutGrid aria-hidden="true" />
             <span className="max-lg:sr-only">Overview</span>
           </Link>

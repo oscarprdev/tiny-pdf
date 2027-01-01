@@ -119,7 +119,7 @@ How it works: the page signs in against Auth Manager directly and keeps the bear
 
 ## The app
 
-The screen has a top bar (the name, how you are using the app, and **Sign in** or your account with sign out) over three columns:
+The site opens on a landing page at `/`, which asks the server for nothing. The app is at `/app`. The screen has a top bar (the name, how you are using the app, and **Sign in** or your account with sign out) over three columns:
 
 | Where | What it is for |
 | --- | --- |

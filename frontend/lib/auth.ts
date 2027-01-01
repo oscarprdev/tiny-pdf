@@ -2,6 +2,8 @@
 // The page talks to it directly and keeps the bearer token it hands back in
 // localStorage; api.ts sends that token to the backend with every request.
 
+import { APP_HOME } from "./files";
+
 export interface AuthConfig {
   url: string;
   appId: string;
@@ -108,7 +110,7 @@ export async function signUp(cfg: AuthConfig, name: string, email: string, passw
     name,
     email,
     password,
-    callbackURL: window.location.origin,
+    callbackURL: window.location.origin + APP_HOME,
   });
   if (!res.ok) throw await failure(res);
   const t = res.headers.get("set-auth-token");
