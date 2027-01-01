@@ -722,7 +722,7 @@ func (s *Server) change(w http.ResponseWriter, r *http.Request, id, kind string,
 	}
 	out, err := apply(doc)
 	if err != nil {
-		fail(w, http.StatusUnprocessableEntity, err.Error())
+		fail(w, http.StatusUnprocessableEntity, pageFailure(err))
 		return
 	}
 	if !bytes.Equal(out, data) {

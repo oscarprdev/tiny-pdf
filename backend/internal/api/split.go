@@ -137,7 +137,7 @@ func (s *Server) split(w http.ResponseWriter, r *http.Request, id string) {
 	for i, rg := range ranges {
 		part, err := src.ExtractPages(rg.indexes())
 		if err != nil {
-			fail(w, http.StatusUnprocessableEntity, err.Error())
+			fail(w, http.StatusUnprocessableEntity, pageFailure(err))
 			return
 		}
 		parts[i] = NewFile{rg.name(base), part}

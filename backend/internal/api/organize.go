@@ -54,11 +54,22 @@ func organize(_ context.Context, in *ToolInput) (*ToolResult, error) {
 	out, err := in.Doc.Organize(picks)
 	switch {
 	case errors.Is(err, pdf.ErrInseparable):
-		return nil, Refuse("Part of this PDF can’t be read, so pages can’t be left out of it.")
+		return nil, Refuse("%s", pageFailure(err))
 	case errors.Is(err, pdf.ErrTooMuchToRepeat):
 		return nil, Refuse("That’s too much to copy. Keep fewer pages or copies.")
 	case err != nil:
 		return nil, err
 	}
 	return &ToolResult{Files: []NewFile{{Name: in.Base() + "-organized", Data: out}}}, nil
+}
+
+// pageFailure words why a PDF could not be made of some pages of another.
+func pageFailure(err error) string {
+	switch {
+	case errors.Is(err, pdf.ErrInseparable):
+		return "Part of this PDF can’t be read, so pages can’t be left out of it."
+	case errors.Is(err, pdf.ErrTooMuchToRepeat):
+		return "These pages hold too much to copy into a new PDF."
+	}
+	return err.Error()
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -721,5 +722,127 @@ func TestOrganizeDoesNotFollowSignatureReferences(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// mentioned lists which of the words are in the file, as bytes or inside a
+// decoded stream.
+func mentioned(t *testing.T, data []byte, words ...string) []string {
+	t.Helper()
+	d := mustOpen(t, data)
+	all := [][]byte{data}
+	for n := range d.xref {
+		if s, ok := d.object(n).(*Stream); ok {
+			if plain, err := d.decode(s); err == nil {
+				all = append(all, plain)
+			}
+		}
+	}
+	var out []string
+	for _, w := range words {
+		if slices.ContainsFunc(all, func(b []byte) bool { return bytes.Contains(b, []byte(w)) }) {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// What the builder copies along with a kept page is limited to what that page
+// uses.
+func TestPagesTakenKeepOnlyWhatTheyUse(t *testing.T) {
+	// Object 3 is the page taken and object 4 the other one; extra ones start at 5.
+	document := func(catalog, page string, objs ...string) []byte {
+		return buildPDF("", append([]string{
+			"<< /Type /Catalog /Pages 2 0 R " + catalog + " >>",
+			"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+			"<< /Type /Page /Parent 2 0 R " + page + " >>",
+			"<< /Type /Page /Parent 2 0 R >>",
+		}, objs...)...)
+	}
+	tests := []struct {
+		name       string
+		src        []byte
+		kept, left []string
+	}{
+		{
+			"layers",
+			document("/OCProperties << /OCGs [5 0 R 6 0 R] /D << /Order [(LEFT-LABEL) 5 0 R 6 0 R] /ON [5 0 R 6 0 R] /OFF [6 0 R]"+
+				" /AS [<< /Event /View /Category [/View] /OCGs [5 0 R 6 0 R] >>] /Name (LEFT-CONFIG) >> /Configs [<< /Name (LEFT-OTHER) >>] >>",
+				"/Contents 7 0 R /Resources << /Properties << /L 5 0 R >> >>",
+				"<< /Type /OCG /Name (KEPT-LAYER) >>",
+				"<< /Type /OCG /Name (LEFT-LAYER) >>",
+				streamObj("", "/OC /L BDC EMC")),
+			[]string{"KEPT-LAYER", "/OCProperties", "/Event /View"},
+			[]string{"LEFT-LAYER", "LEFT-LABEL", "LEFT-CONFIG", "LEFT-OTHER"},
+		},
+		{
+			"a thread action",
+			document("", "/Annots [5 0 R]",
+				"<< /Type /Annot /Subtype /Link /Rect [0 0 1 1] /A << /S /Thread /D 6 0 R /B 7 0 R >> >>",
+				"<< /F 7 0 R /I << /Title (LEFT-THREAD) >> >>",
+				"<< /T 6 0 R >>"),
+			nil, []string{"LEFT-THREAD"},
+		},
+		{
+			"structure destinations",
+			document("", "/Annots [5 0 R]",
+				"<< /Type /Annot /Subtype /Link /Rect [0 0 1 1] /A << /S /GoTo /D [3 0 R /Fit] /SD [6 0 R /Fit] >> >>",
+				"<< /S /P /P 7 0 R >>",
+				"<< /K [6 0 R 8 0 R] >>",
+				"<< /S /P /P 7 0 R /Alt (LEFT-ALT) >>"),
+			[]string{"/GoTo"}, []string{"LEFT-ALT"},
+		},
+		{
+			"private data of a drawing",
+			document("", "/Contents 6 0 R /Resources << /XObject << /X 5 0 R >> >>",
+				streamObj("/Type /XObject /Subtype /Form /BBox [0 0 1 1] /PieceInfo << /App << /Private (LEFT-PRIVATE) >> >>", "(KEPT-DRAWING) Tj"),
+				streamObj("", "/X Do")),
+			[]string{"KEPT-DRAWING"}, []string{"LEFT-PRIVATE"},
+		},
+		{
+			"fonts of the form",
+			document("/AcroForm << /Fields [5 0 R] /DA (/F1 0 Tf 0 g) /DR << /Font << /F1 6 0 R /F2 7 0 R /F3 8 0 R >> >> >>",
+				"/Annots [5 0 R]",
+				"<< /Type /Annot /Subtype /Widget /FT /Tx /T (a) /DA (/F2 9 Tf 0 g) /Rect [0 0 1 1] >>",
+				"<< /Type /Font /Marker (KEPT-DEFAULT) >>",
+				"<< /Type /Font /Marker (KEPT-OWN) >>",
+				"<< /Type /Font /Marker (LEFT-FONT) >>"),
+			[]string{"KEPT-DEFAULT", "KEPT-OWN"}, []string{"LEFT-FONT"},
+		},
+		{
+			"options of a button",
+			buildPDF("",
+				"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R] >> >>",
+				"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+				"<< /Type /Page /Parent 2 0 R /Annots [6 0 R] >>",
+				"<< /Type /Page /Parent 2 0 R /Annots [7 0 R] >>",
+				"<< /FT /Btn /T (size) /Kids [6 0 R 7 0 R] /Opt [(a) (LEFT-OPTION) (c)] >>",
+				"<< /Type /Annot /Subtype /Widget /Parent 5 0 R /Rect [0 0 1 1] >>",
+				"<< /Type /Annot /Subtype /Widget /Parent 5 0 R /Rect [0 0 1 1] >>",
+			),
+			nil, []string{"LEFT-OPTION"},
+		},
+		{
+			"resource lists named elsewhere",
+			document("", "/Annots [8 0 R] /Contents 9 0 R /Resources 5 0 R",
+				"<< /XObject 6 0 R >>",
+				"<< /Used 7 0 R /Unused 10 0 R >>",
+				streamObj("/Type /XObject /Subtype /Form /BBox [0 0 1 1]", "(KEPT-DRAWING) Tj"),
+				"<< /Type /Annot /Subtype /Text /Rect [0 0 1 1] /DR 5 0 R /Extra 6 0 R >>",
+				streamObj("", "/Used Do"),
+				streamObj("/Type /XObject /Subtype /Form /BBox [0 0 1 1]", "(LEFT-DRAWING) Tj")),
+			[]string{"KEPT-DRAWING"}, []string{"LEFT-DRAWING"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out := organize(t, tt.src, pick(0)...)
+			if got := mentioned(t, out, tt.left...); got != nil {
+				t.Errorf("should not be in the file: %q", got)
+			}
+			if got := mentioned(t, out, tt.kept...); len(got) != len(tt.kept) {
+				t.Errorf("in the file: %q, want all of %q", got, tt.kept)
+			}
+		})
 	}
 }
