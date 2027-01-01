@@ -413,7 +413,7 @@ func (d *Doc) reconstruct() error {
 	return nil
 }
 
-// decode applies the stream's filters (only FlateDecode is supported).
+// decode applies the stream's filters: Flate, ASCII85 and ASCIIHex.
 func (d *Doc) decode(s *Stream) ([]byte, error) {
 	var filters Array
 	switch f := d.Resolve(s.Dict["Filter"]).(type) {
@@ -438,17 +438,28 @@ func (d *Doc) decode(s *Stream) ([]byte, error) {
 			if len(out) > maxInflated {
 				return nil, errTooBig
 			}
+			var parm Dict
+			if a, ok := parms.(Array); ok && i < len(a) {
+				parm = d.dict(a[i])
+			} else {
+				parm = d.dict(parms)
+			}
+			data = d.unpredict(out, parm)
+		case Name("ASCII85Decode"), Name("A85"):
+			out, err := ascii85Data(data)
+			if err != nil {
+				return nil, err
+			}
+			data = out
+		case Name("ASCIIHexDecode"), Name("AHx"):
+			out, err := asciiHexData(data)
+			if err != nil {
+				return nil, err
+			}
 			data = out
 		default:
 			return nil, fmt.Errorf("pdf: unsupported filter %v", f)
 		}
-		var parm Dict
-		if a, ok := parms.(Array); ok && i < len(a) {
-			parm = d.dict(a[i])
-		} else {
-			parm = d.dict(parms)
-		}
-		data = d.unpredict(data, parm)
 	}
 	return data, nil
 }
