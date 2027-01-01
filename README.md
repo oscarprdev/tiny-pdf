@@ -191,7 +191,7 @@ The new PDF holds only what its pages use: what was drawn, noted or filled in on
 
 ### Split
 
-With a PDF open, **Split** in the sidebar opens the right panel. Choose **Every page** (one PDF for each page) or **Page ranges** and type the pages, like `1-3, 5, 7-9`: each range becomes its own PDF. The results are **new files** in the overview, named after the PDF (`report-page-4.pdf`, `report-pages-1-3.pdf`), and the PDF is never changed. The panel lists them so each can be opened. Up to 100 PDFs at a time. A new PDF keeps the form fields that have a widget on its pages, and loses bookmarks and links that jump to pages it doesn't have.
+With a PDF open, **Split** in the sidebar opens the right panel. Choose **Every page** (one PDF for each page) or **Page ranges** and type the pages, like `1-3, 5, 7-9`: each range becomes its own PDF. The results are **new files** in the overview, named after the PDF (`report-page-4.pdf`, `report-pages-1-3.pdf`), and the PDF is never changed. The panel lists them so each can be opened. Up to 100 PDFs at a time. Each new PDF is built from its pages alone, as with Organize. It keeps the form fields that have a widget on them, web links, and jumps to its own pages; other jumps lose their target. It doesn't carry over bookmarks, named destinations, page labels, article threads, accessibility tags, XML metadata, XFA forms, attachments, document scripts, viewer settings or the order and labels of layers. A PDF made from a merged document also has no title or author. A page that can't be read well enough to separate it from the others is refused.
 
 ### Merge
 
@@ -258,7 +258,7 @@ These features have no screen in the new UI yet. They are tested and available t
 - **Fill forms.** Text, checkbox, radio and choice fields, with fresh appearance streams so every viewer shows the values. The page marks each fillable field (`<rect class="ff" data-f=…>`).
 - **Move a piece of a page.** A rectangle of a page moves to another place on it, and the old place turns white. A copy of the page content is stored in the PDF and drawn again, clipped to the piece and shifted. Text inside a moved piece is a picture of the text from then on.
 - **Merge in place.** Append the pages of another PDF to a PDF, which changes it (the Merge tool makes a new PDF instead). Form fields of the added PDF stay fillable; a name already taken becomes `name (2)`.
-- **Split, reorder and remove** the PDFs a merged document is made of. A removal rewrites the file without the removed PDF.
+- **Split, reorder and remove** the PDFs a merged document is made of. A removal builds the file again from the pages of the other PDFs, with the same limits on what it carries over as Split.
 - **History.** Every version can be viewed, compared with the one before, downloaded and restored. Edits made less than a minute after the previous one merge into one version. A restore is itself a version. Deleting a PDF deletes its history.
 
 ## API
