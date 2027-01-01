@@ -232,6 +232,8 @@ func TestInlineImagesInASCII(t *testing.T) {
 		"EI after the hex end":   "BI /W 1 /F /AHx ID 4142>EI",
 		"full ASCIIHex name":     "BI /Filter [/ASCIIHexDecode] ID 41 42> EI",
 		"something after marker": "BI /F /AHx ID 41>00 EI",
+		"no hex end marker":      "BI /F /AHx ID 4142 EI",
+		"no ASCII85 end marker":  "BI /F /A85 ID 9jqo^ EI",
 	}
 	for name, picture := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -247,12 +249,6 @@ func TestInlineImagesInASCII(t *testing.T) {
 			}
 		})
 	}
-	t.Run("no end marker", func(t *testing.T) {
-		ops := parseContent([]byte("BI /F /AHx ID 4142 EI /X Do"))
-		if len(ops) != 1 {
-			t.Fatalf("ops = %+v", ops)
-		}
-	})
 }
 
 func TestTakingAPageWithAnInlineImageInASCII(t *testing.T) {

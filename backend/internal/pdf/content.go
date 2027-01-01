@@ -62,26 +62,13 @@ func inlineImage(p *parser, start int) []byte {
 		return at+2 <= len(p.b) && p.b[at] == 'E' && p.b[at+1] == 'I' &&
 			(at+2 == len(p.b) || isWhite(p.b[at+2]) || isDelim(p.b[at+2]))
 	}
-	var marker []byte
-	switch inlineFilter(p.b[p.pos : p.pos+i]) {
-	case "ASCII85Decode", "A85":
-		marker = []byte("~>")
-	case "ASCIIHexDecode", "AHx":
-		marker = []byte(">")
-	}
-	if marker == nil {
-		p.pos += i + 3
+	entries := p.b[p.pos : p.pos+i]
+	p.pos += i + 2
+	if end := p.encodedEnd(inlineFilter(entries)); end < 0 {
+		p.pos++ // the white-space after ID
 	} else {
-		p.pos += i + 2
-		j := bytes.Index(p.b[p.pos:], marker)
-		// Without it the image takes the rest: searching from the start for
-		// each such image would read the content over and over.
-		if j < 0 {
-			p.pos = len(p.b)
-			return p.b[start:]
-		}
-		p.pos += j + len(marker)
-		at := p.pos
+		p.pos = end
+		at := end
 		for at < len(p.b) && isWhite(p.b[at]) {
 			at++
 		}
@@ -98,6 +85,33 @@ func inlineImage(p *parser, start int) []byte {
 		p.pos++
 	}
 	return p.b[start:]
+}
+
+// encodedEnd is the position past the end marker of the ASCII85 or ASCIIHex
+// data that starts at p.pos. It is -1 with another filter or without a marker,
+// when "EI" is searched for as in any other image.
+func (p *parser) encodedEnd(filter Name) int {
+	switch filter {
+	case "ASCII85Decode", "A85":
+		// Once there is none ahead it is not searched for again, or every such
+		// image would read the rest of the content.
+		if !p.no85End {
+			if i := bytes.Index(p.b[p.pos:], []byte("~>")); i >= 0 {
+				return p.pos + i + 2
+			}
+			p.no85End = true
+		}
+	case "ASCIIHexDecode", "AHx":
+		for i := p.pos; i < len(p.b); i++ {
+			if p.b[i] == '>' {
+				return i + 1
+			}
+			if _, digit := unhex(p.b[i]); !digit && !isWhite(p.b[i]) {
+				break
+			}
+		}
+	}
+	return -1
 }
 
 // inlineFilter is the first filter the entries of an inline image name.
