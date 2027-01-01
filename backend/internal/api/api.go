@@ -35,7 +35,7 @@ const (
 
 // Version is bumped whenever the frontend needs new endpoints, so the UI
 // can tell when it is talking to an older backend that is still running.
-const Version = 28
+const Version = 29
 
 var (
 	validID = regexp.MustCompile(`^[0-9]+-[A-Za-z0-9._-]+\.pdf$`)
@@ -195,14 +195,19 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	docs := r.URL.Path == "/api/docs" || strings.HasPrefix(r.URL.Path, "/api/docs/")
-	me := r.URL.Path == "/api/me"
+	deleting := r.URL.Path == deleteAccountPath
+	me := r.URL.Path == "/api/me" || deleting
 	files := under(r.URL.Path, "/api/files")
 	tools := under(r.URL.Path, "/api/tools")
 	if !docs && !me && !files && !tools && !strings.HasPrefix(r.URL.Path, "/api/pdfs") {
 		fail(w, http.StatusNotFound, "not found")
 		return
 	}
-	sess, status, msg := auth.Authenticate(s.auth, r)
+	authenticate := auth.Authenticate
+	if deleting {
+		authenticate = auth.AuthenticateFresh // what can't be undone takes no remembered session
+	}
+	sess, status, msg := authenticate(s.auth, r)
 	if status != 0 {
 		fail(w, status, msg)
 		return
