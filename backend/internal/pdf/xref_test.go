@@ -135,3 +135,20 @@ func TestReadObjectWithUnusablePosition(t *testing.T) {
 		})
 	}
 }
+
+// A document rebuilt by scanning still lists what its object streams name.
+func TestRebuiltDocumentListsUnreadObjects(t *testing.T) {
+	for _, tt := range []struct{ name, off string }{
+		{"entry before the stream", "-9"},
+		{"entry after the stream", "9000"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			data := "5 " + tt.off + " null"
+			stm := fmt.Sprintf("<</Type/ObjStm/N 1/First 0/Length %d>>\nstream\n%s\nendstream", len(data), data)
+			body, _ := numberedObjects(catalogObj, pagesObj, pageObj, stm)
+			if !openSource(t, body).unreadable(5) {
+				t.Error("object 5 is not reported as unreadable")
+			}
+		})
+	}
+}

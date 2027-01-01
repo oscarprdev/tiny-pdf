@@ -341,11 +341,12 @@ func (d *Doc) loadObjStm(num int) *objStm {
 		if err1 != nil || err2 != nil {
 			break
 		}
-		if first < 0 || off < 0 || off >= len(data)-first {
-			continue
+		at := first + off
+		if at < 0 {
+			at = len(data) // listed all the same, with nothing to read
 		}
 		os.nums = append(os.nums, on)
-		os.offs = append(os.offs, first+off)
+		os.offs = append(os.offs, at)
 	}
 	d.stms[num] = os
 	return os
