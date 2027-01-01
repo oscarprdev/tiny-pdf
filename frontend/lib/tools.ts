@@ -29,3 +29,9 @@ export function toolAccess(support: ToolSupport | undefined, guest: boolean): To
   if (!support?.available) return "unavailable";
   return guest && !support.guests ? "sign-in" : "ok";
 }
+
+/** The same items with those that ask for a sign-in moved to the end, otherwise in the order given. */
+export function signInLast<T>(items: readonly T[], access: (item: T) => ToolAccess): T[] {
+  const locked = (item: T) => Number(access(item) === "sign-in");
+  return [...items].sort((a, b) => locked(a) - locked(b));
+}
