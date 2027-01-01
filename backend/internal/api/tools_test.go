@@ -307,6 +307,36 @@ func TestGuestsOnlyUseWhatIsOpenToThem(t *testing.T) {
 	guestTool(t, inner.URL, "nope", "/api/pdfs/"+id+"/tools/nope", files, http.StatusNotFound)
 }
 
+// Every tool that needs sign-in is refused to /api/guest, which never reads a
+// token: sending a good one along changes nothing.
+func TestTheGuestRouteRefusesEverySignInTool(t *testing.T) {
+	s := New(testStore(t), "", signIn(t))
+	s.WithTools(runner{}, s.pdfWorker, inProcess{s})
+	srv := httptest.NewServer(s)
+	defer srv.Close()
+	files := map[string][]byte{"1-a.pdf": pdf.Sample(false)}
+
+	callers := map[string]string{"no token": srv.URL, "valid token": as(t, s, "signed-guest").url}
+	refused := 0
+	for id, tool := range registry {
+		if tool.Access == Guests {
+			continue
+		}
+		refused++
+		for name, url := range callers {
+			t.Run(id+"/"+name, func(t *testing.T) {
+				// Named in the address, it is refused before the body is read;
+				// unnamed, once the worker has read what is asked for.
+				guestTool(t, url, id, toolAddress(tool), files, http.StatusForbidden)
+				guestTool(t, url, "", toolAddress(tool), files, http.StatusForbidden)
+			})
+		}
+	}
+	if refused < 7 { // five formats and two upload tools need sign-in
+		t.Fatalf("only %d tools need sign-in", refused)
+	}
+}
+
 func guestStatus(t *testing.T, url, tool, path string, files map[string][]byte) int {
 	t.Helper()
 	var b bytes.Buffer
