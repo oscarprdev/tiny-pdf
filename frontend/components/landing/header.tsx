@@ -12,7 +12,7 @@ const LINKS = [
   { href: "#workflows", label: "Workflows" },
   { href: "#signing", label: "Signing" },
   { href: "#faq", label: "FAQ" },
-  { href: "#accounts", label: "Accounts" },
+  { href: "#guides", label: "Guides" },
 ];
 
 const link = "rounded-pill px-3 py-2 outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring";

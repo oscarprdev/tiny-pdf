@@ -10,7 +10,7 @@ const COLUMNS = [
       { href: "#workflows", label: "Workflows" },
       { href: "#signing", label: "Signing" },
       { href: "#examples", label: "Example uses" },
-      { href: "#accounts", label: "Guest or signed in" },
+      { href: "#guides", label: "Guides" },
     ],
   },
   {
@@ -26,7 +26,7 @@ const COLUMNS = [
     title: "App",
     links: [
       { href: APP_HOME, label: "Open tiny-pdf" },
-      { href: "#faq", label: "FAQ" },
+      { href: "#faq-account", label: "Accounts" },
       { href: "#faq-availability", label: "Tool availability" },
     ],
   },
