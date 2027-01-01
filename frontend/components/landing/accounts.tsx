@@ -9,16 +9,16 @@ const ROWS = [
   ["Space", "What your browser allows", "500 MB by default"],
 ];
 
-const cell = "px-2 py-4 text-start align-top sm:px-4";
+const cell = "px-1 py-4 text-start align-top sm:px-4";
 
 export function Accounts() {
   return (
     <Section id="accounts" labelledBy="accounts-heading">
       <SectionHeader id="accounts-heading" title="Guest or signed in." />
-      <table className="-mt-8 w-full table-fixed text-base wrap-break-word">
-        <thead className="font-serif text-xl">
+      <table className="-mt-8 w-full table-fixed text-sm wrap-break-word sm:text-base">
+        <thead className="font-serif text-base sm:text-xl">
           <tr className="border-b">
-            <td />
+            <td className="w-2/5 sm:w-1/3" />
             <th scope="col" className={`${cell} font-medium`}>
               Guest
             </th>
