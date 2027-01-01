@@ -1,6 +1,7 @@
 import { ArrowRight } from "lucide-react";
+import type { StaticImageData } from "next/image";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import type { ImgHTMLAttributes, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 const tones = { base: "bg-background", raised: "bg-raised", sunken: "bg-sunken" };
@@ -38,17 +39,14 @@ export function TextLink({ href, children }: { href: string; children: ReactNode
   );
 }
 
-/** A heading with a link at its end, over a divider. */
-export function SectionHeader({ id, title, note, href, link }: { id: string; title: string; note?: string; href: string; link: string }) {
+/** A heading over a divider, with a link at its end if it has one. */
+export function SectionHeader({ id, title, href, link }: { id: string; title: string; href?: string; link?: string }) {
   return (
     <div className="mb-8 flex flex-wrap items-end justify-between gap-4 border-b pb-6">
-      <div className="flex flex-col gap-2">
-        <h2 id={id} className={h2}>
-          {title}
-        </h2>
-        {note && <p className="text-muted-foreground">{note}</p>}
-      </div>
-      <TextLink href={href}>{link}</TextLink>
+      <h2 id={id} className={h2}>
+        {title}
+      </h2>
+      {href && <TextLink href={href}>{link}</TextLink>}
     </div>
   );
 }
@@ -81,13 +79,27 @@ export function PinkFrame({ className, children }: { className?: string; childre
   return <div className={cn("overflow-hidden rounded-panel bg-linear-to-b from-blush to-blush-deep text-cream-foreground", className)}>{children}</div>;
 }
 
-/** Grey bars standing for lines of text, on a white page. */
-export function TextLines({ widths, className }: { widths: string[]; className?: string }) {
+type ShotProps = Omit<ImgHTMLAttributes<HTMLImageElement>, "src" | "alt"> & {
+  shot: StaticImageData;
+  alt: string;
+};
+
+/**
+ * A screenshot of the app. It reserves its space and loads when it gets near,
+ * unless told otherwise. A plain <img>: next/image needs a loader of its own in
+ * a static export.
+ */
+export function Shot({ shot, alt, className, ...props }: ShotProps) {
   return (
-    <div className={cn("flex flex-col gap-2", className)}>
-      {widths.map((width, i) => (
-        <span key={i} className="h-1.5 rounded-pill bg-cream-foreground/15" style={{ width }} />
-      ))}
-    </div>
+    <img
+      src={shot.src}
+      width={shot.width}
+      height={shot.height}
+      alt={alt}
+      loading="lazy"
+      decoding="async"
+      className={cn("block h-auto w-full outline-1 -outline-offset-1 outline-border", className)}
+      {...props}
+    />
   );
 }

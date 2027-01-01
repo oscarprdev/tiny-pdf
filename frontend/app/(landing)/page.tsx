@@ -13,7 +13,7 @@ import { Workflows } from "@/components/landing/workflows";
 
 export const metadata: Metadata = {
   title: { absolute: "tiny-pdf · Convert, merge and sign PDFs" },
-  description: "Read, convert, organize, merge, compress, protect, sign and watermark PDFs. No account needed to start.",
+  description: "Read, convert, organize, split, merge, compress, protect, sign and watermark PDFs. No account needed to start.",
 };
 
 export default function Page() {

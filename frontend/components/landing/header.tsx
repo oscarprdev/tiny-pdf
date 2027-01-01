@@ -59,12 +59,9 @@ export function Header() {
           ))}
         </nav>
 
-        <a href="#faq" className={buttonClass({ variant: "secondary", className: "max-sm:hidden" })}>
-          Questions
-        </a>
         <Link href={APP_HOME} className={buttonClass()}>
           <FileText aria-hidden="true" className="max-[360px]:hidden" />
-          Open app
+          Open tiny-pdf
         </Link>
 
         <button type="button" popoverTarget="sections-menu" aria-label="Menu" className={buttonClass({ variant: "secondary", size: "icon", className: "lg:hidden" })}>
