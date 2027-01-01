@@ -208,14 +208,15 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		authenticate = auth.AuthenticateFresh // what can't be undone takes no remembered session
 	}
 	sess, status, msg := authenticate(s.auth, r)
-	// After a deletion a remembered session proves nothing: ask again, and only
-	// a live one opens the account's files, see account.go.
-	if status == 0 && s.edits.isClosed(sess.UserID) {
-		if !deleting {
+	// After a deletion neither a remembered session nor an answer from before it
+	// proves anything: ask again, and only a live session opens the account's
+	// files, see account.go.
+	if status == 0 {
+		if closing := s.edits.closing(sess.UserID); closing != 0 {
 			sess, status, msg = auth.AuthenticateFresh(s.auth, r)
-		}
-		if status == 0 {
-			s.edits.reopen(sess.UserID)
+			if status == 0 {
+				s.edits.reopen(sess.UserID, closing)
+			}
 		}
 	}
 	if status != 0 {

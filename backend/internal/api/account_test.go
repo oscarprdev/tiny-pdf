@@ -439,3 +439,64 @@ func TestAnAccountThatSurvivedWorksAgain(t *testing.T) {
 
 	upload(c, "a", pdf.Sample(false))
 }
+
+// A request may only undo the closing it saw, not one made while it was asking.
+func TestAnOlderClosingDoesNotReopenANewerOne(t *testing.T) {
+	var edits turns
+	edits.close("u")
+	seen := edits.closing("u")
+	edits.close("u")
+	edits.reopen("u", seen)
+	if _, ok := edits.take(context.Background(), "u"); ok {
+		t.Fatal("the newer closing was undone")
+	}
+}
+
+// slowVerifier holds back the answer of one fresh session check until let go.
+type slowVerifier struct {
+	auth.Verifier
+	hold            *atomic.Bool
+	answered, letGo chan struct{}
+}
+
+func (v slowVerifier) VerifyFresh(ctx context.Context, token string) (*auth.Session, error) {
+	s, err := v.Verifier.VerifyFresh(ctx, token)
+	if v.hold.CompareAndSwap(true, false) {
+		close(v.answered)
+		<-v.letGo
+	}
+	return s, err
+}
+
+// A session check answered before the deletion, and read after it, must not
+// open the account again.
+func TestALateSessionCheckDoesNotReopenADeletedAccount(t *testing.T) {
+	store := testStore(t)
+	user := fmt.Sprintf("late-%d", time.Now().UnixNano())
+	v := slowVerifier{signIn(t), &atomic.Bool{}, make(chan struct{}), make(chan struct{})}
+	s := New(store, "", v)
+	c := as(t, s, user)
+	upload(c, "a", pdf.Sample(false)) // the session is remembered from here on
+
+	v.hold.Store(true)
+	late := httptest.NewRecorder()
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		r := httptest.NewRequest(http.MethodPost, "/api/me/delete-account", strings.NewReader(`{"token":"made-up"}`))
+		r.Header.Set("Authorization", "Bearer "+user)
+		s.ServeHTTP(late, r)
+	}()
+	<-v.answered
+	remove(c, "del-"+user, http.StatusNoContent)
+	close(v.letGo)
+	<-finished
+
+	if late.Code != http.StatusUnauthorized {
+		t.Fatalf("the late request = %d, want 401", late.Code)
+	}
+	c.call(http.MethodPost, "/api/pdfs?name=b.pdf", pdf.Sample(false), http.StatusUnauthorized)
+	if left := kept(t, store, user); len(left) != 0 {
+		t.Fatalf("left %v", left)
+	}
+}
