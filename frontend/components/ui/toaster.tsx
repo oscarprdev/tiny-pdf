@@ -36,7 +36,7 @@ export function Toaster() {
       ref={region}
       aria-live="polite"
       onFocus={focused}
-      className="pointer-events-none fixed inset-x-0 bottom-3 z-40 mx-auto flex max-h-[50dvh] w-[min(28rem,calc(100%-1rem))] flex-col gap-2 overflow-y-auto p-1 empty:hidden"
+      className="pointer-events-none fixed inset-x-0 bottom-3 z-40 mx-auto flex max-h-[50dvh] w-[min(28rem,calc(100%-1rem))] flex-col gap-2 overflow-y-auto p-1"
     >
       {toasts.map((t) => (
         <Card key={t.id} toast={t} onClose={close} />
