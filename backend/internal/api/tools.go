@@ -285,7 +285,7 @@ func (s *Server) tool(w http.ResponseWriter, r *http.Request, id, toolID string)
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxUpload))
 	if err != nil {
-		fail(w, http.StatusRequestEntityTooLarge, "file too large (max 25 MB)")
+		fail(w, http.StatusRequestEntityTooLarge, uploadTooLarge)
 		return
 	}
 	in := &ToolInput{Query: r.URL.Query(), Runner: s.runner}

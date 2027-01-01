@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -22,6 +23,14 @@ func fakeManager(t *testing.T, calls *int32) *httptest.Server {
 		switch r.Header.Get("Authorization") {
 		case "Bearer live":
 			w.Write([]byte(`{"user":{"id":"u1","email":"ada@example.com","name":"Ada"},"session":{"id":"s1"},"app":{"role":"member","permissions":["pdfs:write"]}}`))
+		case "Bearer brief", "Bearer over", "Bearer odd":
+			// Sessions that end in 20 seconds, ended already, or say it strangely.
+			at := map[string]string{
+				"Bearer brief": time.Now().Add(20 * time.Second).UTC().Format(time.RFC3339Nano),
+				"Bearer over":  time.Now().Add(-time.Second).UTC().Format(time.RFC3339Nano),
+				"Bearer odd":   "next week",
+			}[r.Header.Get("Authorization")]
+			fmt.Fprintf(w, `{"user":{"id":"u1"},"session":{"id":"s2","expiresAt":%q}}`, at)
 		case "Bearer stranger":
 			w.Write([]byte(`null`))
 		case "Bearer broken":
@@ -127,5 +136,60 @@ func TestAuthenticate(t *testing.T) {
 		if _, status, _ := Authenticate(m, req(method, "/api/pdfs/x.pdf?token=live", "")); status != http.StatusUnauthorized {
 			t.Fatalf("query token on %s: status %d, want 401", method, status)
 		}
+	}
+}
+
+// A session is trusted for a minute, but never past its own end.
+func TestASessionIsNotTrustedPastItsExpiry(t *testing.T) {
+	var calls int32
+	srv := fakeManager(t, &calls)
+	defer srv.Close()
+	now := time.Now()
+	m := NewManager(srv.URL, "tiny-pdf", srv.Client())
+	m.now = func() time.Time { return now }
+
+	verify := func(token string, want int32) {
+		t.Helper()
+		if _, err := m.Verify(context.Background(), token); err != nil {
+			t.Fatalf("Verify(%q) = %v", token, err)
+		}
+		if got := atomic.LoadInt32(&calls); got != want {
+			t.Fatalf("after %q, Auth Manager was asked %d times, want %d", token, got, want)
+		}
+	}
+	verify("brief", 1)
+	verify("brief", 1)
+	// A date that can't be read is as if there were none.
+	verify("odd", 2)
+	now = now.Add(30 * time.Second) // within the minute, past the session
+	m.Verify(context.Background(), "brief")
+	if got := atomic.LoadInt32(&calls); got != 3 {
+		t.Fatalf("an expired session was trusted: asked %d times, want 3", got)
+	}
+	verify("odd", 3)
+
+	if _, err := m.Verify(context.Background(), "over"); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("Verify(over) = %v, want ErrUnauthorized", err)
+	}
+}
+
+func TestAuthenticateSaysWhatToDo(t *testing.T) {
+	var calls int32
+	srv := fakeManager(t, &calls)
+	defer srv.Close()
+	m := NewManager(srv.URL, "tiny-pdf", srv.Client())
+
+	for _, tt := range []struct{ name, authorization, want string }{
+		{"no token", "", "Sign in to use tiny-pdf."},
+		{"rejected", "Bearer expired", "Your session has ended. Sign in again."},
+		{"outage", "Bearer broken", "We couldn’t check your sign-in. Try again in a moment."},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, "/api/pdfs", nil)
+			r.Header.Set("Authorization", tt.authorization)
+			if _, _, msg := Authenticate(m, r); msg != tt.want {
+				t.Fatalf("message = %q, want %q", msg, tt.want)
+			}
+		})
 	}
 }

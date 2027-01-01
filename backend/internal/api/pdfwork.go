@@ -137,7 +137,7 @@ func (p *PDFSubprocess) Work(w http.ResponseWriter, r *http.Request, store stora
 	if r.Body != nil {
 		var err error
 		if body, err = io.ReadAll(http.MaxBytesReader(w, r.Body, maxUpload)); err != nil {
-			fail(w, http.StatusRequestEntityTooLarge, "file too large (max 25 MB)")
+			fail(w, http.StatusRequestEntityTooLarge, uploadTooLarge)
 			return
 		}
 	}
