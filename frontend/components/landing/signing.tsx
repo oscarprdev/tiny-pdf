@@ -37,9 +37,9 @@ export function Signing() {
         </PillLink>
       </div>
       {/* The panel runs off the bottom of the frame at every width. */}
-      <PinkFrame className="relative min-h-168 lg:min-h-176">
+      <PinkFrame className="relative min-h-160 sm:min-h-176">
         <div className="absolute inset-x-6 top-8 bottom-0 sm:inset-x-10">
-          <div className="mx-auto h-full max-w-72 overflow-hidden rounded-t-panel ring-8 ring-cream-foreground/30">
+          <div className="mx-auto h-full max-w-60 overflow-hidden sm:max-w-64 rounded-t-panel ring-8 ring-cream-foreground/30">
             <Shot shot={panel} alt="The Sign panel with a drawn signature placed on the tenant’s line of a rental agreement" className="outline-0" />
           </div>
         </div>
