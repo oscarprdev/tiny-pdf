@@ -66,6 +66,8 @@ func TestDecodeASCII85(t *testing.T) {
 		{name: "bytes after the marker", in: "9jqo^~>{}~>", want: "Man "},
 		{name: "z inside a group", in: "9jz~>", fails: true},
 		{name: "a single digit left over", in: "9jqo^9~>", fails: true},
+		{name: "a marker cut short", in: "9jqo^~", want: "Man "},
+		{name: "a tilde inside the data", in: "9jqo^~9jqo^~>", fails: true},
 		{name: "a byte outside the alphabet", in: "9jqo^{~>", fails: true},
 	}
 	for _, tt := range tests {

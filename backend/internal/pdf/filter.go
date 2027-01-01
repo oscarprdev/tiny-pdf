@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/ascii85"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 )
@@ -11,9 +12,14 @@ import (
 // ascii85Data undoes ASCII85Decode. The data ends at "~>"; the "<~" that
 // other formats open with is allowed.
 func ascii85Data(data []byte) ([]byte, error) {
-	data = bytes.TrimPrefix(bytes.TrimLeft(data, "\x00\t\n\f\r "), []byte("<~"))
+	const white = "\x00\t\n\f\r "
+	data = bytes.TrimPrefix(bytes.TrimLeft(data, white), []byte("<~"))
 	if i := bytes.IndexByte(data, '~'); i >= 0 {
-		data = data[:i] // "~" is not a digit
+		// "~" is not a digit: it can only open the end marker.
+		if rest := bytes.TrimLeft(data[i+1:], white); len(rest) > 0 && rest[0] != '>' {
+			return nil, errors.New("pdf: ASCII85 data: \"~\" without \">\"")
+		}
+		data = data[:i]
 	}
 	out, err := io.ReadAll(io.LimitReader(ascii85.NewDecoder(bytes.NewReader(data)), maxInflated+1))
 	if err != nil {
