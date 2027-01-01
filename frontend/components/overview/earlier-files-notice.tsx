@@ -38,7 +38,7 @@ export function EarlierFilesNotice({ focusOnDismiss }: { focusOnDismiss: string 
       <TriangleAlert aria-hidden="true" className="mt-1 size-4 shrink-0 text-muted-foreground" />
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <h2 id="earlier-files-heading" className="text-lg font-medium text-balance">
-          Check PDFs you split or removed a PDF from earlier
+          Check PDFs made earlier by splitting or by removing a PDF
         </h2>
         <div className="flex max-w-prose flex-col gap-2 text-pretty text-muted-foreground">
           <p>This is about PDFs made with Split, and merged PDFs you removed a PDF from, before we fixed a problem with what they kept.</p>
