@@ -26,30 +26,13 @@ export function Section({ id, tone = "base", labelledBy, className, children }: 
 export const h2 = "text-3xl leading-tight font-medium sm:text-4xl lg:text-5xl";
 export const lead = "text-base leading-relaxed text-muted-foreground lg:text-lg";
 
-/** A link with a rule under it and an arrow. */
-export function TextLink({ href, children }: { href: string; children: ReactNode }) {
+/** A heading over a divider. */
+export function SectionHeader({ id, title }: { id: string; title: string }) {
   return (
-    <Link
-      href={href}
-      className="inline-flex w-fit items-center gap-2 rounded-xs font-semibold underline decoration-input underline-offset-6 outline-none hover:decoration-foreground focus-visible:ring-3 focus-visible:ring-ring"
-    >
-      {children}
-      <ArrowRight aria-hidden="true" className="size-4 rtl:rotate-180" />
-    </Link>
-  );
-}
-
-/** A heading, over a divider, with a link at its end if it has one. */
-export function SectionHeader({ id, title, note, href, link }: { id: string; title: string; note?: string; href?: string; link?: string }) {
-  return (
-    <div className="mb-8 flex flex-wrap items-end justify-between gap-4 border-b pb-6">
-      <div className="flex flex-col gap-2">
-        <h2 id={id} className={h2}>
-          {title}
-        </h2>
-        {note && <p className="text-muted-foreground">{note}</p>}
-      </div>
-      {href && <TextLink href={href}>{link}</TextLink>}
+    <div className="mb-8 border-b pb-6">
+      <h2 id={id} className={h2}>
+        {title}
+      </h2>
     </div>
   );
 }

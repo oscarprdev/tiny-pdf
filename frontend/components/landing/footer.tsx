@@ -10,7 +10,7 @@ const COLUMNS = [
       { href: "#workflows", label: "Workflows" },
       { href: "#signing", label: "Signing" },
       { href: "#examples", label: "Example uses" },
-      { href: "#guides", label: "Guides" },
+      { href: "#accounts", label: "Guest or signed in" },
     ],
   },
   {

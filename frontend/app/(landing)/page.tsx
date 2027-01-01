@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
+import { Accounts } from "@/components/landing/accounts";
 import { Examples } from "@/components/landing/examples";
 import { Footer } from "@/components/landing/footer";
-import { Guides } from "@/components/landing/guides";
 import { Header } from "@/components/landing/header";
 import { Hero } from "@/components/landing/hero";
 import { Originals } from "@/components/landing/originals";
@@ -35,7 +35,7 @@ export default function Page() {
         <Signing />
         <Examples />
         <Questions />
-        <Guides />
+        <Accounts />
       </main>
       <Footer />
     </div>
