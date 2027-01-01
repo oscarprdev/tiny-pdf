@@ -33,7 +33,7 @@ The dev server listens on `127.0.0.1` only: it forwards `/api` to the backend, s
 
 The backend enforces this; the UI only follows. An **admin** is someone whose role in Auth Manager is exactly `admin`.
 
-**Guest mode.** The app opens as a guest, without asking to sign in. **Sign in** opens the sign-in page, where **Continue as guest** goes back. Signing out, or a session that ends, returns to guest mode. A guest's files stay in this browser and are not moved into an account on sign-in. Clearing the browser's site data deletes them, and anyone using the same browser profile can see them. To work on a file, the page sends it to the backend, which answers and keeps nothing (see `/api/guest` below). Guest mode exists only when sign-in is set up.
+**Guest mode.** The app opens as a guest, without asking to sign in. **Sign in** (in the top bar and at the bottom of the sidebar) opens the sign-in page, where **Continue as guest** goes back. Signing out, or a session that ends, returns to guest mode; when a session ends, the app says so. Opening the address of an account’s file as a guest offers to sign in and comes back to that file. A guest's files stay in this browser and are not moved into an account on sign-in. Clearing the browser's site data deletes them, and anyone using the same browser profile can see them. To work on a file, the page sends it to the backend, which answers and keeps nothing (see `/api/guest` below). Guest mode exists only when sign-in is set up.
 
 ## Storage
 
@@ -119,15 +119,25 @@ How it works: the page signs in against Auth Manager directly and keeps the bear
 
 ## The app
 
-The site opens on a landing page at `/`, which asks the server for nothing. The app is at `/app`. The screen has a top bar (the name, how you are using the app, and **Sign in** or your account with sign out) over three columns:
+The site opens on a landing page at `/`, which asks the server for nothing. The app is at `/app`. The screen has a top bar (the name, how you are using the app, and **Sign in** or your account with sign out) over three columns. An action that fails (adding, converting, a tool, download, rename, delete, save) says what failed and why in a toast, which stays until it is dismissed or the action is tried again.
 
 | Where | What it is for |
 | --- | --- |
-| **Sidebar** (left) | **Overview**, and the **Tools** (Convert, Organize, Split, Merge, Protect, Sign, Watermark). The tools are greyed out until a PDF is open |
+| **Sidebar** (left) | **Overview**, and the **Tools** (Convert, Organize, Split, Merge, Protect, Sign, Watermark). The tools are greyed out until a PDF is open. At the bottom, your **account** (or **Sign in**) |
 | **Main view** | The overview, or the PDF that is open |
 | **Details** (right) | The options of the chosen tool. Closed on the overview and until a tool is chosen |
 
 Below `lg` (1024 px) the sidebar shrinks to icons, with a label on hover and focus, and below `xl` (1280 px) the details float over the main view.
+
+A tool or a format that asks for a sign-in is marked **Sign in required** for a guest, listed after the others and switched off, with a short reason on hover and focus. Today that is every conversion except PDF to Word; no tool of the sidebar is locked as a whole.
+
+### Account
+
+With a session, the button at the bottom of the sidebar opens a dialog with your name and email:
+
+- **Change password** asks for the current one and a new one (8 to 128 characters). By default it also signs you out everywhere else, in every app that uses the account.
+- **Email me a reset link** sends a link to your address, to set a new password on Auth Manager’s page. It needs email set up in Auth Manager. Someone who can’t sign in uses **Forgot password?** on the sign-in page.
+- **Remove my data** asks you to type your email, then deletes every file you keep in tiny-pdf, with its history, and signs you out. It does **not** delete your sign-in account, which other apps share: signing in again gives an empty library. Copies an admin saved to the bucket stay, and a tool still running on another device can store one more file.
 
 ### Overview
 
@@ -259,6 +269,7 @@ Every `/api/pdfs`, `/api/docs`, `/api/files`, `/api/tools` and `/api/me` request
 | --- | --- | --- |
 | `GET` | `/api/health` | Public: version, storage kind, where to sign in |
 | `GET` | `/api/me` | `{"admin", "save"}`: `save` is true for an admin when the bucket is set up |
+| `DELETE` | `/api/me` | Delete every file of the caller, with its history (`204`). The sign-in account stays. `403` without sign-in; `502` when some file couldn’t be deleted, and asking again is safe |
 | `POST` | `/api/guest` | Public: runs one request on the files sent with it (below) |
 | `GET` | `/api/pdfs` | List PDFs, newest first |
 | `POST` | `/api/pdfs?name=file.pdf` | Upload (raw PDF body, max 25 MB) |
