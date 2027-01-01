@@ -88,10 +88,18 @@ export const isProtected = (e: unknown) => e instanceof ApiError && e.status ===
 
 export const UNREACHABLE = "Can’t reach the server. Check your connection and try again.";
 
+/** What to say when an answer gives no reason of its own, as one from a proxy does. */
+function reason(status: number) {
+  if (status === 413) return "That’s too large for the server.";
+  if (status === 429) return "Too many requests. Wait a moment and try again.";
+  if (status >= 502 && status <= 504) return "The server isn’t answering. Try again in a moment.";
+  return "Something went wrong. Try again.";
+}
+
 /** The error of a request the backend turned down, with the reason it gave. */
 export async function apiError(res: Response) {
   const body = await res.json().catch(() => ({}));
-  return new ApiError(body.error ?? `${res.status} ${res.statusText}`, res.status);
+  return new ApiError(body.error ?? reason(res.status), res.status);
 }
 
 /**

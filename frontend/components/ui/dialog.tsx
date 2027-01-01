@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, type ReactNode } from "react";
+import { Toaster } from "./toaster";
 
 interface Props {
   title: string;
@@ -42,6 +43,8 @@ export function Dialog({ title, onClose, busy = false, children }: Props) {
         </h2>
         {children}
       </div>
+      {/* Last, so that opening the dialog never puts the focus on a toast. */}
+      <Toaster />
     </dialog>
   );
 }
