@@ -11,7 +11,7 @@ const POINTS = [
   { icon: ShieldAlert, title: "Signed PDFs get a warning", text: "The app asks before making a new PDF from a signed one." },
 ];
 
-const name = "w-fit max-w-full rounded-pill bg-cream-foreground px-3 py-1 text-xs break-all text-cream";
+const name = "w-fit rounded-pill bg-cream-foreground px-3 py-1 text-xs whitespace-nowrap text-cream";
 
 export function Originals() {
   return (
@@ -23,7 +23,7 @@ export function Originals() {
             <figcaption className={name}>Rental-agreement.pdf</figcaption>
             <Shot shot={original} alt="The first page of a made-up rental agreement, as it was" className="shadow-xl" />
           </figure>
-          <figure className="mt-16 flex w-2/3 flex-col items-end gap-3 justify-self-end [grid-area:1/1] sm:mt-20">
+          <figure className="relative mt-16 flex w-2/3 flex-col items-end gap-3 justify-self-end [grid-area:1/1] sm:mt-20">
             <Shot shot={watermarked} alt="A copy of that page with a “Draft” watermark across it" className="shadow-2xl" />
             <figcaption className={name}>Rental-agreement-watermarked.pdf</figcaption>
           </figure>
