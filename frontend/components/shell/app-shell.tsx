@@ -8,6 +8,7 @@ import { RightPanel } from "./right-panel";
 import { Sidebar } from "./sidebar";
 import { TabBar } from "./tab-bar";
 import { TopBar } from "./top-bar";
+import { useNotice } from "./use-notice";
 
 /**
  * A top bar over three columns: the sidebar with the overview and the tools,
@@ -16,6 +17,7 @@ import { TopBar } from "./top-bar";
  */
 export function AppShell({ children }: { children: ReactNode }) {
   const { outdated } = useSession();
+  useNotice();
   return (
     <>
       <a

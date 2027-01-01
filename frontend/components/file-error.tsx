@@ -3,6 +3,7 @@
 import { FileX } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { useSession } from "@/components/auth/session";
 import { Button } from "@/components/ui/button";
 import { ErrorState } from "@/components/ui/error-state";
 import { errorText, isNotFound } from "@/lib/api";
@@ -26,6 +27,7 @@ export function FileError({ noun, error, reset }: Props) {
   const activeDoc = useActiveDoc();
   const id = activePdf ?? activeDoc;
   const router = useRouter();
+  const { guest, signIn } = useSession();
 
   // Next.js only clears the boundary when the path changes, and every file
   // lives on the same path (?id=), so opening another file clears it here.
@@ -41,6 +43,17 @@ export function FileError({ noun, error, reset }: Props) {
       const next = id ? closeTab(id) : null;
       router.push(next ? fileHref(next) : APP_HOME);
     };
+    // A guest's address can name a file of an account, which only signing in reaches.
+    if (guest) {
+      return (
+        <ErrorState icon={FileX} title={`Sign in to open this ${noun}`} message={`“${name}” isn’t in this browser. If it’s in your account, sign in to open it.`}>
+          <Button variant="ghost" onClick={close}>
+            Close tab
+          </Button>
+          <Button onClick={() => signIn({ comeBack: true })}>Sign in</Button>
+        </ErrorState>
+      );
+    }
     return (
       <ErrorState icon={FileX} title={`This ${noun} isn’t here anymore`} message={`“${name}” may have been deleted.`}>
         <Button variant="secondary" onClick={close}>

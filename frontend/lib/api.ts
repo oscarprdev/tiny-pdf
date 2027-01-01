@@ -119,8 +119,11 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
     throw new Error(UNREACHABLE);
   }
   if (res.status === 401 && pageToken) {
-    if (token() === pageToken) forget(); // never another tab's newer one
-    leave();
+    // A token already gone or replaced was signed out on purpose, and a request
+    // still on its way then must not claim the session ended.
+    const ended = token() === pageToken;
+    if (ended) forget(); // never another tab's newer one
+    leave(ended ? "session-ended" : undefined);
   }
   if (!res.ok) throw await apiError(res);
   return res;

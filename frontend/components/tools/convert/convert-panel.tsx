@@ -106,7 +106,7 @@ export function ConvertPanel({ pdfId }: { pdfId: string }) {
         {formats.some((f) => f.access === "sign-in") && (
           <div className="flex items-center justify-between gap-2 pt-1">
             <p className="text-xs text-muted-foreground">Sign in to use the other formats.</p>
-            <Button variant="secondary" size="sm" onClick={signIn}>
+            <Button variant="secondary" size="sm" onClick={() => signIn()}>
               Sign in
             </Button>
           </div>

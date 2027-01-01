@@ -19,7 +19,7 @@ export function TopBar() {
       <div className="ms-auto flex min-w-0 items-center gap-2">
         {guest && (
           <RailTip label="" hint="Guest files stay in this browser" id="guest-hint" side="bottom-end">
-            <Button variant="secondary" size="sm" onClick={signIn} aria-describedby="guest-hint">
+            <Button variant="secondary" size="sm" onClick={() => signIn()} aria-describedby="guest-hint">
               <LogIn aria-hidden="true" />
               Sign in
             </Button>

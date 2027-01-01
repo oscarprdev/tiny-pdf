@@ -13,7 +13,7 @@ export interface Session {
   tools: Record<string, ToolSupport>; // the tools of the backend, by id
   admin: boolean; // may save copies of files to the bucket
   canSave: boolean; // the bucket is set up on the server
-  signIn: () => void; // takes a guest to the sign-in screen
+  signIn: (options?: { comeBack?: boolean }) => void; // takes a guest to the sign-in screen; comeBack returns to this address
   signOut: () => Promise<void>;
 }
 
