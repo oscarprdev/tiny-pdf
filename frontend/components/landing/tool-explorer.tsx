@@ -21,7 +21,7 @@ export function ToolExplorer() {
           <label
             key={id}
             id={`tool-${id}`}
-            className="group flex cursor-pointer items-center gap-4 rounded-tile px-2 py-2.5 transition-colors hover:bg-accent/60 has-checked:bg-card has-focus-visible:ring-3 has-focus-visible:ring-ring sm:px-4"
+            className="group flex cursor-pointer items-center gap-4 px-2 py-2.5 transition-colors hover:rounded-tile hover:bg-accent/60 has-checked:rounded-tile has-checked:bg-card has-focus-visible:rounded-tile has-focus-visible:ring-3 has-focus-visible:ring-ring sm:px-4"
           >
             <input type="radio" name="landing-tool" value={id} checked={chosen.id === id} onChange={() => setPicked(id)} className="sr-only" />
             <IconChip icon={icon} className="size-8" />
