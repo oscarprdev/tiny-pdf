@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { api, BACKEND_VERSION, errorText, NO_ACCESS, pageToken, serverStore, type Access } from "@/lib/api";
 import { currentUser, signOut as endSession, token, type AuthConfig, type User } from "@/lib/auth";
 import { guestStore } from "@/lib/guest";
-import { keepNotice, leave, reloadHere } from "@/lib/leave";
+import { keepNotice, leave, reloadHere, type Notice } from "@/lib/leave";
 import { clearTabs, discardTabs } from "@/lib/tabs";
 import type { ToolSupport } from "@/lib/tools";
 import { BootScreen } from "./boot-screen";
@@ -110,7 +110,9 @@ function Gate({ children }: { children: ReactNode }) {
     return <Login config={result.config} onDone={signedIn} onGuest={() => window.location.reload()} />;
   }
 
-  const signOut = async () => {
+  const signOut = async (notice?: Notice) => {
+    // Before anything else: a request still on its way may leave the page first.
+    if (notice) keepNotice(notice);
     // First, and for good: the app stays usable while Auth Manager answers, and
     // the page may be closed before it does.
     discardTabs();
@@ -118,6 +120,7 @@ function Gate({ children }: { children: ReactNode }) {
     leave();
   };
   const session: Session = {
+    auth: result.kind === "auth" ? result.config : null,
     user,
     guest,
     store: guest ? guestStore : serverStore,

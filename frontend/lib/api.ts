@@ -262,6 +262,8 @@ export const api = {
     };
   },
   me: () => request<Access>("/me"),
+  /** Deletes every file the signed-in user keeps on the server. The account stays. */
+  removeMyData: () => request<void>("/me", { method: "DELETE" }),
   /** Puts a copy at the root of the bucket under the file's name. A taken name fails with 409 unless replace is set. Admins only. */
   saveToBucket: (id: string, replace: boolean) => request<{ name: string }>(`${fileUrl(id)}/save${replace ? "?replace=1" : ""}`, { method: "POST" }),
 };

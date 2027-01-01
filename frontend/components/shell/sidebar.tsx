@@ -11,6 +11,7 @@ import { APP_HOME } from "@/lib/files";
 import { signInLast } from "@/lib/tools";
 import { useActivePdf } from "@/lib/use-active-file";
 import { cn } from "@/lib/utils";
+import { AccountButton } from "./account-button";
 import { useWorkspace } from "./workspace";
 
 const item =
@@ -81,6 +82,8 @@ export function Sidebar() {
           })}
         </ul>
       </section>
+
+      <AccountButton className={cn(item, idle)} />
     </aside>
   );
 }

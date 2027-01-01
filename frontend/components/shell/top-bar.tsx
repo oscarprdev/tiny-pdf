@@ -33,7 +33,7 @@ export function TopBar() {
             <span className="max-w-56 truncate max-sm:sr-only" title={user.email}>
               {user.email}
             </span>
-            <Button variant="ghost" size="icon-sm" aria-label="Sign out" onClick={signOut}>
+            <Button variant="ghost" size="icon-sm" aria-label="Sign out" onClick={() => signOut()}>
               <LogOut />
             </Button>
           </div>
