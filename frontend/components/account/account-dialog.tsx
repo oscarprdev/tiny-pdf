@@ -13,6 +13,7 @@ import { useErrorToast } from "@/components/use-error-toast";
 import { api, errorText } from "@/lib/api";
 import {
   AuthError,
+  authMessage,
   changePassword,
   MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
@@ -144,8 +145,8 @@ function PasswordView({ config, user, pending, startTransition, onBack }: ViewPr
 
   const check = (): Problem | null => {
     if (!current) return { field: "current", message: "Enter your current password." };
-    if (next.length < MIN_PASSWORD_LENGTH) return { field: "next", message: `Use at least ${MIN_PASSWORD_LENGTH} characters for the password.` };
-    if (next.length > MAX_PASSWORD_LENGTH) return { field: "next", message: `Use at most ${MAX_PASSWORD_LENGTH} characters for the password.` };
+    if (next.length < MIN_PASSWORD_LENGTH) return { field: "next", message: authMessage(400, "PASSWORD_TOO_SHORT") };
+    if (next.length > MAX_PASSWORD_LENGTH) return { field: "next", message: authMessage(400, "PASSWORD_TOO_LONG") };
     return null;
   };
 
@@ -170,7 +171,8 @@ function PasswordView({ config, user, pending, startTransition, onBack }: ViewPr
       } catch (e) {
         toast({ key: "password", kind: "error", title: "Password changed, but other sessions are still signed in", message: errorText(e) });
       }
-      onBack();
+      // A transition, so the button that takes the focus back is enabled by then.
+      startTransition(onBack);
     });
   };
 
@@ -238,7 +240,7 @@ function PasswordView({ config, user, pending, startTransition, onBack }: ViewPr
 }
 
 function RemoveView({ user, pending, startTransition, onBack }: ViewProps) {
-  const { signOut } = useSession();
+  const { signOut, canSave } = useSession();
   const refresh = useRefreshFiles();
   const report = useErrorToast();
   const [typed, setTyped] = useState("");
@@ -264,6 +266,7 @@ function RemoveView({ user, pending, startTransition, onBack }: ViewProps) {
     <form onSubmit={submit} className="flex flex-col gap-4">
       <p className="text-muted-foreground">
         Every file you keep here is deleted for good, with its history. Your sign-in account stays, because other apps use it too.
+        {canSave && " Copies saved to the bucket stay too."}
       </p>
       <div className="flex flex-col gap-2">
         <label htmlFor={id} className="text-xs text-muted-foreground wrap-break-word">
