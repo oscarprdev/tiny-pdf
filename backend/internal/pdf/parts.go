@@ -143,99 +143,23 @@ func (d *Doc) SplitPart(index int, name string) ([]byte, error) {
 	return u.bytes(), nil
 }
 
-// RemovePart takes one PDF out of a merged document, together with the
-// form fields on its pages, and returns the document as a fresh file: what
-// was removed is not carried along any more. The bookmarks and named
-// destinations of the document go with it, since they may point at the
-// removed pages.
+// RemovePart takes one PDF out of a merged document and returns what is left
+// as a fresh file, built from the pages of the other PDFs alone, as Organize
+// does it. The others keep their order, names and form fields, and the result
+// is still a merged document.
 func (d *Doc) RemovePart(index int) ([]byte, error) {
-	ref, node, merged := d.partsRoot()
-	kids := d.array(node["Kids"])
-	if !merged || index < 0 || index >= len(kids) {
+	_, node, merged := d.partsRoot()
+	if !merged || index < 0 || index >= len(d.array(node["Kids"])) {
 		return nil, errors.New("pdf: there is no such PDF to remove")
 	}
 	if len(d.Parts()) < 2 {
 		return nil, errors.New("pdf: the last PDF of a document cannot be removed")
 	}
-
-	// Which annotations (and so which fields) live on the removed pages.
-	gone, kept, removedPages := map[int]bool{}, map[int]bool{}, 0
-	for _, pg := range d.pages() {
-		set := kept
-		if pg.part == index {
-			set, removedPages = gone, removedPages+1
-		}
-		for _, a := range d.array(pg.dict["Annots"]) {
-			if r, ok := a.(Ref); ok {
-				set[r.Num] = true
-			}
+	var picks []PagePick
+	for i, pg := range d.pages() {
+		if pg.part != index {
+			picks = append(picks, PagePick{Index: i})
 		}
 	}
-
-	u := d.newUpdate()
-	rest := append(Array{}, kids[:index]...)
-	rd := u.edit(widget{ref, node, true})
-	rd["Kids"], rd["Count"] = append(rest, kids[index+1:]...), d.PageCount()-removedPages
-
-	rootRef, _ := d.trailer["Root"].(Ref)
-	cat := u.edit(widget{rootRef, d.dict(rootRef), true})
-	for _, k := range []Name{"Outlines", "Names", "Dests", "OpenAction"} {
-		delete(cat, k)
-	}
-	d.pruneForm(u, cat, gone, kept)
-
-	out, err := Open(u.bytes())
-	if err != nil {
-		return nil, err
-	}
-	return out.Rewrite(), nil
-}
-
-// pruneForm drops from the AcroForm the fields whose widgets were all on
-// removed pages. gone and kept hold the object numbers of the annotations on
-// the removed and on the remaining pages; cat is the catalog being edited.
-func (d *Doc) pruneForm(u *update, cat Dict, gone, kept map[int]bool) {
-	fields := d.array(d.acroForm()["Fields"])
-	keep := make(Array, 0, len(fields))
-	for _, f := range fields {
-		if r, ok := f.(Ref); ok {
-			tree := map[int]bool{}
-			d.subtree(r, tree, 0)
-			if touches(tree, gone) && !touches(tree, kept) {
-				continue // all of its widgets were on the removed pages
-			}
-		}
-		keep = append(keep, f)
-	}
-	if len(keep) != len(fields) {
-		switch v := cat["AcroForm"].(type) {
-		case Ref:
-			u.edit(widget{v, d.dict(v), true})["Fields"] = keep
-		case Dict:
-			form := v.clone()
-			form["Fields"] = keep
-			cat["AcroForm"] = form
-		}
-	}
-}
-
-// subtree collects the object numbers of a field and its kids.
-func (d *Doc) subtree(o Object, out map[int]bool, depth int) {
-	r, ok := o.(Ref)
-	if !ok || depth > 32 || out[r.Num] {
-		return
-	}
-	out[r.Num] = true
-	for _, k := range d.array(d.dict(r)["Kids"]) {
-		d.subtree(k, out, depth+1)
-	}
-}
-
-func touches(a, b map[int]bool) bool {
-	for n := range a {
-		if b[n] {
-			return true
-		}
-	}
-	return false
+	return d.build(picks, true)
 }
