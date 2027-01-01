@@ -5,12 +5,14 @@ import { discardTabs } from "./tabs";
 export type Notice = "session-ended" | "data-removed";
 
 const KEY = "tinypdf.notice";
+let leaving = false; // the page is on its way out, and the notice is for the next one
 
 /** Keeps something to tell after the page is loaded again. */
 export const keepNotice = (notice: Notice) => sessionStorage.setItem(KEY, notice);
 
 /** What there is to tell, once: it is removed as it is read. */
 export function takeNotice(): Notice | null {
+  if (leaving) return null;
   const notice = sessionStorage.getItem(KEY);
   sessionStorage.removeItem(KEY);
   return notice === "session-ended" || notice === "data-removed" ? notice : null;
@@ -22,6 +24,7 @@ export function takeNotice(): Notice | null {
  * for the previous one carries on.
  */
 export function leave(notice?: Notice) {
+  leaving = true;
   discardTabs();
   if (notice) keepNotice(notice); // without one, a notice kept before stays
   window.location.replace(APP_HOME);
