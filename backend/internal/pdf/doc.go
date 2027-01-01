@@ -230,6 +230,9 @@ func (d *Doc) readXref(off int) (Dict, bool, error) {
 
 // parseIndirect reads "num gen obj ... endobj" at off.
 func (d *Doc) parseIndirect(off int) (num, gen int, obj Object, err error) {
+	if off < 0 || off >= len(d.data) {
+		return 0, 0, nil, errBadXref
+	}
 	p := &parser{b: d.data, pos: off}
 	if num, err = p.int(); err != nil {
 		return
