@@ -6,10 +6,12 @@ import { SignedDialog } from "@/components/signed-dialog";
 import { RightPanel } from "./right-panel";
 import { Sidebar } from "./sidebar";
 import { TabBar } from "./tab-bar";
+import { TopBar } from "./top-bar";
 
 /**
- * Three columns: the sidebar with the overview and the tools, the main view,
- * and the details of the chosen tool. The pages render inside the main view.
+ * A top bar over three columns: the sidebar with the overview and the tools,
+ * the main view, and the details of the chosen tool. The pages render inside
+ * the main view.
  */
 export function AppShell({ children }: { children: ReactNode }) {
   const { outdated } = useSession();
@@ -21,12 +23,13 @@ export function AppShell({ children }: { children: ReactNode }) {
       >
         Skip to content
       </a>
-      <div className="grid h-dvh grid-cols-[auto_minmax(0,1fr)_auto] gap-2 p-2">
+      <div className="grid h-dvh grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)]">
+        <TopBar />
         <Sidebar />
-        <main id="main" className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-panel bg-muted">
+        <main id="main" className="canvas flex min-h-0 min-w-0 flex-col overflow-hidden">
           <TabBar />
           {outdated && (
-            <p role="status" className="mx-3 mt-3 rounded-tile bg-secondary px-4 py-2 text-muted-foreground">
+            <p role="status" className="mx-3 mt-3 rounded-tile border bg-card px-4 py-2 text-muted-foreground">
               The server is running an older version. Restart it to get every feature.
             </p>
           )}

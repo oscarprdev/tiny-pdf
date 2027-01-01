@@ -1,36 +1,32 @@
 "use client";
 
-import { FileText, LayoutGrid, LogIn, LogOut } from "lucide-react";
+import { LayoutGrid } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useSession } from "@/components/auth/session";
 import { TOOLS } from "@/components/tools/registry";
-import { Button, buttonClass } from "@/components/ui/button";
 import { RailTip } from "@/components/ui/rail-tip";
 import { useActivePdf } from "@/lib/use-active-file";
 import { cn } from "@/lib/utils";
 import { useWorkspace } from "./workspace";
 
 const item =
-  "flex h-9 w-full items-center gap-3 rounded-pill px-3 text-sm outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring max-lg:justify-center max-lg:px-0 [&_svg]:size-4 [&_svg]:shrink-0";
+  "flex h-10 w-full items-center gap-3 rounded-tile px-3 text-sm outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring max-lg:justify-center max-lg:px-0 [&_svg]:size-4 [&_svg]:shrink-0";
 const idle = "text-muted-foreground hover:bg-accent/60 hover:text-foreground";
-const selected = "bg-accent text-foreground";
+const selected = "bg-sunken font-semibold text-foreground [&_svg]:text-ring";
+const label = "px-3 pb-1 text-xs font-semibold text-muted-foreground max-lg:sr-only";
 
 /** On the left: the overview, and the actions that work on the open PDF. */
 export function Sidebar() {
   const pathname = usePathname();
   const activePdf = useActivePdf();
   const { tool, setTool } = useWorkspace();
-  const { user, guest, signIn, signOut } = useSession();
 
   return (
-    <aside className="flex w-14 shrink-0 flex-col gap-6 py-2 lg:w-60">
-      <div className="flex h-9 items-center gap-2 px-3 font-semibold max-lg:justify-center max-lg:px-0">
-        <FileText aria-hidden="true" className="size-5 shrink-0" />
-        <span className="max-lg:sr-only">tiny-pdf</span>
-      </div>
-
-      <nav aria-label="Main" className="px-2 max-lg:px-1">
+    <aside className="flex min-h-0 w-14 shrink-0 flex-col gap-6 overflow-y-auto border-e bg-muted py-4 max-lg:overflow-visible lg:w-60">
+      <nav aria-labelledby="library-nav" className="flex flex-col gap-1 px-2">
+        <h2 id="library-nav" className={cn(label, "font-sans")}>
+          Library
+        </h2>
         <RailTip label="Overview">
           <Link href="/" aria-current={pathname === "/" ? "page" : undefined} className={cn(item, pathname === "/" ? selected : idle)}>
             <LayoutGrid aria-hidden="true" />
@@ -39,8 +35,8 @@ export function Sidebar() {
         </RailTip>
       </nav>
 
-      <section aria-labelledby="tools-heading" className="flex flex-col gap-1 px-2 max-lg:px-1">
-        <h2 id="tools-heading" className="px-3 pb-1 text-xs text-muted-foreground max-lg:sr-only">
+      <section aria-labelledby="tools-heading" className="flex flex-col gap-1 px-2">
+        <h2 id="tools-heading" className={cn(label, "font-sans")}>
           Tools
         </h2>
         <ul className="flex flex-col gap-1">
@@ -56,7 +52,7 @@ export function Sidebar() {
                     aria-disabled={disabled}
                     aria-pressed={disabled ? undefined : chosen}
                     onClick={() => !disabled && setTool(chosen ? null : id)}
-                    className={cn(item, chosen ? selected : idle, disabled && "cursor-not-allowed opacity-40 hover:bg-transparent hover:text-muted-foreground")}
+                    className={cn(item, chosen ? selected : idle, disabled && "cursor-not-allowed opacity-50 hover:bg-transparent hover:text-muted-foreground")}
                   >
                     <Icon aria-hidden="true" />
                     <span className="max-lg:sr-only">{label}</span>
@@ -68,33 +64,6 @@ export function Sidebar() {
           })}
         </ul>
       </section>
-
-      {guest && (
-        <div className="mt-auto flex flex-col px-2 max-lg:items-center max-lg:px-1">
-          <RailTip label="Sign in" hint="Guest files stay in this browser" id="guest-hint">
-            <button
-              type="button"
-              onClick={signIn}
-              aria-describedby="guest-hint"
-              className={buttonClass({ className: "w-full max-lg:w-9 max-lg:px-0" })}
-            >
-              <LogIn aria-hidden="true" />
-              <span className="max-lg:sr-only">Sign in</span>
-            </button>
-          </RailTip>
-        </div>
-      )}
-
-      {user && (
-        <div className="mt-auto flex items-center gap-1 px-2 max-lg:flex-col max-lg:px-1">
-          <span className="min-w-0 flex-1 truncate ps-3 text-xs text-muted-foreground max-lg:sr-only" title={user.email}>
-            {user.email}
-          </span>
-          <Button variant="ghost" size="icon-sm" aria-label="Sign out" onClick={signOut}>
-            <LogOut />
-          </Button>
-        </div>
-      )}
     </aside>
   );
 }

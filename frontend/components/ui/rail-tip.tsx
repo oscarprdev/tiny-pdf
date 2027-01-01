@@ -5,13 +5,14 @@ interface Props {
   label: string; // the item's name, shown while the sidebar is only icons (below lg)
   hint?: string; // something the item does not say itself, shown at every width
   id?: string; // for aria-describedby, when the hint is not otherwise announced
-  side?: "end" | "bottom";
+  side?: "end" | "bottom" | "bottom-end";
   children: ReactNode;
 }
 
 const sides = {
   end: "start-full top-1/2 ms-2 -translate-y-1/2",
   bottom: "start-1/2 top-full mt-2 -translate-x-1/2 text-center rtl:translate-x-1/2",
+  "bottom-end": "end-0 top-full mt-2",
 };
 
 /**
