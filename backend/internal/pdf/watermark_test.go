@@ -407,6 +407,25 @@ func TestWatermarkJoinsSplitContent(t *testing.T) {
 	}
 }
 
+func TestWatermarkJoinsEncodedContent(t *testing.T) {
+	for _, e := range encodings {
+		t.Run(e.name, func(t *testing.T) {
+			src := buildPDF("",
+				"<< /Type /Catalog /Pages 2 0 R >>",
+				"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+				"<< /Type /Page /Parent 2 0 R /Contents [4 0 R 5 0 R] >>",
+				streamObj(e.filter, e.encode("q 1 0 0 1 5 5")),
+				streamObj(e.filter, e.encode("cm Q")),
+			)
+			d := mustOpen(t, watermarked(t, src, textStamp(t, "x"), middle))
+			_, form := wrapped(t, d, 0)
+			if data, err := d.decode(form); err != nil || string(data) != "q 1 0 0 1 5 5\ncm Q" {
+				t.Errorf("the form holds %q, %v", data, err)
+			}
+		})
+	}
+}
+
 func TestWatermarkKeepsOneStreamAsItIsPacked(t *testing.T) {
 	src := buildPDF("",
 		"<< /Type /Catalog /Pages 2 0 R >>",

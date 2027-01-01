@@ -156,6 +156,36 @@ func TestSplitRefusesWhatItCannotDo(t *testing.T) {
 	}
 }
 
+func TestSplitTakesPagesOfEncodedPDFs(t *testing.T) {
+	store, _ := storage.NewLocal(t.TempDir())
+	srv := httptest.NewServer(New(store, "", nil))
+	defer srv.Close()
+
+	for name, fixture := range map[string][]byte{
+		"ascii85.pdf":  filteredFixture("/ASCII85Decode", "9jqo^~>"),
+		"asciihex.pdf": filteredFixture("/ASCIIHexDecode", "6e0a>"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := client{t, srv.URL}
+			first, err := pdf.Open(fixture)
+			if err != nil {
+				t.Fatal(err)
+			}
+			other, err := pdf.Open(pagesFixture(1))
+			if err != nil {
+				t.Fatal(err)
+			}
+			merged, err := first.Merge(other, "a.pdf", "b.pdf")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var file File
+			json.Unmarshal(c.call(http.MethodPost, "/api/pdfs?name="+name, merged, http.StatusCreated), &file)
+			c.call(http.MethodPost, "/api/pdfs/"+file.ID+"/split", map[string]string{"mode": "ranges", "ranges": "1"}, http.StatusCreated)
+		})
+	}
+}
+
 // A page that cannot be read stops anything that would leave pages out, and
 // nothing is stored.
 func TestTakingPagesFromAnUnreadablePDFStoresNothing(t *testing.T) {
@@ -209,12 +239,15 @@ func TestTakingPagesFromAnUnreadablePDFStoresNothing(t *testing.T) {
 
 // unreadableFixture is a one page PDF whose content uses a filter the engine
 // does not decode.
-func unreadableFixture() []byte {
+func unreadableFixture() []byte { return filteredFixture("/LZWDecode", "xx") }
+
+// filteredFixture is a one page PDF with its content packed as filter says.
+func filteredFixture(filter, data string) []byte {
 	objs := []string{
 		"<< /Type /Catalog /Pages 2 0 R >>",
 		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
 		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R >>",
-		"<< /Filter /LZWDecode /Length 2 >>\nstream\nxx\nendstream",
+		fmt.Sprintf("<< /Filter %s /Length %d >>\nstream\n%s\nendstream", filter, len(data), data),
 	}
 	var b bytes.Buffer
 	b.WriteString("%PDF-1.4\n")
