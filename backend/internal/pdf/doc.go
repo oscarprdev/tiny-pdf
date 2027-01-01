@@ -262,7 +262,7 @@ func (d *Doc) parseIndirect(off int) (num, gen int, obj Object, err error) {
 		p.pos++
 	}
 	start, end := p.pos, -1
-	if n, ok := d.int(dict["Length"]); ok && n >= 0 && start+n <= len(d.data) {
+	if n, ok := d.int(dict["Length"]); ok && n >= 0 && n <= len(d.data)-start {
 		q := &parser{b: d.data, pos: start + n}
 		q.skipWS()
 		if q.hasPrefix("endstream") {
