@@ -23,7 +23,8 @@ export function Sidebar() {
   const { tool, setTool } = useWorkspace();
 
   return (
-    <aside className="flex min-h-0 w-14 shrink-0 flex-col gap-6 overflow-y-auto border-e bg-muted py-4 max-lg:overflow-visible lg:w-60">
+    // No overflow on the sidebar: it would cut off the tips beside the items.
+    <aside className="flex min-h-0 w-14 shrink-0 flex-col gap-6 border-e bg-muted py-4 lg:w-60">
       <nav aria-labelledby="library-nav" className="flex flex-col gap-1 px-2">
         <h2 id="library-nav" className={cn(label, "font-sans")}>
           Library
