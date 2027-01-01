@@ -1,6 +1,7 @@
 import { ArrowRight } from "lucide-react";
+import type { StaticImageData } from "next/image";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import type { ImgHTMLAttributes, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 const tones = { base: "bg-background", raised: "bg-raised", sunken: "bg-sunken" };
@@ -79,6 +80,31 @@ export function PillLink({ href, variant = "filled", children }: { href: string;
 /** The pale pink block the pictures of the page sit on. */
 export function PinkFrame({ className, children }: { className?: string; children: ReactNode }) {
   return <div className={cn("overflow-hidden rounded-panel bg-linear-to-b from-blush to-blush-deep text-cream-foreground", className)}>{children}</div>;
+}
+
+type ShotProps = Omit<ImgHTMLAttributes<HTMLImageElement>, "src" | "alt"> & {
+  shot: StaticImageData;
+  alt: string;
+};
+
+/**
+ * A screenshot of the app. It reserves its space and loads when it gets near,
+ * unless told otherwise. A plain <img>: next/image needs a loader of its own in
+ * a static export.
+ */
+export function Shot({ shot, alt, className, ...props }: ShotProps) {
+  return (
+    <img
+      src={shot.src}
+      width={shot.width}
+      height={shot.height}
+      alt={alt}
+      loading="lazy"
+      decoding="async"
+      className={cn("block h-auto w-full outline-1 -outline-offset-1 outline-border", className)}
+      {...props}
+    />
+  );
 }
 
 /** Grey bars standing for lines of text, on a white page. */
