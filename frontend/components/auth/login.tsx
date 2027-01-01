@@ -109,7 +109,7 @@ function AccountForm({ config, creating, onDone, onSwitch }: Pick<Props, "config
               href={forgotPasswordUrl(config)}
               target="_blank"
               rel="noreferrer"
-              className="rounded-pill px-2 py-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+              className="rounded-pill px-2 py-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring"
             >
               Forgot password?
             </a>

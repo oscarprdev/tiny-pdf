@@ -86,7 +86,7 @@ function Picker({ pdfId, picked, onToggle }: { pdfId: string; picked: string[]; 
         const place = picked.indexOf(file.id) + 1;
         return (
           <li key={file.id}>
-            <label className="group flex cursor-pointer items-center gap-3 rounded-tile bg-secondary p-3 transition-colors hover:bg-accent has-checked:bg-accent has-disabled:cursor-default has-disabled:opacity-50 has-focus-visible:ring-3 has-focus-visible:ring-ring/50">
+            <label className="group flex cursor-pointer items-center gap-3 rounded-tile bg-secondary p-3 transition-colors hover:bg-accent has-checked:bg-accent has-disabled:cursor-default has-disabled:opacity-50 has-focus-visible:ring-3 has-focus-visible:ring-ring">
               <input
                 type="checkbox"
                 checked={place > 0}
@@ -131,7 +131,7 @@ function Done({ file }: { file: StoredFile }) {
       <p className="text-xs text-muted-foreground">PDF created</p>
       <Link
         href={pdfHref(file.id)}
-        className="flex min-w-0 items-center gap-3 rounded-tile bg-secondary p-3 outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
+        className="flex min-w-0 items-center gap-3 rounded-tile bg-secondary p-3 outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring"
       >
         <FileText aria-hidden="true" className="size-5 shrink-0" />
         <span className="flex min-w-0 flex-col">

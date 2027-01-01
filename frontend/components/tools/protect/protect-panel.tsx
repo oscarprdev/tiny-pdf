@@ -174,7 +174,7 @@ function PasswordField({ label, hint, value, onChange, shown, onToggle, disabled
 
 function Restriction({ label, hint, checked, onChange }: { label: string; hint?: string; checked: boolean; onChange: (checked: boolean) => void }) {
   return (
-    <label className="group flex cursor-pointer items-center gap-3 rounded-tile bg-secondary p-3 transition-colors hover:bg-accent has-checked:bg-accent has-focus-visible:ring-3 has-focus-visible:ring-ring/50">
+    <label className="group flex cursor-pointer items-center gap-3 rounded-tile bg-secondary p-3 transition-colors hover:bg-accent has-checked:bg-accent has-focus-visible:ring-3 has-focus-visible:ring-ring">
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="sr-only" />
       <span className="flex min-w-0 flex-col">
         <span className="font-medium">{label}</span>
@@ -191,7 +191,7 @@ function Done({ file }: { file: StoredFile }) {
       <p className="text-xs text-muted-foreground">Protected PDF created</p>
       <Link
         href={pdfHref(file.id)}
-        className="flex min-w-0 items-center gap-3 rounded-tile bg-secondary p-3 outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
+        className="flex min-w-0 items-center gap-3 rounded-tile bg-secondary p-3 outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring"
       >
         <FileText aria-hidden="true" className="size-5 shrink-0" />
         <span className="flex min-w-0 flex-col">

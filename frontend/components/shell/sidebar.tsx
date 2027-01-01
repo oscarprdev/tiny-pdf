@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 import { useWorkspace } from "./workspace";
 
 const item =
-  "flex h-9 w-full items-center gap-3 rounded-pill px-3 text-sm outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 max-lg:justify-center max-lg:px-0 [&_svg]:size-4 [&_svg]:shrink-0";
+  "flex h-9 w-full items-center gap-3 rounded-pill px-3 text-sm outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring max-lg:justify-center max-lg:px-0 [&_svg]:size-4 [&_svg]:shrink-0";
 const idle = "text-muted-foreground hover:bg-accent/60 hover:text-foreground";
 const selected = "bg-accent text-foreground";
 

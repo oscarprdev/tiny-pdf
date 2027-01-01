@@ -15,7 +15,7 @@ import { DeleteDialog, RenameDialog, SaveDialog } from "./file-dialogs";
 type Action = "edit" | "save" | "delete";
 
 const card =
-  "flex w-full min-w-0 flex-col gap-3 rounded-tile p-2 text-start outline-none transition-colors group-hover:bg-accent/60 focus-visible:ring-3 focus-visible:ring-ring/50";
+  "flex w-full min-w-0 flex-col gap-3 rounded-tile p-2 text-start outline-none transition-colors group-hover:bg-accent/60 focus-visible:ring-3 focus-visible:ring-ring";
 
 /**
  * A file in the grid. The card of a PDF or a document is a real link, so it

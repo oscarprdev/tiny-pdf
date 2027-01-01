@@ -105,7 +105,7 @@ export function WatermarkPanel({ pdfId }: { pdfId: string }) {
             {KINDS.map(({ id, label }) => (
               <label
                 key={id}
-                className="group flex cursor-pointer items-center gap-2 rounded-tile bg-secondary p-3 transition-colors hover:bg-accent has-checked:bg-accent has-focus-visible:ring-3 has-focus-visible:ring-ring/50"
+                className="group flex cursor-pointer items-center gap-2 rounded-tile bg-secondary p-3 transition-colors hover:bg-accent has-checked:bg-accent has-focus-visible:ring-3 has-focus-visible:ring-ring"
               >
                 <input type="radio" name="watermark-kind" checked={kind === id} onChange={() => setKind(id)} className="sr-only" />
                 <span className="font-medium">{label}</span>
@@ -136,7 +136,7 @@ export function WatermarkPanel({ pdfId }: { pdfId: string }) {
           </div>
         ) : (
           <div className="flex flex-col gap-2">
-            <label className="flex cursor-pointer items-center gap-3 rounded-tile bg-secondary p-3 transition-colors hover:bg-accent has-focus-visible:ring-3 has-focus-visible:ring-ring/50">
+            <label className="flex cursor-pointer items-center gap-3 rounded-tile bg-secondary p-3 transition-colors hover:bg-accent has-focus-visible:ring-3 has-focus-visible:ring-ring">
               <input
                 type="file"
                 accept="image/png,image/jpeg"
@@ -171,7 +171,7 @@ export function WatermarkPanel({ pdfId }: { pdfId: string }) {
               <label
                 key={id}
                 title={label}
-                className="group flex size-10 cursor-pointer items-center justify-center rounded-icon bg-secondary transition-colors hover:bg-accent has-checked:bg-accent has-focus-visible:ring-3 has-focus-visible:ring-ring/50"
+                className="group flex size-10 cursor-pointer items-center justify-center rounded-icon bg-secondary transition-colors hover:bg-accent has-checked:bg-accent has-focus-visible:ring-3 has-focus-visible:ring-ring"
               >
                 <input
                   type="radio"
@@ -241,7 +241,7 @@ function Slider({ label, hint, value, unit, min, max, onChange }: SliderProps) {
         onChange={(e) => onChange(Number(e.target.value))}
         aria-valuetext={`${value}${unit}`}
         aria-describedby={hint ? hintId : undefined}
-        className="h-6 w-full cursor-pointer rounded-pill accent-primary outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        className="h-6 w-full cursor-pointer rounded-pill accent-primary outline-none focus-visible:ring-3 focus-visible:ring-ring"
       />
       {hint && (
         <p id={hintId} className="text-xs text-muted-foreground">
@@ -258,7 +258,7 @@ function Done({ file }: { file: StoredFile }) {
       <p className="text-xs text-muted-foreground">Watermarked PDF created</p>
       <Link
         href={pdfHref(file.id)}
-        className="flex min-w-0 items-center gap-3 rounded-tile bg-secondary p-3 outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
+        className="flex min-w-0 items-center gap-3 rounded-tile bg-secondary p-3 outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring"
       >
         <FileText aria-hidden="true" className="size-5 shrink-0" />
         <span className="flex min-w-0 flex-col">

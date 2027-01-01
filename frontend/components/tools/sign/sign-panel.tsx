@@ -51,7 +51,7 @@ export function SignPanel({ pdfId }: { pdfId: string }) {
         {MODES.map(({ id, label }) => (
           <label
             key={id}
-            className="flex h-8 cursor-pointer items-center justify-center rounded-pill font-medium text-muted-foreground transition-colors hover:text-foreground has-checked:bg-accent has-checked:text-foreground has-focus-visible:ring-3 has-focus-visible:ring-ring/50"
+            className="flex h-8 cursor-pointer items-center justify-center rounded-pill font-medium text-muted-foreground transition-colors hover:text-foreground has-checked:bg-accent has-checked:text-foreground has-focus-visible:ring-3 has-focus-visible:ring-ring"
           >
             <input type="radio" name="sign-mode" value={id} checked={mode === id} onChange={() => setMode(id)} className="sr-only" />
             {label}

@@ -59,7 +59,7 @@ export function SplitPanel({ pdfId }: { pdfId: string }) {
         {SPLIT_MODES.map(({ id, label, hint }) => (
           <label
             key={id}
-            className="group flex cursor-pointer items-center gap-3 rounded-tile bg-secondary p-3 transition-colors hover:bg-accent has-checked:bg-accent has-focus-visible:ring-3 has-focus-visible:ring-ring/50"
+            className="group flex cursor-pointer items-center gap-3 rounded-tile bg-secondary p-3 transition-colors hover:bg-accent has-checked:bg-accent has-focus-visible:ring-3 has-focus-visible:ring-ring"
           >
             <input type="radio" name="mode" value={id} checked={mode === id} onChange={() => setMode(id)} className="sr-only" />
             <span className="flex min-w-0 flex-col">
@@ -119,7 +119,7 @@ function Done({ files }: { files: StoredFile[] }) {
           <li key={file.id}>
             <Link
               href={pdfHref(file.id)}
-              className="flex min-w-0 items-center gap-3 rounded-tile bg-secondary p-3 outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
+              className="flex min-w-0 items-center gap-3 rounded-tile bg-secondary p-3 outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring"
             >
               <FileText aria-hidden="true" className="size-5 shrink-0" />
               <span className="flex min-w-0 flex-col">

@@ -1,54 +1,87 @@
 @import "tailwindcss";
 
 /*
- * Dark theme only: the tiny-bucket tokens, same names and values. Components
- * use the semantic utilities (bg-muted, text-muted-foreground, ...), never a
- * raw color. --paper is the one addition: the white of a PDF page, which
- * stays white in a dark UI.
+ * Dark theme only: warm near-black layers told apart by fill and a 1px border.
+ * Components use the semantic utilities (bg-muted, text-muted-foreground, ...),
+ * never a raw color.
+ *
+ * Layers, from back to front: sunken, background (canvas and page), raised
+ * (alternating page sections), muted (bars and panels), card, secondary, accent.
  */
 :root {
-  --background: oklch(0.165 0.003 60);
-  --foreground: oklch(0.96 0.002 75);
-  --popover: oklch(0.22 0.004 60);
-  --primary: oklch(0.93 0.002 75);
-  --primary-foreground: oklch(0.2 0.004 60);
-  --secondary: oklch(0.235 0.004 60);
-  --muted: oklch(0.215 0.004 60);
-  --muted-foreground: oklch(0.68 0.006 70);
-  --accent: oklch(0.26 0.004 60);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 8%);
-  --input: oklch(1 0 0 / 12%);
-  --ring: oklch(0.55 0.006 60);
-  --paper: oklch(1 0 0);
+  --sunken: oklch(0.155 0.003 60);
+  --background: oklch(0.19 0.004 70);
+  --raised: oklch(0.216 0.005 70);
+  --muted: oklch(0.238 0.005 75);
+  --card: oklch(0.262 0.005 70);
+  --secondary: oklch(0.29 0.005 70);
+  --accent: oklch(0.32 0.006 70);
+  --popover: oklch(0.238 0.005 75);
+  --foreground: oklch(0.952 0.006 85);
+  --muted-foreground: oklch(0.74 0.01 80);
+  --primary: oklch(0.92 0.035 350); /* pale pink: the one primary action */
+  --primary-foreground: oklch(0.22 0.015 350);
+  --cream: oklch(0.945 0.007 85); /* icon chips, status pills, tips */
+  --cream-foreground: oklch(0.22 0.004 60);
+  --blush: oklch(0.935 0.032 350); /* the pink frames of the landing page */
+  --blush-deep: oklch(0.88 0.05 350);
+  --brand: oklch(0.5 0.17 355); /* magenta: selection */
+  --brand-foreground: oklch(0.97 0.01 350);
+  --ring: oklch(0.66 0.19 355); /* magenta, light enough to be seen as a focus ring */
+  --destructive: oklch(0.72 0.18 25);
+  --border: oklch(1 0 0 / 9%);
+  --input: oklch(0.53 0.008 70); /* the edge of a field or an outlined button */
+  --paper: oklch(1 0 0); /* the white of a PDF page, which stays white */
   color-scheme: dark;
 }
 
 @theme inline {
+  --color-sunken: var(--sunken);
   --color-background: var(--background);
-  --color-foreground: var(--foreground);
+  --color-raised: var(--raised);
+  --color-muted: var(--muted);
+  --color-card: var(--card);
+  --color-secondary: var(--secondary);
+  --color-accent: var(--accent);
   --color-popover: var(--popover);
+  --color-foreground: var(--foreground);
+  --color-muted-foreground: var(--muted-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent);
+  --color-cream: var(--cream);
+  --color-cream-foreground: var(--cream-foreground);
+  --color-blush: var(--blush);
+  --color-blush-deep: var(--blush-deep);
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-ring: var(--ring);
   --color-destructive: var(--destructive);
   --color-border: var(--border);
   --color-input: var(--input);
-  --color-ring: var(--ring);
   --color-paper: var(--paper);
 
   --radius-icon: 0.625rem;
-  --radius-tile: 1.125rem;
-  --radius-panel: 1.375rem;
-  --radius-pill: 1.625rem;
+  --radius-tile: 0.875rem;
+  --radius-panel: 1.25rem;
+  --radius-pill: 999px;
 
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* next/font sets these two on <html>, see app/layout.tsx. */
+  --font-sans: var(--font-source-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-source-serif), ui-serif, Georgia, serif;
+
+  /* Source Sans runs small, so the small sizes are a step up. */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.125rem;
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.375rem;
 }
 
 @layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--border);
+  }
   html {
     background: var(--background);
     color: var(--foreground);
@@ -57,12 +90,13 @@
   }
   body {
     margin: 0;
-    font-size: 0.875rem;
+    font-size: 0.9375rem;
     line-height: 1.5;
   }
   h1,
   h2,
   h3 {
+    font-family: var(--font-serif);
     text-wrap: balance;
   }
   p {
@@ -70,8 +104,18 @@
   }
 }
 
-/* A PDF page the backend drew as SVG. */
 @layer components {
+  /* The dotted grid behind the main view. */
+  .canvas {
+    background-color: var(--background);
+    background-image: radial-gradient(oklch(1 0 0 / 11%) 1px, transparent 1.5px);
+    background-size: 1.375rem 1.375rem;
+  }
+
+  /* A PDF page the backend drew as SVG. Its text keeps the system font. */
+  .pdf-page {
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
   .pdf-page svg {
     display: block;
     width: 100%;
@@ -86,7 +130,7 @@
   /* The text of a converted document, on a sheet that stays white like a PDF page. */
   .doc-sheet {
     background: var(--paper);
-    color: var(--primary-foreground);
+    color: var(--cream-foreground);
     font-size: 0.9375rem;
     line-height: 1.6;
     white-space: pre-wrap;
@@ -100,6 +144,7 @@
   .doc-sheet h1,
   .doc-sheet h2,
   .doc-sheet h3 {
+    font-family: inherit;
     font-weight: 600;
     line-height: 1.25;
   }

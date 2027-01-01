@@ -11,7 +11,7 @@ import { useActiveDoc, useActivePdf } from "@/lib/use-active-file";
 import { cn } from "@/lib/utils";
 
 const tab =
-  "flex h-8 min-w-0 items-center gap-2 rounded-pill ps-3 text-sm outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50";
+  "flex h-8 min-w-0 items-center gap-2 rounded-pill ps-3 text-sm outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring";
 
 /**
  * The files opened so far (PDFs and documents), as tabs above the main view.
@@ -54,7 +54,7 @@ export function TabBar() {
               href={fileHref(id)}
               aria-current={current ? "page" : undefined}
               title={`${name} · ${label}`}
-              className="flex h-8 min-w-0 items-center gap-2 rounded-pill ps-3 pe-1 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+              className="flex h-8 min-w-0 items-center gap-2 rounded-pill ps-3 pe-1 outline-none focus-visible:ring-3 focus-visible:ring-ring"
             >
               <Icon aria-hidden="true" className="size-4 shrink-0" />
               <span className="truncate">{name}</span>
@@ -63,7 +63,7 @@ export function TabBar() {
               type="button"
               aria-label={`Close ${name}`}
               onClick={() => close(id)}
-              className="grid size-6 shrink-0 place-items-center rounded-full outline-none hover:bg-secondary focus-visible:ring-3 focus-visible:ring-ring/50"
+              className="grid size-6 shrink-0 place-items-center rounded-full outline-none hover:bg-secondary focus-visible:ring-3 focus-visible:ring-ring"
             >
               <X aria-hidden="true" className="size-3.5" />
             </button>

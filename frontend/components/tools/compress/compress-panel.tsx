@@ -91,7 +91,7 @@ function Done({ sizes, file }: { sizes: Compression; file?: StoredFile }) {
           </p>
           <Link
             href={pdfHref(file.id)}
-            className="flex min-w-0 items-center gap-3 rounded-tile bg-secondary p-3 outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
+            className="flex min-w-0 items-center gap-3 rounded-tile bg-secondary p-3 outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring"
           >
             <FileText aria-hidden="true" className="size-5 shrink-0" />
             <span className="truncate font-medium" title={file.name}>

@@ -26,7 +26,7 @@ export function RailTip({ label, hint, id, side = "end", children }: Props) {
         <span
           aria-hidden="true"
           className={cn(
-            "pointer-events-none absolute z-30 w-max max-w-56 rounded-xl bg-primary px-2.5 py-1 text-xs text-primary-foreground opacity-0 transition-opacity group-has-focus-visible/tip:opacity-100 group-hover/tip:opacity-100",
+            "pointer-events-none absolute z-30 w-max max-w-56 rounded-icon bg-cream px-2.5 py-1 text-xs text-cream-foreground opacity-0 transition-opacity group-has-focus-visible/tip:opacity-100 group-hover/tip:opacity-100",
             sides[side],
             !hint && "hidden max-lg:block",
           )}

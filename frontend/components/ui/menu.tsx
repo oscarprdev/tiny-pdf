@@ -90,7 +90,7 @@ export function Menu({ label, items, triggerRef, className }: Props) {
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
-        className={buttonClass({ variant: "secondary", size: "icon-sm", className })}
+        className={buttonClass({ variant: "secondary", size: "icon-sm", className: cn("bg-muted", className) })}
       >
         <Ellipsis aria-hidden="true" />
       </button>
@@ -104,7 +104,7 @@ export function Menu({ label, items, triggerRef, className }: Props) {
         onBeforeToggle={place}
         onToggle={toggled}
         onKeyDown={keys}
-        className="inset-auto m-0 min-w-48 rounded-tile border-0 bg-popover p-1 text-foreground shadow-2xl shadow-black/40"
+        className="inset-auto m-0 min-w-48 rounded-tile border bg-popover p-1 text-foreground shadow-2xl shadow-black/40"
       >
         <div className="flex flex-col gap-0.5">
           {items.map(({ label: text, icon: Icon, onSelect, destructive, disabled, hint }) => (

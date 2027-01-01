@@ -66,7 +66,7 @@ export function CertificateMode({ pdfId }: { pdfId: string }) {
       </div>
 
       <div className="flex flex-col gap-2">
-        <label className="flex cursor-pointer items-center gap-3 rounded-tile bg-secondary p-3 transition-colors hover:bg-accent has-disabled:pointer-events-none has-disabled:opacity-50 has-focus-visible:ring-3 has-focus-visible:ring-ring/50">
+        <label className="flex cursor-pointer items-center gap-3 rounded-tile bg-secondary p-3 transition-colors hover:bg-accent has-disabled:pointer-events-none has-disabled:opacity-50 has-focus-visible:ring-3 has-focus-visible:ring-ring">
           <FileKey aria-hidden="true" className="size-5 shrink-0" />
           <span className="flex min-w-0 flex-col">
             <span className="truncate font-medium" title={certificate?.name}>

@@ -53,7 +53,7 @@ export function ConvertPanel({ pdfId }: { pdfId: string }) {
         {formats.map(({ id, label, hint, icon: Icon, access }) => (
           <label
             key={id}
-            className="group flex cursor-pointer items-center gap-3 rounded-tile bg-secondary p-3 transition-colors hover:bg-accent has-checked:bg-accent has-disabled:cursor-default has-disabled:hover:bg-secondary has-focus-visible:ring-3 has-focus-visible:ring-ring/50"
+            className="group flex cursor-pointer items-center gap-3 rounded-tile bg-secondary p-3 transition-colors hover:bg-accent has-checked:bg-accent has-disabled:cursor-default has-disabled:hover:bg-secondary has-focus-visible:ring-3 has-focus-visible:ring-ring"
           >
             {/* React resets the form after each run, to the default: that has to be the last choice. */}
             <input

@@ -34,10 +34,10 @@ export function Dialog({ title, onClose, busy = false, children }: Props) {
       }}
       onClose={onClose} // a close the browser forces anyway (a second Escape) still reaches the caller
       onClick={(e) => e.target === e.currentTarget && !busy && onClose()} // the backdrop is the dialog itself
-      className="m-auto w-[min(26rem,calc(100%-2rem))] max-h-[calc(100dvh-2rem)] rounded-panel bg-popover p-0 text-foreground shadow-2xl shadow-black/40 backdrop:bg-black/60"
+      className="m-auto w-[min(26rem,calc(100%-2rem))] max-h-[calc(100dvh-2rem)] rounded-panel border bg-popover p-0 text-foreground shadow-2xl shadow-black/40 backdrop:bg-black/60"
     >
       <div className="flex flex-col gap-4 p-6">
-        <h2 id={titleId} className="text-base font-medium wrap-break-word">
+        <h2 id={titleId} className="text-xl font-medium wrap-break-word">
           {title}
         </h2>
         {children}

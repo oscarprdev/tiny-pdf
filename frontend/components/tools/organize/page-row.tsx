@@ -35,7 +35,7 @@ export function PageRow({ item, page, position, disabled, selected, onSelect, on
       className={cn("flex cursor-grab items-center gap-3 rounded-tile p-2 transition-colors", selected ? "bg-accent" : "bg-secondary", className)}
       {...props}
     >
-      <label className="group relative shrink-0 cursor-pointer rounded-icon has-focus-visible:ring-3 has-focus-visible:ring-ring/50">
+      <label className="group relative shrink-0 cursor-pointer rounded-icon has-focus-visible:ring-3 has-focus-visible:ring-ring">
         <input type="checkbox" checked={selected} onChange={onSelect} aria-label="Select" aria-describedby={nameId} className="sr-only" />
         <PageThumbnail page={page} rotate={item.rotate} prefix={`organize-${item.key}`} />
         <span
