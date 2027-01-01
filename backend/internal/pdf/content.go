@@ -49,23 +49,77 @@ func parseContent(data []byte) []op {
 	}
 }
 
-// inlineImage advances past "ID <data> EI" and returns the raw bytes.
+// inlineImage advances past "ID <data> EI" and returns the raw bytes. Data in
+// ASCII85 or ASCIIHex may hold what looks like "EI", so its own end marker is
+// found first.
 func inlineImage(p *parser, start int) []byte {
 	i := bytes.Index(p.b[p.pos:], []byte("ID"))
 	if i < 0 {
 		p.pos = len(p.b)
 		return p.b[start:]
 	}
-	p.pos += i + 3
+	endsAt := func(at int) bool {
+		return at+2 <= len(p.b) && p.b[at] == 'E' && p.b[at+1] == 'I' &&
+			(at+2 == len(p.b) || isWhite(p.b[at+2]) || isDelim(p.b[at+2]))
+	}
+	var marker []byte
+	switch inlineFilter(p.b[p.pos : p.pos+i]) {
+	case "ASCII85Decode", "A85":
+		marker = []byte("~>")
+	case "ASCIIHexDecode", "AHx":
+		marker = []byte(">")
+	}
+	if marker == nil {
+		p.pos += i + 3
+	} else {
+		p.pos += i + 2
+		j := bytes.Index(p.b[p.pos:], marker)
+		// Without it the image takes the rest: searching from the start for
+		// each such image would read the content over and over.
+		if j < 0 {
+			p.pos = len(p.b)
+			return p.b[start:]
+		}
+		p.pos += j + len(marker)
+		at := p.pos
+		for at < len(p.b) && isWhite(p.b[at]) {
+			at++
+		}
+		if endsAt(at) {
+			p.pos = at + 2
+			return p.b[start:p.pos]
+		}
+	}
 	for p.pos+2 <= len(p.b) {
-		if p.b[p.pos] == 'E' && p.b[p.pos+1] == 'I' && isWhite(p.b[p.pos-1]) &&
-			(p.pos+2 == len(p.b) || isWhite(p.b[p.pos+2]) || isDelim(p.b[p.pos+2])) {
+		if endsAt(p.pos) && isWhite(p.b[p.pos-1]) {
 			p.pos += 2
 			return p.b[start:p.pos]
 		}
 		p.pos++
 	}
 	return p.b[start:]
+}
+
+// inlineFilter is the first filter the entries of an inline image name.
+func inlineFilter(entries []byte) Name {
+	p := &parser{b: entries}
+	for {
+		key, err := p.parse()
+		if err != nil {
+			return ""
+		}
+		value, err := p.parse()
+		if err != nil {
+			return ""
+		}
+		if key == Name("F") || key == Name("Filter") {
+			if a, ok := value.(Array); ok && len(a) > 0 {
+				value = a[0]
+			}
+			name, _ := value.(Name)
+			return name
+		}
+	}
 }
 
 func writeContent(ops []op) []byte {
