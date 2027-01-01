@@ -1,35 +1,32 @@
 import { FilePlus2, PanelTop, ShieldAlert, UserRound } from "lucide-react";
 import { IconChip } from "@/components/ui/icon-chip";
-import { APP_HOME } from "@/lib/files";
-import { PillLink, PinkFrame, Section, TextLines, h2, lead } from "./primitives";
+import { PinkFrame, Section, Shot, h2, lead } from "./primitives";
+import original from "./shots/page-original.webp";
+import watermarked from "./shots/page-watermarked.webp";
 
 const POINTS = [
   { icon: FilePlus2, title: "Tools never change your PDF", text: "What a tool makes is always a new file." },
-  { icon: PanelTop, title: "Pick up where you left off", text: "Files you open stay as tabs in your browser between visits." },
+  { icon: PanelTop, title: "Pick up where you left off", text: "Files you open stay as tabs until you close them or sign in or out." },
   { icon: UserRound, title: "Your own space when signed in", text: "Each account only reaches its own files." },
-  { icon: ShieldAlert, title: "Signed PDFs get a warning", text: "The app asks before making something that would lose a signature." },
+  { icon: ShieldAlert, title: "Signed PDFs get a warning", text: "The app asks before making a new PDF from a signed one." },
 ];
+
+const name = "w-fit max-w-full rounded-pill bg-cream-foreground px-3 py-1 text-xs break-all text-cream";
 
 export function Originals() {
   return (
     <Section labelledBy="originals-heading" className="grid gap-10 lg:grid-cols-2 lg:gap-14">
-      <PinkFrame className="grid min-h-80 place-items-center p-8">
-        <div aria-hidden="true" className="relative w-full max-w-72">
-          <div className="absolute inset-0 -rotate-6 rounded-xs bg-paper/60" />
-          <div className="relative flex aspect-[3/4] flex-col gap-4 rounded-xs bg-paper p-6 shadow-2xl">
-            <span className="font-serif text-lg font-semibold">Agreement</span>
-            <TextLines widths={["100%", "90%", "96%", "70%"]} />
-            <TextLines widths={["95%", "100%", "50%"]} />
-            <span className="absolute inset-0 grid place-items-center font-serif text-6xl font-semibold text-brand/20 -rotate-45">Draft</span>
-            <div className="relative mt-auto border border-brand p-2">
-              <svg viewBox="0 0 160 40" className="w-full fill-none stroke-cream-foreground stroke-2">
-                <path d="M6 30C18 8 30 6 28 20S20 38 40 22s14-12 16 0 10 8 22-6 8 14 22 6 22-16 20-2 14 8 34-4" />
-              </svg>
-              {["-top-1 -start-1", "-top-1 -end-1", "-bottom-1 -start-1", "-bottom-1 -end-1"].map((corner) => (
-                <span key={corner} className={`absolute size-2 border border-brand bg-paper ${corner}`} />
-              ))}
-            </div>
-          </div>
+      <PinkFrame className="grid place-items-center px-5 py-10 sm:px-10">
+        {/* Both in one cell: the untouched PDF behind, the copy a tool made in front. */}
+        <div className="grid w-full max-w-md">
+          <figure className="flex w-2/3 -rotate-3 flex-col items-start gap-3 self-start [grid-area:1/1]">
+            <figcaption className={name}>Rental-agreement.pdf</figcaption>
+            <Shot shot={original} alt="The first page of a made-up rental agreement, as it was" className="shadow-xl" />
+          </figure>
+          <figure className="mt-16 flex w-2/3 flex-col items-end gap-3 justify-self-end [grid-area:1/1] sm:mt-20">
+            <Shot shot={watermarked} alt="A copy of that page with a “Draft” watermark across it" className="shadow-2xl" />
+            <figcaption className={name}>Rental-agreement-watermarked.pdf</figcaption>
+          </figure>
         </div>
       </PinkFrame>
       <div className="flex flex-col justify-center gap-6">
@@ -48,9 +45,6 @@ export function Originals() {
             </li>
           ))}
         </ul>
-        <PillLink href={APP_HOME} variant="outlined">
-          Open tiny-pdf
-        </PillLink>
       </div>
     </Section>
   );

@@ -106,14 +106,3 @@ export function Shot({ shot, alt, className, ...props }: ShotProps) {
     />
   );
 }
-
-/** Grey bars standing for lines of text, on a white page. */
-export function TextLines({ widths, className }: { widths: string[]; className?: string }) {
-  return (
-    <div className={cn("flex flex-col gap-2", className)}>
-      {widths.map((width, i) => (
-        <span key={i} className="h-1.5 rounded-pill bg-cream-foreground/15" style={{ width }} />
-      ))}
-    </div>
-  );
-}
