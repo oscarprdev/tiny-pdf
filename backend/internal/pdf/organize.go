@@ -80,6 +80,13 @@ type organAnnot struct {
 
 // Organize returns the new PDF. The document is only read.
 func (d *Doc) Organize(picks []PagePick) ([]byte, error) {
+	return d.build(picks, false)
+}
+
+// build is Organize. With grouped, the pages of each PDF of a merged document
+// stay together under a node of their own, so the result is a merged document
+// too; picks must then list the pages of one PDF next to each other.
+func (d *Doc) build(picks []PagePick, grouped bool) ([]byte, error) {
 	o := &organizer{
 		d: d, pages: d.pages(), picks: picks,
 		copies: map[int][]Ref{}, parents: map[Ref]Ref{}, fields: map[int]Ref{}, dropped: map[int]bool{},
@@ -115,10 +122,14 @@ func (d *Doc) Organize(picks []PagePick) ([]byte, error) {
 	if form != nil {
 		catalog["AcroForm"] = o.u.add(form)
 	}
-	for i := 0; i < len(o.picks) && !o.c.over(); i++ {
-		o.page(i, tree)
+	if grouped {
+		o.parts(tree)
+	} else {
+		for i := 0; i < len(o.picks) && !o.c.over(); i++ {
+			o.page(i, tree)
+		}
+		o.u.objs[tree.Num] = Dict{"Type": Name("Pages"), "Kids": refArray(o.out), "Count": len(o.out)}
 	}
-	o.u.objs[tree.Num] = Dict{"Type": Name("Pages"), "Kids": refArray(o.out), "Count": len(o.out)}
 
 	source := d.dict(d.trailer["Root"])
 	for _, k := range []Name{"Lang", "OCProperties", "OutputIntents"} {
@@ -405,6 +416,33 @@ func (o *organizer) field(ref, parent Ref, kind Name, depth int) []Ref {
 	}
 	o.u.objs[own.Num] = fd
 	return []Ref{own}
+}
+
+// parts writes the pages under one node for each PDF they come from, and the
+// page tree root that marks the document as merged (see Parts).
+func (o *organizer) parts(tree Ref) {
+	_, node, _ := o.d.partsRoot()
+	source := o.d.array(node["Kids"])
+	var order Array
+	var kids Array // of the part being written
+	var own Ref
+	for i := 0; i < len(o.picks) && !o.c.over(); i++ {
+		part := o.pages[o.picks[i].Index].part
+		if i == 0 || part != o.pages[o.picks[i-1].Index].part {
+			own, kids = o.u.add(nil), nil
+			order = append(order, own)
+		}
+		o.page(i, own)
+		kids = append(kids, o.out[i])
+		pd := Dict{"Type": Name("Pages"), "Parent": tree, "Kids": kids, "Count": len(kids)}
+		if part < len(source) {
+			if name, ok := o.d.Resolve(o.d.dict(source[part])["TinyName"]).(String); ok {
+				pd["TinyName"] = name
+			}
+		}
+		o.u.objs[own.Num] = pd
+	}
+	o.u.objs[tree.Num] = Dict{"Type": Name("Pages"), "Kids": order, "Count": len(o.out), "TinyParts": true}
 }
 
 // page writes the i-th new page and its annotations.
