@@ -421,7 +421,7 @@ func (d *Doc) Watermark(ctx context.Context, stamp Stamp, p Placement, limit int
 			return nil, err
 		}
 	}
-	if m.u.next > maxObjectNum {
+	if m.u.next > maxObjectNum || m.u.inUse != nil {
 		return nil, ErrUnmarkable
 	}
 	m.dropXFA()
