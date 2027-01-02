@@ -496,3 +496,64 @@ func TestSignWithPDFSig(t *testing.T) {
 		t.Errorf("log = %s", got)
 	}
 }
+
+// A position that does not lead to the table leaves nothing for the signature's
+// update to point back to.
+func TestSignKeepsThePagesOfAPDFWithAWrongPosition(t *testing.T) {
+	sample := pdf.Sample(false)
+	src := append(bytes.Clone(sample[:bytes.LastIndex(sample, []byte("startxref"))]), "startxref\n0\n%%EOF\n"...)
+	c := signServer(t, &signer{}, "sue-position")
+	var f File
+	if err := json.Unmarshal(c.call("POST", "/api/pdfs?name=a.pdf", src, 201), &f); err != nil {
+		t.Fatal(err)
+	}
+	raw := c.call("POST", "/api/pdfs/"+f.ID+"/tools/sign", myCertificate, 201)
+	var out struct{ Files []struct{ ID string } }
+	if err := json.Unmarshal(raw, &out); err != nil || len(out.Files) != 1 {
+		t.Fatalf("answer = %s", raw)
+	}
+	got, err := pdf.Open(c.call("GET", "/api/pdfs/"+out.Files[0].ID, nil, 200))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.PageCount() != 1 || len(got.SignatureFields(maxSignatures).Fields) != 1 {
+		t.Errorf("%d pages and %d signature fields", got.PageCount(), len(got.SignatureFields(maxSignatures).Fields))
+	}
+}
+
+// pagesReplaced is data with an update that gives its page tree, object 2, other
+// kids. Object 80 is one more page.
+func pagesReplaced(data []byte, kids string, count int) []byte {
+	var b bytes.Buffer
+	b.Write(data)
+	var before int
+	fmt.Sscanf(string(data[bytes.LastIndex(data, []byte("startxref\n"))+len("startxref\n"):]), "%d", &before)
+	pages := b.Len()
+	fmt.Fprintf(&b, "2 0 obj\n<< /Type /Pages /Kids [%s] /Count %d >>\nendobj\n", kids, count)
+	page := b.Len()
+	b.WriteString("80 0 obj\n<< /Type /Page /Parent 2 0 R >>\nendobj\n")
+	xref := b.Len()
+	fmt.Fprintf(&b, "xref\n2 1\n%010d 00000 n\r\n80 1\n%010d 00000 n\r\n", pages, page)
+	fmt.Fprintf(&b, "trailer\n<< /Size 81 /Root 1 0 R /Prev %d >>\nstartxref\n%d\n%%%%EOF\n", before, xref)
+	return b.Bytes()
+}
+
+func TestSignKeepsNothingWithAnotherNumberOfPages(t *testing.T) {
+	sample := pdf.Sample(false)
+	for name, out := range map[string][]byte{
+		"fewer": signatureAppended(pagesReplaced(sample, "", 0)),
+		"more":  signatureAppended(pagesReplaced(sample, "3 0 R 80 0 R", 2)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := signServer(t, &signer{out: out}, "sue-sign")
+			id := uploaded(t, c)
+			body := c.call("POST", "/api/pdfs/"+id+"/tools/sign", myCertificate, 422)
+			if !strings.Contains(string(body), "This PDF has errors, so it can’t be signed safely.") {
+				t.Errorf("answer = %s", body)
+			}
+			if listed(c) != 1 {
+				t.Error("a file was kept")
+			}
+		})
+	}
+}

@@ -173,3 +173,83 @@ func TestMergeWithAFormThatCannotBeRead(t *testing.T) {
 		t.Errorf("%d pages and %d fields", got.PageCount(), len(got.Fields()))
 	}
 }
+
+var startOfTable = regexp.MustCompile(`startxref\s+\d+`)
+
+// unindexed are ways a file can have a position that does not lead to its table.
+var unindexed = []struct {
+	name   string
+	damage func([]byte) []byte
+}{
+	{"position past the end", func(data []byte) []byte { return withPosition(data, "99999999") }},
+	{"position zero", func(data []byte) []byte { return withPosition(data, "0") }},
+	{"no position", func(data []byte) []byte {
+		return bytes.ReplaceAll(data, []byte("startxref"), []byte("%ignored_"))
+	}},
+	{"bytes before the header", func(data []byte) []byte { return append([]byte("\n\n\n"), data...) }},
+}
+
+// withPosition replaces the position given by the newest startxref.
+func withPosition(data []byte, position string) []byte {
+	all := startOfTable.FindAllIndex(data, -1)
+	at := all[len(all)-1]
+	out := append([]byte{}, data[:at[0]]...)
+	out = append(out, "startxref\n"+position...)
+	return append(out, data[at[1]:]...)
+}
+
+// again is a second save, which has to find everything the first one kept.
+func again(t *testing.T) func(*Doc) ([]byte, error) {
+	return func(d *Doc) ([]byte, error) {
+		if len(d.Fields()) > 0 {
+			return d.Fill(map[string]string{"name": "Ada"})
+		}
+		return d.Merge(mustOpen(t, pagesPDF(1)), "a.pdf", "c.pdf")
+	}
+}
+
+func TestSaveKeepsARebuiltDocument(t *testing.T) {
+	cases := changes(t)
+	split := cases[len(cases)-1]
+	split.name, split.base = "split part of plain pages", func(bool) []byte { return merge(t, pagesPDF(3), pagesPDF(2)) }
+	for _, c := range append(cases, split) {
+		for _, compressed := range []bool{false, true} {
+			base := c.base(compressed)
+			// A sample in object streams can't be rebuilt until something is
+			// added to it, which leaves its catalog outside them.
+			if compressed {
+				base = merge(t, Sample(true), pagesPDF(2))
+			}
+			for _, u := range unindexed {
+				t.Run(fmt.Sprintf("%s/compressed=%v/%s", c.name, compressed, u.name), func(t *testing.T) {
+					src := u.damage(base)
+					var saved []byte
+					got := keeps(t, base, src, func(d *Doc) ([]byte, error) {
+						out, err := c.save(d)
+						saved = out
+						return out, err
+					})
+					if !bytes.HasPrefix(saved, src) {
+						t.Error("the bytes of the file changed")
+					}
+					if got.rebuilt || got.trailer["Prev"] != nil {
+						t.Error("the result has no complete table of its own")
+					}
+					first, err := c.save(mustOpen(t, base))
+					if err != nil {
+						t.Fatal(err)
+					}
+					keeps(t, first, saved, again(t))
+				})
+			}
+		}
+	}
+}
+
+func TestSaveOfARebuiltDocumentRefusesANumberAboveTheLimit(t *testing.T) {
+	u := mustOpen(t, withPosition(Sample(false), "0")).newUpdate()
+	u.objs[maxObjectNum+1] = String("over")
+	if out, err := u.bytes(); !errors.Is(err, errNoNumbers) || out != nil {
+		t.Errorf("%d bytes, err = %v", len(out), err)
+	}
+}

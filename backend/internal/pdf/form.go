@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -461,16 +462,35 @@ func (u *update) markAcroForm() {
 	delete(af, "XFA")
 }
 
-// bytes returns the document with the update appended.
+// Repaired returns the file with a complete table appended when it had to be
+// rebuilt, for a program that adds its own update to it. Otherwise it returns
+// the file as it is.
+func (d *Doc) Repaired() ([]byte, error) {
+	if !d.rebuilt {
+		return d.data, nil
+	}
+	return d.newUpdate().bytes()
+}
+
+// bytes returns the document with the update appended. A rebuilt document has
+// no table an update could point back to, so it gets one of all its objects.
 func (u *update) bytes() ([]byte, error) {
 	var b bytes.Buffer
 	b.Write(u.d.data)
 	if len(u.d.data) > 0 && u.d.data[len(u.d.data)-1] != '\n' {
 		b.WriteByte('\n')
 	}
-	offsets := map[int]int{}
+	entries := map[int]xrefEntry{} // what the new table lists
+	if u.d.rebuilt {
+		for n, e := range u.d.xref {
+			if e.typ != 0 {
+				entries[n] = e
+			}
+		}
+		entries[0] = xrefEntry{gen: 65535} // the head of the free list
+	}
 	write := func(n, gen int, o Object) {
-		offsets[n] = b.Len()
+		entries[n] = xrefEntry{typ: 1, off: b.Len(), gen: gen}
 		fmt.Fprintf(&b, "%d %d obj\n", n, gen)
 		writeObject(&b, o)
 		b.WriteString("\nendobj\n")
@@ -484,8 +504,15 @@ func (u *update) bytes() ([]byte, error) {
 		write(n, u.gens[n], u.objs[n])
 	}
 
+	nums = slices.Sorted(maps.Keys(entries))
+	// A plain table can't list objects held in object streams.
+	stream := u.d.xrefIsStream
+	for _, e := range entries {
+		stream = stream || e.typ == 2
+	}
+
 	xnum := 0
-	if u.d.xrefIsStream {
+	if stream {
 		xnum = u.number()
 	}
 	trailer := Dict{"Size": u.size(xnum), "Root": u.d.trailer["Root"]}
@@ -494,7 +521,7 @@ func (u *update) bytes() ([]byte, error) {
 			trailer[k] = v
 		}
 	}
-	if u.d.startxref > 0 {
+	if u.d.startxref > 0 && !u.d.rebuilt {
 		trailer["Prev"] = u.d.startxref
 	}
 	xrefOff := b.Len()
@@ -503,10 +530,16 @@ func (u *update) bytes() ([]byte, error) {
 		return nil, errNoNumbers
 	}
 
-	if u.d.xrefIsStream {
+	if stream {
 		nums = append(nums, xnum)
 		sort.Ints(nums)
-		offsets[xnum] = xrefOff
+		entries[xnum] = xrefEntry{typ: 1, off: xrefOff}
+		// The last column holds a generation, or a place in an object stream,
+		// which in a rebuilt document can take more than two bytes.
+		last := 2
+		if u.d.rebuilt {
+			last = 3
+		}
 		var index Array
 		var data []byte
 		for i := 0; i < len(nums); {
@@ -516,13 +549,20 @@ func (u *update) bytes() ([]byte, error) {
 			}
 			index = append(index, nums[i], j-i+1)
 			for _, n := range nums[i : j+1] {
-				off, gen := offsets[n], u.gens[n]
-				data = append(data, 1, byte(off>>24), byte(off>>16), byte(off>>8), byte(off), byte(gen>>8), byte(gen))
+				e := entries[n]
+				second, third := e.off, e.gen
+				if e.typ == 2 {
+					second, third = e.stm, e.idx
+				}
+				data = append(data, byte(e.typ), byte(second>>24), byte(second>>16), byte(second>>8), byte(second))
+				for shift := 8 * (last - 1); shift >= 0; shift -= 8 {
+					data = append(data, byte(third>>shift))
+				}
 			}
 			i = j + 1
 		}
 		trailer["Type"] = Name("XRef")
-		trailer["W"], trailer["Index"] = Array{1, 4, 2}, index
+		trailer["W"], trailer["Index"] = Array{1, 4, last}, index
 		write(xnum, 0, &Stream{Dict: trailer, Data: data})
 	} else {
 		b.WriteString("xref\n")
@@ -533,7 +573,11 @@ func (u *update) bytes() ([]byte, error) {
 			}
 			fmt.Fprintf(&b, "%d %d\n", nums[i], j-i+1)
 			for _, n := range nums[i : j+1] {
-				fmt.Fprintf(&b, "%010d %05d n\r\n", offsets[n], u.gens[n])
+				e, kind := entries[n], 'n'
+				if e.typ == 0 {
+					kind = 'f'
+				}
+				fmt.Fprintf(&b, "%010d %05d %c\r\n", e.off, e.gen, kind)
 			}
 			i = j + 1
 		}

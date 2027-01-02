@@ -40,10 +40,9 @@ var (
 // The new images are appended as an incremental update, so the old ones are
 // still in the file: it is meant to be written out again by something that
 // drops them, like qpdf. Without a change it returns the file as it was, as it
-// does for one whose cross-reference table had to be rebuilt, which an update
-// has nothing to point back to.
+// does for one whose cross-reference table had to be rebuilt.
 func (d *Doc) RecompressImages(ctx context.Context) ([]byte, int, error) {
-	if d.rebuilt() {
+	if d.rebuilt {
 		return d.data, 0, nil
 	}
 	live := d.reachable()
@@ -107,14 +106,6 @@ func (d *Doc) RecompressImages(ctx context.Context) ([]byte, int, error) {
 		return nil, 0, err
 	}
 	return data, len(u.objs), nil
-}
-
-// rebuilt says whether Open found the objects by scanning the file, because its
-// cross-reference table is broken. It asks what Open asked.
-func (d *Doc) rebuilt() bool {
-	again := &Doc{data: d.data}
-	again.reset()
-	return again.loadXref() != nil || again.dict(again.trailer["Root"]) == nil
 }
 
 // addSoftMaskGroups adds to masks everything a soft mask group is drawn with: a
