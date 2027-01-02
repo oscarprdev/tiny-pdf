@@ -140,5 +140,5 @@ func (d *Doc) MovePiece(req PieceMove) ([]byte, error) {
 	pd := u.edit(widget{pg.ref, pg.dict, true})
 	pd["Contents"] = u.add(flateStream([]byte(tail.String())))
 	pd["Resources"] = res
-	return u.bytes(), nil
+	return u.bytes()
 }

@@ -156,7 +156,11 @@ func (d *Doc) build(picks []PagePick, grouped bool) ([]byte, error) {
 	case o.c.over() || !o.fits():
 		return nil, ErrTooMuchToRepeat
 	}
-	out, err := Open(o.u.bytes())
+	data, err := o.u.bytes()
+	if err != nil {
+		return nil, err
+	}
+	out, err := Open(data)
 	if err != nil {
 		return nil, err
 	}

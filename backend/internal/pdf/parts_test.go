@@ -188,7 +188,11 @@ func TestRewriteDropsUnreachableObjects(t *testing.T) {
 	d := mustOpen(t, Sample(false))
 	u := d.newUpdate()
 	u.add(Dict{"Junk": String("orphan-marker")})
-	withJunk := mustOpen(t, u.bytes())
+	junk, err := u.bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	withJunk := mustOpen(t, junk)
 	if !bytes.Contains(withJunk.data, []byte("orphan-marker")) {
 		t.Fatal("setup")
 	}

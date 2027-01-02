@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -366,7 +367,7 @@ func (d *Doc) Fill(values map[string]string) ([]byte, error) {
 		return d.data, nil
 	}
 	u.markAcroForm()
-	return u.bytes(), nil
+	return u.bytes()
 }
 
 // update collects modified and new objects for an incremental save.
@@ -460,7 +461,8 @@ func (u *update) markAcroForm() {
 	delete(af, "XFA")
 }
 
-func (u *update) bytes() []byte {
+// bytes returns the document with the update appended.
+func (u *update) bytes() ([]byte, error) {
 	var b bytes.Buffer
 	b.Write(u.d.data)
 	if len(u.d.data) > 0 && u.d.data[len(u.d.data)-1] != '\n' {
@@ -496,6 +498,10 @@ func (u *update) bytes() []byte {
 		trailer["Prev"] = u.d.startxref
 	}
 	xrefOff := b.Len()
+	// Readers drop higher numbers, so the file would be missing objects.
+	if max(xnum, slices.Max(nums)) > maxObjectNum {
+		return nil, errNoNumbers
+	}
 
 	if u.d.xrefIsStream {
 		nums = append(nums, xnum)
@@ -536,7 +542,7 @@ func (u *update) bytes() []byte {
 		b.WriteByte('\n')
 	}
 	fmt.Fprintf(&b, "startxref\n%d\n%%%%EOF\n", xrefOff)
-	return b.Bytes()
+	return b.Bytes(), nil
 }
 
 // appearance builds a simple /AP /N stream for a text or combo field so the

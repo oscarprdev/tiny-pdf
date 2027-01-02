@@ -446,7 +446,10 @@ func TestWatermarkIsAFreshFile(t *testing.T) {
 	d := mustOpen(t, base)
 	u := d.newUpdate()
 	u.objs[4] = &Stream{Dict: Dict{}, Data: []byte("BT /F1 12 Tf (second) Tj ET")}
-	src := u.bytes()
+	src, err := u.bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	out := watermarked(t, src, textStamp(t, "MARK"), middle)
 	if Updates(out) != 1 || bytes.Contains(out, []byte("/Prev")) || bytes.HasPrefix(out, base) {

@@ -148,7 +148,11 @@ func (d *Doc) EditText(req TextRequest) ([]byte, TextEdit, error) {
 		res["Font"] = fonts
 		pd["Resources"] = res
 	}
-	return u.bytes(), edit, nil
+	data, err := u.bytes()
+	if err != nil {
+		return nil, TextEdit{}, err
+	}
+	return data, edit, nil
 }
 
 // newEdit wraps the selected glyphs in a TinyEdit marker. A selection

@@ -203,7 +203,7 @@ func (d *Doc) Merge(other *Doc, name, otherName string) ([]byte, error) {
 	if len(fields) > 0 {
 		d.mergeForm(u, cat, other, fields, fonts)
 	}
-	return u.bytes(), nil
+	return u.bytes()
 }
 
 // mergeForm adds the copied top-level fields of other to the form of d.
