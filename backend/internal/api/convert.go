@@ -76,9 +76,13 @@ func toPictures(ext string, format ...string) func(context.Context, *ToolInput) 
 		// Fewer dots on a large page, whose picture would not fit in memory.
 		dpi := min(pictureDPI, maxPictureSide*72/max(in.Doc.LongestSide(), 1))
 		args := append([]string{"-r", strconv.FormatFloat(dpi, 'f', 3, 64), "-cropbox"}, format...)
+		data, err := in.Doc.Repaired()
+		if err != nil {
+			return nil, err
+		}
 		res, err := in.Runner.Run(ctx, native.PDFToPPM{}, native.Job{
 			Args:   append(args, "in/a.pdf", "out/page"),
-			Files:  map[string][]byte{"a.pdf": in.Data},
+			Files:  map[string][]byte{"a.pdf": data},
 			Limits: native.Limits{Time: pictureLimits.Time, Output: int64(maxPDFSize)},
 		})
 		if errors.Is(err, native.ErrOutput) {
@@ -143,9 +147,13 @@ var _ = registerTool(Tool{
 var slideFile = regexp.MustCompile(`^ppt/slides/slide[0-9]+\.xml$`)
 
 func toPptx(ctx context.Context, in *ToolInput) (*ToolResult, error) {
+	data, err := in.Doc.Repaired()
+	if err != nil {
+		return nil, err
+	}
 	res, err := in.Runner.Run(ctx, native.LibreOffice{}, native.Job{
 		Args:   []string{"--infilter=impress_pdf_import", "--convert-to", "pptx:Impress MS PowerPoint 2007 XML", "--outdir", "out", "in/a.pdf"},
-		Files:  map[string][]byte{"a.pdf": in.Data},
+		Files:  map[string][]byte{"a.pdf": data},
 		Limits: native.Limits{Time: maxToolTime, Output: int64(maxPDFSize)},
 	})
 	if err != nil {

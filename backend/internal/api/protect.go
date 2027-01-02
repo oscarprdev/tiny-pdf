@@ -87,10 +87,15 @@ func protect(ctx context.Context, in *ToolInput) (*ToolResult, error) {
 	if err := opts.check(); err != nil {
 		return nil, err
 	}
+	// qpdf reads the tables alone, so it gets a complete one.
+	data, err := in.Doc.Repaired()
+	if err != nil {
+		return nil, err
+	}
 	res, err := in.Runner.Run(ctx, native.QPDF{}, native.Job{
 		// A file qpdf had to repair ends in a warning, and still counts.
 		Args:    []string{"--warning-exit-0", "@secret/args", "in/a.pdf", "out/a.pdf"},
-		Files:   map[string][]byte{"a.pdf": in.Data},
+		Files:   map[string][]byte{"a.pdf": data},
 		Secrets: map[string][]byte{"args": opts.arguments()},
 	})
 	if err != nil {
