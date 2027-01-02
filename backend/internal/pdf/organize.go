@@ -40,10 +40,11 @@ var pageKeys = []Name{"BleedBox", "TrimBox", "ArtBox", "UserUnit", "Group", "Tra
 // the two share one dictionary.
 var fieldKeys = []Name{"FT", "T", "TU", "TM", "Ff", "V", "DV", "MaxLen", "Opt", "Lock", "SV"}
 
-// Where each operator that takes a name looks it up in the resources. Color
-// spaces aren't listed: that category is kept whole, as images name it too.
+// Where each operator that takes a name looks it up in the resources. Images,
+// shadings and other color spaces name color spaces too: see colorSpaces.
 var looksIn = map[string]Name{
 	"Tf": "Font", "Do": "XObject", "gs": "ExtGState", "sh": "Shading",
+	"cs": "ColorSpace", "CS": "ColorSpace",
 	"sc": "Pattern", "SC": "Pattern", "scn": "Pattern", "SCN": "Pattern",
 	"BDC": "Properties", "DP": "Properties",
 }
@@ -225,7 +226,7 @@ func (o *organizer) dropResources() {
 	for _, pg := range o.pages {
 		add(pg.inh["Resources"])
 		for category, v := range pg.resources {
-			if category != "ColorSpace" && category != "ProcSet" { // kept whole
+			if category != "ProcSet" { // kept whole
 				add(v)
 			}
 		}
@@ -615,7 +616,7 @@ func (o *organizer) cut(res Dict, used map[resource]bool) Dict {
 	out := Dict{}
 	for category, v := range res {
 		switch category {
-		case "XObject", "Pattern", "Shading", "Properties", "Font", "ExtGState":
+		case "XObject", "Pattern", "Shading", "Properties", "Font", "ExtGState", "ColorSpace":
 			kept := Dict{}
 			for name, entry := range o.d.dict(v) {
 				if used[resource{category, name}] {
@@ -623,7 +624,7 @@ func (o *organizer) cut(res Dict, used map[resource]bool) Dict {
 				}
 			}
 			out[category] = kept
-		case "ColorSpace", "ProcSet":
+		case "ProcSet":
 			out[category] = v
 		}
 	}
@@ -634,7 +635,15 @@ func (o *organizer) cut(res Dict, used map[resource]bool) Dict {
 // that borrow res, as they have no resources of their own.
 func (o *organizer) names(content []byte, res Dict, used map[resource]bool, seen map[int]bool, depth int) {
 	var found []resource
+	space := o.colorSpaces(res, used)
+	// Device colors use the default spaces without naming them.
+	for _, name := range []Name{"DefaultGray", "DefaultRGB", "DefaultCMYK"} {
+		space(name, 0)
+	}
 	for _, op := range parseContent(content) {
+		if op.name == "BI" {
+			space(inlineSpace(op.raw), 0)
+		}
 		category, takesName := looksIn[op.name]
 		if !takesName {
 			continue
@@ -685,13 +694,74 @@ func (o *organizer) names(content []byte, res Dict, used map[resource]bool, seen
 		switch r.category {
 		case "XObject":
 			borrowed(entry)
+			if image := o.d.dict(entry); o.d.name(image["Subtype"]) == "Image" {
+				space(image["ColorSpace"], 0)
+			}
 		case "Pattern":
 			borrowed(entry)
-			state(o.d.dict(entry)["ExtGState"])
+			pattern := o.d.dict(entry)
+			state(pattern["ExtGState"])
+			space(o.d.dict(pattern["Shading"])["ColorSpace"], 0)
+		case "Shading":
+			space(o.d.dict(entry)["ColorSpace"], 0)
+		case "ColorSpace":
+			space(entry, 0)
 		case "ExtGState":
 			state(entry)
 		case "Font":
 			glyphs(entry)
+		}
+	}
+}
+
+// colorSpaces returns a function that marks as used the entries of res that a
+// color space names: itself, or the space it is based on.
+func (o *organizer) colorSpaces(res Dict, used map[resource]bool) func(Object, int) {
+	var mark func(Object, int)
+	mark = func(space Object, depth int) {
+		if depth > 8 {
+			o.unread = true
+			return
+		}
+		switch v := o.d.Resolve(space).(type) {
+		case Name:
+			if r := (resource{"ColorSpace", v}); !used[r] {
+				used[r] = true
+				mark(o.d.dict(res["ColorSpace"])[v], depth+1)
+			}
+		case Array:
+			if len(v) == 0 {
+				return
+			}
+			base := 0
+			switch o.d.name(v[0]) {
+			case "Indexed", "I", "Pattern":
+				base = 1
+			case "Separation", "DeviceN":
+				base = 2 // before it are the names of the colorants
+			}
+			if base > 0 && base < len(v) {
+				mark(v[base], depth+1)
+			}
+		}
+	}
+	return mark
+}
+
+// inlineSpace is the color space the entries of an inline image name, or nil.
+func inlineSpace(raw []byte) Object {
+	p := &parser{b: raw[min(2, len(raw)):]} // past BI
+	for {
+		key, err := p.parse()
+		if err != nil || key == keyword("ID") {
+			return nil
+		}
+		value, err := p.parse()
+		if err != nil {
+			return nil
+		}
+		if key == Name("CS") || key == Name("ColorSpace") {
+			return value
 		}
 	}
 }
