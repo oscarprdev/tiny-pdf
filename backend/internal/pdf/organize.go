@@ -16,8 +16,10 @@ import (
 // that only it had is dropped wherever it is found, and shared resources are cut
 // down to what the chosen pages use. Bookmarks, named destinations, page labels,
 // the structure tree and the XML metadata are not carried over, since they are
-// about the document as a whole. When pages are left out, layers, form fonts
-// and private data of other programs are cut down in the same way.
+// about the document as a whole. When pages are left out, neither are the title,
+// the author and the rest of the document information, and layers, form fonts,
+// color spaces, button values and private data of other programs are cut down in
+// the same way.
 
 // ErrInseparable is returned when a page can't be read well enough to tell what
 // it shares with the pages to leave out.
@@ -971,11 +973,10 @@ func (o *organizer) lands(dest Object) bool {
 	return ok && kept
 }
 
-// info carries over what the document says about itself. A merged document says
-// what one of its PDFs did, and which can't be told, so it is left behind with
-// the pages.
+// info carries over what the document says about itself. It describes the whole
+// of it, so it is left behind with the pages.
 func (o *organizer) info(blank *Doc) {
-	if _, _, merged := o.d.partsRoot(); merged && o.removing {
+	if o.removing {
 		return
 	}
 	source := o.d.dict(o.d.trailer["Info"])

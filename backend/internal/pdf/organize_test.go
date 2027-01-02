@@ -265,8 +265,7 @@ func TestOrganizeLeavesNothingOfARemovedPage(t *testing.T) {
 	if strings.Join(targets, ",") != "none,page 3,none" {
 		t.Errorf("link targets = %q", targets)
 	}
-	info := got.dict(got.trailer["Info"])
-	if title, _ := got.Resolve(info["Title"]).(String); string(title) != "Report" || info["Custom"] != nil {
+	if info := got.trailer["Info"]; info != nil {
 		t.Errorf("info = %v", info)
 	}
 }
