@@ -3,6 +3,7 @@ package pdf
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"testing"
 )
 
@@ -117,5 +118,129 @@ func TestOpenRecoversAFileSavedWithAnIncompleteTable(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+// leftAlone checks that a file opens as its tables alone describe it.
+func leftAlone(t *testing.T, data []byte) {
+	t.Helper()
+	want, err := open(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := mustOpen(t, data)
+	if got.rebuilt != want.rebuilt || !maps.Equal(got.xref, want.xref) {
+		t.Errorf("rebuilt = %v with %d objects, want %v with %d",
+			got.rebuilt, len(got.xref), want.rebuilt, len(want.xref))
+	}
+}
+
+func addOnePage(t *testing.T) save {
+	return func(d *Doc) ([]byte, error) {
+		return d.Merge(mustOpen(t, pagesPDF(1)), "a.pdf", "b.pdf")
+	}
+}
+
+// later appends an update, as another program would to a file with usable
+// tables: the objects, and a table of them and of the freed numbers.
+func later(t *testing.T, data []byte, objs map[int]string, freed ...int) []byte {
+	t.Helper()
+	d, err := open(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := bytes.NewBuffer(bytes.Clone(data))
+	var table bytes.Buffer
+	for num, body := range objs {
+		fmt.Fprintf(&table, "%d 1\n%010d 00000 n\r\n", num, b.Len())
+		fmt.Fprintf(b, "%d 0 obj\n%s\nendobj\n", num, body)
+	}
+	for _, num := range freed {
+		fmt.Fprintf(&table, "%d 1\n0000000000 00001 f\r\n", num)
+	}
+	xref := b.Len()
+	fmt.Fprintf(b, "xref\n%strailer\n<< /Size 100 /Root 1 0 R /Prev %d >>\nstartxref\n%d\n%%%%EOF\n",
+		table.String(), d.startxref, xref)
+	return b.Bytes()
+}
+
+// onePageLeft is the page tree of pagesPDF(3) with its first page alone.
+const onePageLeft = "<< /Type /Pages /Kids [4 0 R] /Count 1 /MediaBox [0 0 300 400] /Resources << /Font << /F1 3 0 R >> >> >>"
+
+// objectStream is an object stream holding one object.
+func objectStream(num int, body string) string {
+	head := fmt.Sprintf("%d 0 ", num)
+	return streamObj(fmt.Sprintf("/Type /ObjStm /N 1 /First %d", len(head)), head+body)
+}
+
+func TestOpenKeepsRemovedPagesAway(t *testing.T) {
+	t.Run("removed before the save", func(t *testing.T) {
+		base := later(t, pagesPDF(3), map[int]string{2: onePageLeft})
+		damaged := earlier(t, withPosition(base, "0"), addOnePage(t))
+		if got, want := shown(t, mustOpen(t, damaged)), "1,1"; got != want {
+			t.Errorf("pages = %s, want %s", got, want)
+		}
+	})
+	t.Run("removed after the save", func(t *testing.T) {
+		damaged := earlier(t, withPosition(pagesPDF(3), "0"), addOnePage(t))
+		whole := mustOpen(t, damaged)
+		root, _, _ := whole.partsRoot()
+		one := later(t, damaged, map[int]string{
+			root.Num: "<< /Type /Pages /Kids [4 0 R] /Count 1 /Resources << /Font << /F1 3 0 R >> >> >>",
+		})
+		if got := mustOpen(t, one).PageCount(); got != 1 {
+			t.Errorf("%d pages, want 1", got)
+		}
+	})
+	t.Run("freed after the save", func(t *testing.T) {
+		damaged := earlier(t, withPosition(pagesPDF(3), "0"), addOnePage(t))
+		got := mustOpen(t, later(t, damaged, nil, 5))
+		if o := got.object(5); o != nil || !got.rebuilt {
+			t.Errorf("rebuilt = %v, object 5 = %v, want a freed object", got.rebuilt, o)
+		}
+	})
+}
+
+// An object stream written after the object holds another version of it, without
+// the removed pages: which one is the newest is not certain.
+func TestOpenLeavesAFileWithUnclearVersions(t *testing.T) {
+	base := append(pagesPDF(3), fmt.Sprintf("50 0 obj\n%s\nendobj\nstartxref\n0\n%%%%EOF\n", objectStream(2, onePageLeft))...)
+	leftAlone(t, earlier(t, base, addOnePage(t)))
+}
+
+func TestOpenTakesNothingFromInsideAStream(t *testing.T) {
+	attached := "20 0 obj\n(attached)\nendobj\n21 0 obj\n" + objectStream(22, "(attached)") + "\nendobj\n"
+	base := buildPDF("",
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] >>",
+		streamObj("/Type /EmbeddedFile", attached))
+	got := mustOpen(t, earlier(t, withPosition(base, "0"), addOnePage(t)))
+	if !got.rebuilt || got.PageCount() != 2 {
+		t.Fatalf("rebuilt = %v, %d pages", got.rebuilt, got.PageCount())
+	}
+	for _, num := range []int{20, 21, 22} {
+		if e, ok := got.xref[num]; ok {
+			t.Errorf("object %d was taken: %+v", num, e)
+		}
+	}
+}
+
+func TestOpenLeavesAHealthyFileAlone(t *testing.T) {
+	merged := merge(t, Sample(true), pagesPDF(2))
+	for name, data := range map[string][]byte{
+		"a table":                      Sample(false),
+		"a stream":                     Sample(true),
+		"updated":                      merged,
+		"an update of a rebuilt file":  earlier(t, merged, addOnePage(t)),
+		"a good base, a bad way back":  bytes.Replace(merge(t, pagesPDF(3), pagesPDF(1)), []byte("/Prev "), []byte("/Prev 9"), 1),
+		"a table not from object zero": bytes.Replace(pagesPDF(1), []byte("xref\n0 6\n0000000000 65535 f\r\n"), []byte("xref\n1 5\n"), 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			leftAlone(t, data)
+			if mustOpen(t, data).rebuilt {
+				t.Error("the file was rebuilt")
+			}
+		})
 	}
 }
