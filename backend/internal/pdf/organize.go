@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 )
 
@@ -15,8 +16,10 @@ import (
 // that only it had is dropped wherever it is found, and shared resources are cut
 // down to what the chosen pages use. Bookmarks, named destinations, page labels,
 // the structure tree and the XML metadata are not carried over, since they are
-// about the document as a whole. When pages are left out, layers, form fonts
-// and private data of other programs are cut down in the same way.
+// about the document as a whole. When pages are left out, neither are the title,
+// the author and the rest of the document information, and layers, form fonts,
+// color spaces, button values and private data of other programs are cut down in
+// the same way.
 
 // ErrInseparable is returned when a page can't be read well enough to tell what
 // it shares with the pages to leave out.
@@ -39,10 +42,11 @@ var pageKeys = []Name{"BleedBox", "TrimBox", "ArtBox", "UserUnit", "Group", "Tra
 // the two share one dictionary.
 var fieldKeys = []Name{"FT", "T", "TU", "TM", "Ff", "V", "DV", "MaxLen", "Opt", "Lock", "SV"}
 
-// Where each operator that takes a name looks it up in the resources. Color
-// spaces aren't listed: that category is kept whole, as images name it too.
+// Where each operator that takes a name looks it up in the resources. Images,
+// shadings and other color spaces name color spaces too: see colorSpaces.
 var looksIn = map[string]Name{
 	"Tf": "Font", "Do": "XObject", "gs": "ExtGState", "sh": "Shading",
+	"cs": "ColorSpace", "CS": "ColorSpace",
 	"sc": "Pattern", "SC": "Pattern", "scn": "Pattern", "SCN": "Pattern",
 	"BDC": "Properties", "DP": "Properties",
 }
@@ -67,6 +71,14 @@ type organizer struct {
 	unread    bool           // a page or a drawing could not be read
 	resources map[int]Object // source page -> its resources in the new file
 	visited   map[int]bool   // fields walked and widgets taken
+	buttons   map[Ref]button // new widget or field -> what it holds
+}
+
+// button is what is on the new pages of a button, or of a part of its field.
+type button struct {
+	kind   Name            // of the field, when it has widgets under it
+	states map[string]bool // its widgets can be set to
+	lost   bool            // some widget is left out
 }
 
 // organAnnot is an annotation of a new page: a copy of ref, or of the dictionary
@@ -90,7 +102,7 @@ func (d *Doc) build(picks []PagePick, grouped bool) ([]byte, error) {
 	o := &organizer{
 		d: d, pages: d.pages(), picks: picks,
 		copies: map[int][]Ref{}, parents: map[Ref]Ref{}, fields: map[int]Ref{}, dropped: map[int]bool{},
-		resources: map[int]Object{}, visited: map[int]bool{},
+		resources: map[int]Object{}, visited: map[int]bool{}, buttons: map[Ref]button{},
 	}
 	if len(picks) == 0 {
 		return nil, errors.New("pdf: there are no pages to take")
@@ -217,7 +229,7 @@ func (o *organizer) dropResources() {
 	for _, pg := range o.pages {
 		add(pg.inh["Resources"])
 		for category, v := range pg.resources {
-			if category != "ColorSpace" && category != "ProcSet" { // kept whole
+			if category != "ProcSet" { // kept whole
 				add(v)
 			}
 		}
@@ -363,6 +375,7 @@ func (o *organizer) field(ref, parent Ref, kind Name, depth int) []Ref {
 			if parent.Num != 0 {
 				o.parents[copies[0]] = parent
 			}
+			o.buttons[copies[0]] = o.leaf(dict)
 			return copies
 		}
 		// Several copies show one field: it moves to a dictionary of its own.
@@ -375,6 +388,7 @@ func (o *organizer) field(ref, parent Ref, kind Name, depth int) []Ref {
 			}
 		}
 		fd["Kids"] = refArray(copies)
+		o.buttons[own] = o.leaf(dict)
 		if parent.Num != 0 {
 			fd["Parent"] = parent
 		}
@@ -391,6 +405,7 @@ func (o *organizer) field(ref, parent Ref, kind Name, depth int) []Ref {
 	var out []Ref
 	var values Array
 	lost := false // a kid has nothing on the new pages
+	taken := button{kind: kind, states: map[string]bool{}}
 	for i, k := range kids {
 		r, ok := k.(Ref)
 		kd := o.d.dict(k)
@@ -402,6 +417,10 @@ func (o *organizer) field(ref, parent Ref, kind Name, depth int) []Ref {
 		if _, parented := kd["Kids"]; named || parented {
 			below := o.field(r, own, kind, depth+1)
 			lost = lost || len(below) == 0
+			for _, b := range below {
+				taken.lost = taken.lost || o.buttons[b].lost
+				maps.Copy(taken.states, o.buttons[b].states)
+			}
 			out = append(out, below...)
 			continue
 		}
@@ -410,6 +429,9 @@ func (o *organizer) field(ref, parent Ref, kind Name, depth int) []Ref {
 		}
 		o.visited[r.Num] = true
 		lost = lost || len(o.copies[r.Num]) == 0
+		if len(o.copies[r.Num]) > 0 {
+			maps.Copy(taken.states, o.leaf(kd).states)
+		}
 		for _, w := range o.copies[r.Num] {
 			o.parents[w] = own
 			out = append(out, w)
@@ -431,6 +453,11 @@ func (o *organizer) field(ref, parent Ref, kind Name, depth int) []Ref {
 	if perWidget || kind == "Btn" && lost && o.removing {
 		delete(fd, "Opt")
 	}
+	taken.lost = taken.lost || lost
+	o.buttons[own] = taken
+	if taken.lost && o.removing {
+		o.unchoose(fd, kind, taken.states) // before the values are copied
+	}
 	fd, _ = o.c.value(fd).(Dict)
 	fd["Kids"] = refArray(out)
 	if perWidget {
@@ -441,6 +468,45 @@ func (o *organizer) field(ref, parent Ref, kind Name, depth int) []Ref {
 	}
 	o.u.objs[own.Num] = fd
 	return []Ref{own}
+}
+
+// leaf is what a widget that is on a new page holds. It is only looked at when
+// pages are left out.
+func (o *organizer) leaf(widget Dict) button {
+	states := map[string]bool{}
+	if !o.removing {
+		return button{states: states}
+	}
+	for _, s := range o.d.states(widget) {
+		states[s] = true
+	}
+	if as := o.d.name(widget["AS"]); as != "" {
+		states[string(as)] = true
+	}
+	return button{states: states}
+}
+
+// unchoose removes from a field the chosen values that none of its widgets has.
+// The value of any other kind of field belongs to all of its widgets.
+func (o *organizer) unchoose(field Dict, kind Name, states map[string]bool) {
+	for _, k := range []Name{"V", "DV"} {
+		v := o.d.Resolve(field[k])
+		switch v.(type) {
+		case Name:
+		case String:
+			if kind != "Btn" {
+				continue
+			}
+		default:
+			if kind == "Btn" {
+				delete(field, k)
+			}
+			continue
+		}
+		if s := o.d.textValue(v); s != "Off" && !states[s] {
+			delete(field, k)
+		}
+	}
 }
 
 // parts writes the pages under one node for each PDF they come from, and the
@@ -553,7 +619,7 @@ func (o *organizer) cut(res Dict, used map[resource]bool) Dict {
 	out := Dict{}
 	for category, v := range res {
 		switch category {
-		case "XObject", "Pattern", "Shading", "Properties", "Font", "ExtGState":
+		case "XObject", "Pattern", "Shading", "Properties", "Font", "ExtGState", "ColorSpace":
 			kept := Dict{}
 			for name, entry := range o.d.dict(v) {
 				if used[resource{category, name}] {
@@ -561,7 +627,7 @@ func (o *organizer) cut(res Dict, used map[resource]bool) Dict {
 				}
 			}
 			out[category] = kept
-		case "ColorSpace", "ProcSet":
+		case "ProcSet":
 			out[category] = v
 		}
 	}
@@ -572,7 +638,15 @@ func (o *organizer) cut(res Dict, used map[resource]bool) Dict {
 // that borrow res, as they have no resources of their own.
 func (o *organizer) names(content []byte, res Dict, used map[resource]bool, seen map[int]bool, depth int) {
 	var found []resource
+	space := o.colorSpaces(res, used)
+	// Device colors use the default spaces without naming them.
+	for _, name := range []Name{"DefaultGray", "DefaultRGB", "DefaultCMYK"} {
+		space(name, 0)
+	}
 	for _, op := range parseContent(content) {
+		if op.name == "BI" {
+			space(inlineSpace(op.raw), 0)
+		}
 		category, takesName := looksIn[op.name]
 		if !takesName {
 			continue
@@ -623,13 +697,74 @@ func (o *organizer) names(content []byte, res Dict, used map[resource]bool, seen
 		switch r.category {
 		case "XObject":
 			borrowed(entry)
+			if image := o.d.dict(entry); o.d.name(image["Subtype"]) == "Image" {
+				space(image["ColorSpace"], 0)
+			}
 		case "Pattern":
 			borrowed(entry)
-			state(o.d.dict(entry)["ExtGState"])
+			pattern := o.d.dict(entry)
+			state(pattern["ExtGState"])
+			space(o.d.dict(pattern["Shading"])["ColorSpace"], 0)
+		case "Shading":
+			space(o.d.dict(entry)["ColorSpace"], 0)
+		case "ColorSpace":
+			space(entry, 0)
 		case "ExtGState":
 			state(entry)
 		case "Font":
 			glyphs(entry)
+		}
+	}
+}
+
+// colorSpaces returns a function that marks as used the entries of res that a
+// color space names: itself, or the space it is based on.
+func (o *organizer) colorSpaces(res Dict, used map[resource]bool) func(Object, int) {
+	var mark func(Object, int)
+	mark = func(space Object, depth int) {
+		if depth > 8 {
+			o.unread = true
+			return
+		}
+		switch v := o.d.Resolve(space).(type) {
+		case Name:
+			if r := (resource{"ColorSpace", v}); !used[r] {
+				used[r] = true
+				mark(o.d.dict(res["ColorSpace"])[v], depth+1)
+			}
+		case Array:
+			if len(v) == 0 {
+				return
+			}
+			base := 0
+			switch o.d.name(v[0]) {
+			case "Indexed", "I", "Pattern":
+				base = 1
+			case "Separation", "DeviceN":
+				base = 2 // before it are the names of the colorants
+			}
+			if base > 0 && base < len(v) {
+				mark(v[base], depth+1)
+			}
+		}
+	}
+	return mark
+}
+
+// inlineSpace is the color space the entries of an inline image name, or nil.
+func inlineSpace(raw []byte) Object {
+	p := &parser{b: raw[min(2, len(raw)):]} // past BI
+	for {
+		key, err := p.parse()
+		if err != nil || key == keyword("ID") {
+			return nil
+		}
+		value, err := p.parse()
+		if err != nil {
+			return nil
+		}
+		if key == Name("CS") || key == Name("ColorSpace") {
+			return value
 		}
 	}
 }
@@ -813,6 +948,10 @@ func (o *organizer) annotation(a organAnnot, on Ref, here map[int]Ref) Dict {
 		}
 		delete(src, "AA")
 	}
+	// A widget may hold a chosen value of its own.
+	if field, ok := o.parents[a.ref]; ok && o.removing && o.buttons[field].lost {
+		o.unchoose(src, o.buttons[field].kind, o.buttons[field].states)
+	}
 	out, _ := o.c.value(src).(Dict)
 	out["P"] = on
 	for _, k := range []Name{"Popup", "Parent", "IRT"} {
@@ -839,11 +978,10 @@ func (o *organizer) lands(dest Object) bool {
 	return ok && kept
 }
 
-// info carries over what the document says about itself. A merged document says
-// what one of its PDFs did, and which can't be told, so it is left behind with
-// the pages.
+// info carries over what the document says about itself. It describes the whole
+// of it, so it is left behind with the pages.
 func (o *organizer) info(blank *Doc) {
-	if _, _, merged := o.d.partsRoot(); merged && o.removing {
+	if o.removing {
 		return
 	}
 	source := o.d.dict(o.d.trailer["Info"])
