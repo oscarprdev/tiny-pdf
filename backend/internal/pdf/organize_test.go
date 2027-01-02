@@ -849,3 +849,166 @@ func TestPagesTakenKeepOnlyWhatTheyUse(t *testing.T) {
 		})
 	}
 }
+
+// A button keeps its chosen value only while a widget on a new page has it.
+func TestPagesTakenKeepAButtonValueOnlyWithItsWidget(t *testing.T) {
+	widget := func(parent, state string) string {
+		return "<< /Type /Annot /Subtype /Widget /Parent " + parent + " /Rect [0 0 9 9] /AS /Off /AP << /N << /" + state + " 8 0 R /Off 8 0 R >> >> >>"
+	}
+	// Object 6 is the widget on the page taken and object 7 the one on the other.
+	document := func(field, parent, first, second string, extra ...string) []byte {
+		return buildPDF("", append([]string{
+			"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [" + field + "] >> >>",
+			"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+			"<< /Type /Page /Parent 2 0 R /Annots [6 0 R] >>",
+			"<< /Type /Page /Parent 2 0 R /Annots [7 0 R] >>",
+			parent,
+			widget("5 0 R", first),
+			widget("5 0 R", second),
+			streamObj("/Subtype /Form /BBox [0 0 9 9]", ""),
+		}, extra...)...)
+	}
+	radio := func(values string) string {
+		return "<< /FT /Btn /Ff 32768 /T (pick) " + values + " /Kids [6 0 R 7 0 R] >>"
+	}
+	tests := []struct {
+		name  string
+		src   []byte
+		value string // of the field in the new file
+		gone  bool   // the value naming LEFT
+	}{
+		{"chosen on the other page", document("5 0 R", radio("/V /LEFT /DV /LEFT"), "Here", "LEFT"), "Off", true},
+		{"a value held elsewhere", document("5 0 R", radio("/V 9 0 R"), "Here", "LEFT", "/LEFT"), "Off", true},
+		{"a value written as text", document("5 0 R", radio("/V (LEFT)"), "Here", "LEFT"), "Off", true},
+		{"a value on the parent of the field", document("9 0 R",
+			"<< /T (pick) /Parent 9 0 R /Kids [6 0 R 7 0 R] >>", "Here", "LEFT",
+			"<< /FT /Btn /Ff 32768 /T (group) /V /LEFT /Kids [5 0 R] >>"), "Off", true},
+		{"chosen on the page taken", document("5 0 R", radio("/V /Here /DV /Here"), "Here", "There"), "Here", false},
+		{"the same state on both pages", document("5 0 R", radio("/V /Same"), "Same", "Same"), "Same", false},
+		{"chosen under the parent of the field", document("9 0 R",
+			"<< /T (pick) /Parent 9 0 R /Kids [6 0 R 7 0 R] >>", "Here", "There",
+			"<< /FT /Btn /Ff 32768 /T (group) /V /Here /Kids [5 0 R] >>"), "Here", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out := organize(t, tt.src, pick(0)...)
+			if got := mentioned(t, out, "LEFT"); tt.gone && got != nil {
+				t.Errorf("the value is still in the file")
+			}
+			d := mustOpen(t, out)
+			fields := d.Fields()
+			if len(fields) != 1 || fields[0].Value != tt.value || len(fields[0].Options) != 1 {
+				t.Fatalf("fields = %+v", fields)
+			}
+			filled, err := d.Fill(map[string]string{fields[0].Name: fields[0].Options[0]})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := mustOpen(t, filled).Fields()[0].Value; got != fields[0].Options[0] {
+				t.Errorf("filled value = %q", got)
+			}
+		})
+	}
+}
+
+// A new PDF with pages left out lists only the color spaces it draws with.
+func TestPagesTakenKeepOnlyTheColorSpacesDrawnWith(t *testing.T) {
+	spot := func(colorant string) string {
+		return "[/Separation /" + colorant + " /DeviceGray << /FunctionType 2 /Domain [0 1] /N 1 >>]"
+	}
+	shading := "<< /ShadingType 2 /ColorSpace /Used /Coords [0 0 1 1] >>"
+	image := "/Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /Used"
+	// The page taken draws with the list both pages share, which has Used,
+	// LEFT-SPOT under Other, and the entries of spaces. Object 7 is the image.
+	document := func(content, used, spaces, extra string) []byte {
+		return buildPDF("",
+			"<< /Type /Catalog /Pages 2 0 R >>",
+			"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /Resources 5 0 R >>",
+			"<< /Type /Page /Parent 2 0 R /Contents 6 0 R >>",
+			"<< /Type /Page /Parent 2 0 R >>",
+			"<< /ColorSpace << /Used "+used+" /Other "+spot("LEFT-SPOT")+" "+spaces+" >> "+extra+" >>",
+			streamObj("", content),
+			streamObj(image, "a"),
+		)
+	}
+	drawn := func(content, extra string) []byte {
+		return document(content, spot("KEPT-SPOT"), "", extra)
+	}
+	based := func(top string) []byte {
+		return document("/Top cs", spot("KEPT-SPOT"), "/Top "+top, "")
+	}
+	function := "<< /FunctionType 2 /Domain [0 1] /N 1 >>"
+	tests := []struct {
+		name string
+		src  []byte
+		kept []string
+	}{
+		{"a fill color", drawn("/Used cs 1 scn", ""), []string{"KEPT-SPOT"}},
+		{"a stroke color", drawn("/Used CS 1 SCN", ""), []string{"KEPT-SPOT"}},
+		{"an inline image", drawn("BI /W 1 /H 1 /BPC 8 /CS /Used ID a EI", ""), []string{"KEPT-SPOT"}},
+		{"the base of an inline image", drawn("BI /W 1 /H 1 /BPC 8 /CS [/I /Used 0 <00>] ID a EI", ""), []string{"KEPT-SPOT"}},
+		{"an image", drawn("/X Do", "/XObject << /X 7 0 R >>"), []string{"KEPT-SPOT"}},
+		{"a shading", drawn("/S sh", "/Shading << /S "+shading+" >>"), []string{"KEPT-SPOT"}},
+		{"a shading pattern", drawn("/Pattern cs /P scn", "/Pattern << /P << /PatternType 2 /Shading "+shading+" >> >>"), []string{"KEPT-SPOT"}},
+		{"the base of an indexed space", based("[/Indexed /Used 0 <00>]"), []string{"KEPT-SPOT"}},
+		{"the base of a pattern space", based("[/Pattern /Used]"), []string{"KEPT-SPOT"}},
+		{"the alternate of a spot color", based("[/DeviceN [/Other] /Used " + function + "]"), []string{"KEPT-SPOT"}},
+		{"a colorant named like another entry", document("/Used cs", spot("Other"), "", ""), []string{"/Separation"}},
+		{"a default for device colors", document("1 g", spot("KEPT-SPOT"), "/DefaultGray "+spot("KEPT-DEFAULT"), ""), []string{"KEPT-DEFAULT"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out := organize(t, tt.src, pick(0)...)
+			if got := mentioned(t, out, "LEFT-SPOT"); got != nil {
+				t.Errorf("should not be in the file: %q", got)
+			}
+			if got := mentioned(t, out, tt.kept...); len(got) != len(tt.kept) {
+				t.Errorf("in the file: %q, want all of %q", got, tt.kept)
+			}
+		})
+	}
+	t.Run("no page left out", func(t *testing.T) {
+		out := organize(t, drawn("/Used cs", ""), pick(1, 0)...)
+		if got := mentioned(t, out, "LEFT-SPOT", "KEPT-SPOT"); len(got) != 2 {
+			t.Errorf("in the file: %q", got)
+		}
+	})
+}
+
+// The title and author describe the whole document.
+func TestPagesTakenLeaveTheInformationBehind(t *testing.T) {
+	d, err := Open(pagesPDF(2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := d.newUpdate()
+	d.trailer["Info"] = u.add(Dict{"Title": String("WHOLE-TITLE"), "Author": String("WHOLE-AUTHOR")})
+	src, err := u.bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	extract := func(pages ...int) []byte {
+		out, err := mustOpen(t, src).ExtractPages(pages)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	for name, tt := range map[string]struct {
+		out  []byte
+		kept bool
+	}{
+		"a page organized out":  {organize(t, src, pick(0)...), false},
+		"a page repeated alone": {organize(t, src, pick(1, 1)...), false},
+		"a page split off":      {extract(0), false},
+		"pages reordered":       {organize(t, src, pick(1, 0)...), true},
+		"a page duplicated":     {organize(t, src, pick(0, 1, 0)...), true},
+		"every page split off":  {extract(0, 1), true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := mentioned(t, tt.out, "WHOLE-TITLE", "WHOLE-AUTHOR"); len(got) == 2 != tt.kept || len(got) == 1 {
+				t.Errorf("in the file: %q", got)
+			}
+		})
+	}
+}
