@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { EarlierFilesNotice } from "./earlier-files-notice";
 import { Library } from "./library";
 import { UploadZone } from "./upload-zone";
 
@@ -8,7 +9,10 @@ export function Overview() {
   return (
     <div className="flex-1 overflow-auto p-6">
       <div className="mx-auto flex max-w-5xl flex-col gap-8">
-        <h1 className="text-3xl font-medium">Overview</h1>
+        <h1 id="overview-heading" tabIndex={-1} className="text-3xl font-medium outline-none">
+          Overview
+        </h1>
+        <EarlierFilesNotice focusOnDismiss="overview-heading" />
         <UploadZone />
         <Suspense fallback={<LibrarySkeleton />}>
           <Library />
