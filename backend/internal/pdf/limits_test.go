@@ -2,6 +2,7 @@ package pdf
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -32,6 +33,61 @@ func TestDecodeRefusesAStreamThatInflatesTooFar(t *testing.T) {
 	out, err := d.decode(&Stream{Dict: Dict{"Filter": Name("FlateDecode")}, Data: deflate([]byte("small"))})
 	if err != nil || !bytes.Equal(out, []byte("small")) {
 		t.Fatalf("decode = %q, %v", out, err)
+	}
+}
+
+func TestDecodeRefusesAnASCIIStreamThatExpandsTooFar(t *testing.T) {
+	d := &Doc{}
+	d.reset()
+	// Each z stands for four bytes.
+	data := bytes.Repeat([]byte{'z'}, maxInflated/4+1)
+	out, err := d.decode(&Stream{Dict: Dict{"Filter": Name("ASCII85Decode")}, Data: data})
+	if !errors.Is(err, errTooBig) || out != nil {
+		t.Fatalf("decode = %d bytes, %v, want errTooBig", len(out), err)
+	}
+}
+
+// Streams that read a lot and give little count for what they read, as one may
+// be listed endlessly.
+func TestPageLimitCountsTheWorkOfDecoding(t *testing.T) {
+	blank := strings.Repeat(" ", 1<<20)
+	times := maxContent/len(blank) + 1
+	for name, stream := range map[string]string{
+		"nothing comes out": streamObj("/Filter /ASCIIHexDecode", blank+">"),
+		"a step in between": streamObj("/Filter [/FlateDecode /ASCIIHexDecode]", string(deflate([]byte(blank)))),
+		"the stream fails":  streamObj("/Filter /ASCIIHexDecode", blank+"x"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			src := buildPDF("",
+				"<< /Type /Catalog /Pages 2 0 R >>",
+				"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+				"<< /Type /Page /Parent 2 0 R /Contents ["+strings.Repeat("5 0 R ", times)+"6 0 R] >>",
+				"<< /Type /Page /Parent 2 0 R >>",
+				stream,
+				streamObj("", "(LAST) Tj"),
+			)
+			d := mustOpen(t, src)
+			if bytes.Contains(d.content(d.pages()[0]), []byte("LAST")) {
+				t.Error("content went on past the limit")
+			}
+			if _, err := d.Organize(pick(0)); !errors.Is(err, ErrInseparable) {
+				t.Errorf("organize = %v, want ErrInseparable", err)
+			}
+		})
+	}
+}
+
+func TestWatermarkCountsTheWorkOfDecoding(t *testing.T) {
+	blank := strings.Repeat(" ", 1<<20)
+	src := buildPDF("",
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /Contents ["+strings.Repeat("4 0 R ", maxContent/len(blank)+1)+"] >>",
+		streamObj("/Filter /ASCIIHexDecode", blank+">"),
+	)
+	_, err := mustOpen(t, src).Watermark(context.Background(), textStamp(t, "x"), middle, 50<<20)
+	if !errors.Is(err, ErrTooMuchToMark) {
+		t.Errorf("err = %v", err)
 	}
 }
 

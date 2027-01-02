@@ -9,9 +9,10 @@ import (
 
 // parser reads PDF objects from a byte slice.
 type parser struct {
-	b     []byte
-	pos   int
-	depth int // arrays and dictionaries being read
+	b       []byte
+	pos     int
+	depth   int  // arrays and dictionaries being read
+	no85End bool // no "~>" is left ahead
 }
 
 func isWhite(c byte) bool {

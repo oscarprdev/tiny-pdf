@@ -230,6 +230,9 @@ func (d *Doc) readXref(off int) (Dict, bool, error) {
 
 // parseIndirect reads "num gen obj ... endobj" at off.
 func (d *Doc) parseIndirect(off int) (num, gen int, obj Object, err error) {
+	if off < 0 || off >= len(d.data) {
+		return 0, 0, nil, errBadXref
+	}
 	p := &parser{b: d.data, pos: off}
 	if num, err = p.int(); err != nil {
 		return
@@ -259,7 +262,7 @@ func (d *Doc) parseIndirect(off int) (num, gen int, obj Object, err error) {
 		p.pos++
 	}
 	start, end := p.pos, -1
-	if n, ok := d.int(dict["Length"]); ok && n >= 0 && start+n <= len(d.data) {
+	if n, ok := d.int(dict["Length"]); ok && n >= 0 && n <= len(d.data)-start {
 		q := &parser{b: d.data, pos: start + n}
 		q.skipWS()
 		if q.hasPrefix("endstream") {
@@ -338,8 +341,12 @@ func (d *Doc) loadObjStm(num int) *objStm {
 		if err1 != nil || err2 != nil {
 			break
 		}
+		at := first + off
+		if at < 0 {
+			at = len(data) // listed all the same, with nothing to read
+		}
 		os.nums = append(os.nums, on)
-		os.offs = append(os.offs, first+off)
+		os.offs = append(os.offs, at)
 	}
 	d.stms[num] = os
 	return os
@@ -413,8 +420,17 @@ func (d *Doc) reconstruct() error {
 	return nil
 }
 
-// decode applies the stream's filters (only FlateDecode is supported).
+// decode applies the stream's filters: Flate, ASCII85 and ASCIIHex.
 func (d *Doc) decode(s *Stream) ([]byte, error) {
+	data, _, err := d.decodeCost(s)
+	return data, err
+}
+
+// decodeCost is decode that also says how much work it was: for every filter
+// the larger of what it read and what it gave, or the length of a stream with
+// no filter. Some filters read a lot and give little, so limits on content add
+// up this and not what comes out. It is given on errors too.
+func (d *Doc) decodeCost(s *Stream) (data []byte, cost int, err error) {
 	var filters Array
 	switch f := d.Resolve(s.Dict["Filter"]).(type) {
 	case Name:
@@ -423,34 +439,53 @@ func (d *Doc) decode(s *Stream) ([]byte, error) {
 		filters = f
 	}
 	parms := d.Resolve(s.Dict["DecodeParms"])
-	data := s.Data
+	data = s.Data
+	if len(filters) == 0 {
+		return data, len(data), nil
+	}
 	for i, f := range filters {
+		in := len(data)
 		switch d.Resolve(f) {
 		case Name("FlateDecode"), Name("Fl"):
 			r, err := zlib.NewReader(bytes.NewReader(data))
 			if err != nil {
-				return nil, err
+				return nil, cost + in, err
 			}
 			out, err := io.ReadAll(io.LimitReader(r, maxInflated+1))
 			if err != nil && len(out) == 0 {
-				return nil, err
+				return nil, cost + in, err
 			}
 			if len(out) > maxInflated {
-				return nil, errTooBig
+				return nil, cost + maxInflated, errTooBig
+			}
+			var parm Dict
+			if a, ok := parms.(Array); ok && i < len(a) {
+				parm = d.dict(a[i])
+			} else {
+				parm = d.dict(parms)
+			}
+			data = d.unpredict(out, parm)
+		case Name("ASCII85Decode"), Name("A85"):
+			out, err := ascii85Data(data)
+			if errors.Is(err, errTooBig) {
+				return nil, cost + maxInflated, err
+			}
+			if err != nil {
+				return nil, cost + in, err
+			}
+			data = out
+		case Name("ASCIIHexDecode"), Name("AHx"):
+			out, err := asciiHexData(data)
+			if err != nil {
+				return nil, cost + in, err
 			}
 			data = out
 		default:
-			return nil, fmt.Errorf("pdf: unsupported filter %v", f)
+			return nil, cost, fmt.Errorf("pdf: unsupported filter %v", f)
 		}
-		var parm Dict
-		if a, ok := parms.(Array); ok && i < len(a) {
-			parm = d.dict(a[i])
-		} else {
-			parm = d.dict(parms)
-		}
-		data = d.unpredict(data, parm)
+		cost += max(in, len(data))
 	}
-	return data, nil
+	return data, cost, nil
 }
 
 // unpredict reverses PNG predictors (used by most xref streams).
