@@ -48,11 +48,10 @@ func (m *watermarker) earlier(pg page) ([]byte, Dict, error) {
 		ref, _ := o.(Ref)
 		open, known := m.opens[ref]
 		if !known {
-			data, err := d.decode(form)
-			if err != nil {
-				data = nil // packed some other way, as it was when it was wrapped
-			}
-			if m.inflated += len(data); m.inflated > maxMarkedContent {
+			// A form packed some other way, as it was when it was wrapped,
+			// gives no data.
+			data, cost, _ := d.decodeCost(form)
+			if m.inflated += cost; m.inflated > maxMarkedContent {
 				return nil, nil, ErrTooMuchToMark
 			}
 			open = openMarks(data)

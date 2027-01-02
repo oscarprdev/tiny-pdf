@@ -41,6 +41,7 @@ backend/                 Go module "tinypdf", go 1.27, stdlib + lib/pq
     object.go parse.go doc.go   objects, parser (xref streams, object streams), document
     form.go                     AcroForm read/fill with appearance streams
     content.go font.go          content stream ops, font decoding (ToUnicode, encodings)
+    filter.go                   the ASCII85 and ASCIIHex stream filters
     render.go image.go          page to SVG (<text data-r=opIndex>, <rect class="ff" data-f=field> over fillable widgets), images
     edit.go                     text edits wrapped in /TinyEdit BDC…EMC markers
     rewrite.go                  full rewrite to compact incremental updates

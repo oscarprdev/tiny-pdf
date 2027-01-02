@@ -18,17 +18,23 @@ func (d *Doc) Image(num int) ([]byte, string, error) {
 	if !ok || d.name(s.Dict["Subtype"]) != "Image" {
 		return nil, "", ErrUnsupportedImage
 	}
-	var filters []Name
+	var filters Array
 	switch f := d.Resolve(s.Dict["Filter"]).(type) {
 	case Name:
-		filters = []Name{f}
+		filters = Array{f}
 	case Array:
-		for _, v := range f {
-			filters = append(filters, d.name(v))
-		}
+		filters = f
 	}
-	if len(filters) == 1 && (filters[0] == "DCTDecode" || filters[0] == "DCT") {
-		return s.Data, "image/jpeg", nil
+	if n := len(filters); n > 0 {
+		if last := d.name(filters[n-1]); last == "DCTDecode" || last == "DCT" {
+			// What is left once the filters before it are undone is the JPEG.
+			packed := Dict{"Filter": filters[:n-1], "DecodeParms": s.Dict["DecodeParms"]}
+			data, err := d.decode(&Stream{Dict: packed, Data: s.Data})
+			if err != nil {
+				return nil, "", ErrUnsupportedImage
+			}
+			return data, "image/jpeg", nil
+		}
 	}
 	img, err := d.raster(s)
 	if err != nil {

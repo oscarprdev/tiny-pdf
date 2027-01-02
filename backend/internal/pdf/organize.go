@@ -531,8 +531,8 @@ func (o *organizer) pageResources(pg page) Object {
 		if !ok {
 			continue
 		}
-		data, err := o.d.decode(s)
-		if size += len(data); err != nil || size > maxContent {
+		data, cost, err := o.d.decodeCost(s)
+		if size += cost; err != nil || size > maxContent {
 			o.unread = true
 			break
 		}

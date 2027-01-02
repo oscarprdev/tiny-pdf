@@ -654,14 +654,14 @@ func (m *watermarker) wrap(pg page, media [4]float64) (markedForm, error) {
 	var parts [][]byte
 	size := 0 // of this page
 	for _, s := range streams {
-		data, err := d.decode(s)
+		data, cost, err := d.decodeCost(s)
+		size += cost
+		if m.inflated += cost; m.inflated > maxMarkedContent || size > maxContent {
+			return markedForm{}, ErrTooMuchToMark
+		}
 		if err != nil {
 			readErr = err
 			break
-		}
-		size += len(data)
-		if m.inflated += len(data); m.inflated > maxMarkedContent || size > maxContent {
-			return markedForm{}, ErrTooMuchToMark
 		}
 		parts = append(parts, data)
 	}

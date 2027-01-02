@@ -49,23 +49,91 @@ func parseContent(data []byte) []op {
 	}
 }
 
-// inlineImage advances past "ID <data> EI" and returns the raw bytes.
+// inlineImage advances past "ID <data> EI" and returns the raw bytes. Data in
+// ASCII85 or ASCIIHex may hold what looks like "EI", so its own end marker is
+// found first.
 func inlineImage(p *parser, start int) []byte {
 	i := bytes.Index(p.b[p.pos:], []byte("ID"))
 	if i < 0 {
 		p.pos = len(p.b)
 		return p.b[start:]
 	}
-	p.pos += i + 3
+	endsAt := func(at int) bool {
+		return at+2 <= len(p.b) && p.b[at] == 'E' && p.b[at+1] == 'I' &&
+			(at+2 == len(p.b) || isWhite(p.b[at+2]) || isDelim(p.b[at+2]))
+	}
+	entries := p.b[p.pos : p.pos+i]
+	p.pos += i + 2
+	if end := p.encodedEnd(inlineFilter(entries)); end < 0 {
+		p.pos++ // the white-space after ID
+	} else {
+		p.pos = end
+		at := end
+		for at < len(p.b) && isWhite(p.b[at]) {
+			at++
+		}
+		if endsAt(at) {
+			p.pos = at + 2
+			return p.b[start:p.pos]
+		}
+	}
 	for p.pos+2 <= len(p.b) {
-		if p.b[p.pos] == 'E' && p.b[p.pos+1] == 'I' && isWhite(p.b[p.pos-1]) &&
-			(p.pos+2 == len(p.b) || isWhite(p.b[p.pos+2]) || isDelim(p.b[p.pos+2])) {
+		if endsAt(p.pos) && isWhite(p.b[p.pos-1]) {
 			p.pos += 2
 			return p.b[start:p.pos]
 		}
 		p.pos++
 	}
 	return p.b[start:]
+}
+
+// encodedEnd is the position past the end marker of the ASCII85 or ASCIIHex
+// data that starts at p.pos. It is -1 with another filter or without a marker,
+// when "EI" is searched for as in any other image.
+func (p *parser) encodedEnd(filter Name) int {
+	switch filter {
+	case "ASCII85Decode", "A85":
+		// Once there is none ahead it is not searched for again, or every such
+		// image would read the rest of the content.
+		if !p.no85End {
+			if i := bytes.Index(p.b[p.pos:], []byte("~>")); i >= 0 {
+				return p.pos + i + 2
+			}
+			p.no85End = true
+		}
+	case "ASCIIHexDecode", "AHx":
+		for i := p.pos; i < len(p.b); i++ {
+			if p.b[i] == '>' {
+				return i + 1
+			}
+			if _, digit := unhex(p.b[i]); !digit && !isWhite(p.b[i]) {
+				break
+			}
+		}
+	}
+	return -1
+}
+
+// inlineFilter is the first filter the entries of an inline image name.
+func inlineFilter(entries []byte) Name {
+	p := &parser{b: entries}
+	for {
+		key, err := p.parse()
+		if err != nil {
+			return ""
+		}
+		value, err := p.parse()
+		if err != nil {
+			return ""
+		}
+		if key == Name("F") || key == Name("Filter") {
+			if a, ok := value.(Array); ok && len(a) > 0 {
+				value = a[0]
+			}
+			name, _ := value.(Name)
+			return name
+		}
+	}
 }
 
 func writeContent(ops []op) []byte {
@@ -168,10 +236,14 @@ func (d *Doc) content(pg page) []byte {
 	size := 0
 	add := func(o Object) {
 		if s, ok := d.Resolve(o).(*Stream); ok && size <= maxContent {
-			if data, err := d.decode(s); err == nil && size+len(data) <= maxContent {
+			data, cost, err := d.decodeCost(s)
+			switch {
+			case err != nil:
+				size += cost // skipped, but reading it was work all the same
+			case size+cost <= maxContent:
 				parts = append(parts, data)
-				size += len(data)
-			} else if err == nil {
+				size += cost
+			default:
 				size = maxContent + 1 // stop: the same stream may be listed endlessly
 			}
 		}
