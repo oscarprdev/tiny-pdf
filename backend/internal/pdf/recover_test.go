@@ -244,3 +244,47 @@ func TestOpenLeavesAHealthyFileAlone(t *testing.T) {
 		})
 	}
 }
+
+// signedOver is data with a signature added the way pdfsig adds one to a file
+// whose table can't be used: its table lists object 0 and points back to the
+// position the file had.
+func signedOver(data []byte, position int) []byte {
+	b := bytes.NewBuffer(bytes.Clone(data))
+	var table bytes.Buffer
+	table.WriteString("xref\n0 1\n0000000000 65535 f\r\n")
+	object := func(num int, body string) {
+		fmt.Fprintf(&table, "%d 1\n%010d 00000 n\r\n", num, b.Len())
+		fmt.Fprintf(b, "%d 0 obj\n%s\nendobj\n", num, body)
+	}
+	object(1, "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [60 0 R] /SigFlags 3 >> >>")
+	object(60, "<< /FT /Sig /T (signature) /V 61 0 R >>")
+	object(61, "<< /Type /Sig /SubFilter /adbe.pkcs7.detached /ByteRange [0 AAAAAAAAAA BBBBBBBBBB CCCCCCCCCC] /Contents <00000000> >>")
+	xref := b.Len()
+	fmt.Fprintf(b, "%strailer\n<< /Size 62 /Root 1 0 R /Prev %d >>\nstartxref\n%d\n%%%%EOF\n", table.String(), position, xref)
+	out := b.Bytes()
+	from := bytes.LastIndex(out, []byte("<00000000>"))
+	to := from + len("<00000000>")
+	for mark, n := range map[string]int{"AAAAAAAAAA": from, "BBBBBBBBBB": to, "CCCCCCCCCC": len(out) - to} {
+		out = bytes.Replace(out, []byte(mark), fmt.Appendf(nil, "%010d", n), 1)
+	}
+	return out
+}
+
+func TestOpenKeepsASignatureOverARecoveredFile(t *testing.T) {
+	signed := signedOver(withPosition(pagesPDF(3), "0"), 0)
+	got := mustOpen(t, signed)
+	if s := shown(t, got); s != "1,2,3" {
+		t.Errorf("pages = %s", s)
+	}
+	fields := got.SignatureFields(10).Fields
+	if len(fields) != 1 || !fields[0].Signed || !fields[0].Whole {
+		t.Errorf("signatures = %+v", fields)
+	}
+}
+
+// Another program may have written its update from an older version than the
+// one the scan picks.
+func TestOpenLeavesASignedFileWithOldVersionsInAStream(t *testing.T) {
+	base := withPosition(merge(t, Sample(true), pagesPDF(2)), "0")
+	leftAlone(t, signedOver(base, 0))
+}
