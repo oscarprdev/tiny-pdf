@@ -45,6 +45,7 @@ backend/                 Go module "tinypdf", go 1.27, stdlib + lib/pq
     render.go image.go          page to SVG (<text data-r=opIndex>, <rect class="ff" data-f=field> over fillable widgets), images
     edit.go                     text edits wrapped in /TinyEdit BDC…EMC markers
     rewrite.go                  full rewrite to compact incremental updates
+    recover.go                  reads all of a file saved with an incomplete table
     merge.go parts.go           append another PDF; list, split, move, remove the PDFs of a document
     cut.go                      move a piece of a page: white patch + clipped copy of the page content
     signatures.go               the signature fields and whether their byte ranges can be trusted
