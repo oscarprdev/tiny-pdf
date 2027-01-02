@@ -76,6 +76,7 @@ type organizer struct {
 
 // button is what is on the new pages of a button, or of a part of its field.
 type button struct {
+	kind   Name            // of the field, when it has widgets under it
 	states map[string]bool // its widgets can be set to
 	lost   bool            // some widget is left out
 }
@@ -404,7 +405,7 @@ func (o *organizer) field(ref, parent Ref, kind Name, depth int) []Ref {
 	var out []Ref
 	var values Array
 	lost := false // a kid has nothing on the new pages
-	taken := button{states: map[string]bool{}}
+	taken := button{kind: kind, states: map[string]bool{}}
 	for i, k := range kids {
 		r, ok := k.(Ref)
 		kd := o.d.dict(k)
@@ -946,6 +947,10 @@ func (o *organizer) annotation(a organAnnot, on Ref, here map[int]Ref) Dict {
 			delete(src, k)
 		}
 		delete(src, "AA")
+	}
+	// A widget may hold a chosen value of its own.
+	if field, ok := o.parents[a.ref]; ok && o.removing && o.buttons[field].lost {
+		o.unchoose(src, o.buttons[field].kind, o.buttons[field].states)
 	}
 	out, _ := o.c.value(src).(Dict)
 	out["P"] = on
