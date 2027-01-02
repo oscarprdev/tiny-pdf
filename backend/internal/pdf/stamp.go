@@ -84,7 +84,7 @@ func (d *Doc) Stamp(page int, img image.Image, x, y, w float64) ([]byte, error) 
 	pd := u.edit(widget{pg.ref, pg.dict, true})
 	pd["Contents"] = append(contents, u.add(flateStream([]byte(after.String()))))
 	pd["Resources"] = res
-	return u.bytes(), nil
+	return u.bytes()
 }
 
 // unbalanced is what the content of a page leaves undone: how many Q it has

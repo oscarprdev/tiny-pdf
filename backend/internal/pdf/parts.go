@@ -71,7 +71,7 @@ func (d *Doc) MovePart(from, to int) ([]byte, error) {
 	order = append(order, rest[to:]...)
 	u := d.newUpdate()
 	u.edit(widget{ref, node, true})["Kids"] = order
-	return u.bytes(), nil
+	return u.bytes()
 }
 
 // SplitPart turns one PDF of the document into one part per page, so its
@@ -140,7 +140,7 @@ func (d *Doc) SplitPart(index int, name string) ([]byte, error) {
 		u.objs[root.Num] = Dict{"Type": Name("Pages"), "Kids": order, "Count": len(leaves), "TinyParts": true}
 		u.edit(widget{rootRef, catalog, true})["Pages"] = root
 	}
-	return u.bytes(), nil
+	return u.bytes()
 }
 
 // RemovePart takes one PDF out of a merged document and returns what is left

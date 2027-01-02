@@ -24,6 +24,7 @@ const (
 var errTooDeep = errors.New("pdf: objects nested too deeply")
 var errTooBig = errors.New("pdf: stream too large")
 var errBadXref = errors.New("pdf: bad cross-reference table")
+var errNoNumbers = errors.New("pdf: this PDF has no room left for the change")
 
 // A string that never closes runs to the end of the data. Keeping what was
 // read would cost the rest of the file for every object that opens one.

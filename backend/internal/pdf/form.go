@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -366,7 +367,7 @@ func (d *Doc) Fill(values map[string]string) ([]byte, error) {
 		return d.data, nil
 	}
 	u.markAcroForm()
-	return u.bytes(), nil
+	return u.bytes()
 }
 
 // update collects modified and new objects for an incremental save.
@@ -375,6 +376,8 @@ type update struct {
 	objs map[int]Object
 	gens map[int]int
 	next int
+	// inUse is what the document refers to. It is nil until numbers run out.
+	inUse map[int]bool
 }
 
 func (d *Doc) newUpdate() *update {
@@ -396,10 +399,45 @@ func (u *update) edit(w widget) Dict {
 }
 
 func (u *update) add(o Object) Ref {
-	n := u.next
-	u.next++
+	n := u.number()
 	u.objs[n] = o
 	return Ref{n, 0}
+}
+
+// number gives out the number of a new object. It counts on from where
+// newUpdate started; past maxObjectNum it goes back and takes the numbers that
+// the document neither lists nor refers to, so a reference to nothing stays one.
+func (u *update) number() int {
+	if u.next > maxObjectNum && u.inUse == nil {
+		u.next, u.inUse = 1, u.d.reachable()
+	}
+	for u.inUse != nil {
+		_, listed := u.d.xref[u.next]
+		_, given := u.objs[u.next]
+		if !listed && !given && !u.inUse[u.next] {
+			break
+		}
+		u.next++
+	}
+	n := u.next
+	u.next++
+	return n
+}
+
+// size is the /Size of the update: one more than its highest number. xnum is
+// the number of its cross-reference stream, or 0 without one.
+func (u *update) size(xnum int) int {
+	if u.inUse == nil {
+		return u.next
+	}
+	highest := xnum
+	for n := range u.d.xref {
+		highest = max(highest, n)
+	}
+	for n := range u.objs {
+		highest = max(highest, n)
+	}
+	return highest + 1
 }
 
 // markAcroForm asks viewers to rebuild appearances and drops XFA so
@@ -423,7 +461,8 @@ func (u *update) markAcroForm() {
 	delete(af, "XFA")
 }
 
-func (u *update) bytes() []byte {
+// bytes returns the document with the update appended.
+func (u *update) bytes() ([]byte, error) {
 	var b bytes.Buffer
 	b.Write(u.d.data)
 	if len(u.d.data) > 0 && u.d.data[len(u.d.data)-1] != '\n' {
@@ -445,7 +484,11 @@ func (u *update) bytes() []byte {
 		write(n, u.gens[n], u.objs[n])
 	}
 
-	trailer := Dict{"Size": u.next, "Root": u.d.trailer["Root"]}
+	xnum := 0
+	if u.d.xrefIsStream {
+		xnum = u.number()
+	}
+	trailer := Dict{"Size": u.size(xnum), "Root": u.d.trailer["Root"]}
 	for _, k := range []Name{"Info", "ID"} {
 		if v, ok := u.d.trailer[k]; ok {
 			trailer[k] = v
@@ -455,10 +498,14 @@ func (u *update) bytes() []byte {
 		trailer["Prev"] = u.d.startxref
 	}
 	xrefOff := b.Len()
+	// Readers drop higher numbers, so the file would be missing objects.
+	if max(xnum, slices.Max(nums)) > maxObjectNum {
+		return nil, errNoNumbers
+	}
 
 	if u.d.xrefIsStream {
-		xnum := u.next
 		nums = append(nums, xnum)
+		sort.Ints(nums)
 		offsets[xnum] = xrefOff
 		var index Array
 		var data []byte
@@ -474,7 +521,7 @@ func (u *update) bytes() []byte {
 			}
 			i = j + 1
 		}
-		trailer["Type"], trailer["Size"] = Name("XRef"), xnum+1
+		trailer["Type"] = Name("XRef")
 		trailer["W"], trailer["Index"] = Array{1, 4, 2}, index
 		write(xnum, 0, &Stream{Dict: trailer, Data: data})
 	} else {
@@ -495,7 +542,7 @@ func (u *update) bytes() []byte {
 		b.WriteByte('\n')
 	}
 	fmt.Fprintf(&b, "startxref\n%d\n%%%%EOF\n", xrefOff)
-	return b.Bytes()
+	return b.Bytes(), nil
 }
 
 // appearance builds a simple /AP /N stream for a text or combo field so the

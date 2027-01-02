@@ -102,7 +102,11 @@ func (d *Doc) RecompressImages(ctx context.Context) ([]byte, int, error) {
 	if len(u.objs) == 0 {
 		return d.data, 0, nil
 	}
-	return u.bytes(), len(u.objs), nil
+	data, err := u.bytes()
+	if err != nil {
+		return nil, 0, err
+	}
+	return data, len(u.objs), nil
 }
 
 // rebuilt says whether Open found the objects by scanning the file, because its

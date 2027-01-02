@@ -203,13 +203,18 @@ func (d *Doc) Merge(other *Doc, name, otherName string) ([]byte, error) {
 	if len(fields) > 0 {
 		d.mergeForm(u, cat, other, fields, fonts)
 	}
-	return u.bytes(), nil
+	return u.bytes()
 }
 
 // mergeForm adds the copied top-level fields of other to the form of d.
 func (d *Doc) mergeForm(u *update, cat Dict, other *Doc, fields []Ref, fonts map[Name]Object) {
 	oform := other.acroForm()
 	oda, _ := other.Resolve(oform["DA"]).(String)
+
+	// A reference above the limit can't be read, and what is written there is lost.
+	if r, ok := cat["AcroForm"].(Ref); ok && r.Num > maxObjectNum {
+		delete(cat, "AcroForm")
+	}
 
 	var form Dict
 	switch v := cat["AcroForm"].(type) {

@@ -214,7 +214,11 @@ func crossReferenced() []byte {
 	}
 	u := d.newUpdate()
 	u.objs[24] = &Stream{Dict: Dict{"Type": Name("Metadata")}, Data: []byte("REMOVED-XMP-2")}
-	return u.bytes()
+	out, err := u.bytes()
+	if err != nil {
+		panic(err)
+	}
+	return out
 }
 
 func TestOrganizeLeavesNothingOfARemovedPage(t *testing.T) {
