@@ -161,3 +161,15 @@ func TestSaveRefusesANumberAboveTheLimit(t *testing.T) {
 		}
 	}
 }
+
+// A form given as a reference above the limit is no form, and merging still works.
+func TestMergeWithAFormThatCannotBeRead(t *testing.T) {
+	src := buildPDF("",
+		"<< /Type /Catalog /Pages 2 0 R /AcroForm 9000000 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] >>")
+	got := mustOpen(t, merge(t, src, Sample(false)))
+	if got.PageCount() != 2 || len(got.Fields()) != len(mustOpen(t, Sample(false)).Fields()) {
+		t.Errorf("%d pages and %d fields", got.PageCount(), len(got.Fields()))
+	}
+}

@@ -211,6 +211,11 @@ func (d *Doc) mergeForm(u *update, cat Dict, other *Doc, fields []Ref, fonts map
 	oform := other.acroForm()
 	oda, _ := other.Resolve(oform["DA"]).(String)
 
+	// A reference above the limit can't be read, and what is written there is lost.
+	if r, ok := cat["AcroForm"].(Ref); ok && r.Num > maxObjectNum {
+		delete(cat, "AcroForm")
+	}
+
 	var form Dict
 	switch v := cat["AcroForm"].(type) {
 	case Ref:
