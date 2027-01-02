@@ -51,6 +51,12 @@ func compressPDF(ctx context.Context, in *ToolInput) (*ToolResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	// qpdf reads the tables alone, so a rebuilt file gets a complete one.
+	if images == 0 {
+		if data, err = in.Doc.Repaired(); err != nil {
+			return nil, err
+		}
+	}
 	res, err := in.Runner.Run(ctx, native.QPDF{}, native.Job{
 		Args:  qpdfCompress,
 		Files: map[string][]byte{"a.pdf": data},

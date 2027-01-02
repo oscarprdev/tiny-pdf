@@ -246,6 +246,7 @@ With a PDF open, **Watermark** in the sidebar makes a **new PDF** (`report-water
 1. An upload is stored as `<timestamp>-<name>.pdf`. A conversion is stored as `docs/<timestamp>-<name>.docx.json` (the text as blocks of styled runs) with its pictures in `docs/<id>/`, and the `.docx` file is written from it on download. Any other format is stored as it is, at `files/<timestamp>-<name>.<ext>`, without versions.
 2. The backend parses the PDF (classic or compressed cross-reference tables, object streams) and draws every page as SVG.
 3. Changes are written as an **incremental update** (the original bytes stay untouched). The stored file is saved to storage, and every change is also kept as a version (`history/<id>/<timestamp>-<kind>.pdf`).
+   A PDF that an earlier version saved with an incomplete table is read whole again when it is opened; the next change stores it that way. What can’t be told apart safely stays as it is, and so does what was lost from a file later written out again (organize, split, compress and the like) or made from such a file.
 4. Download serves the stored, already updated file.
 
 For a guest the files are in the browser instead, and steps 1 to 4 run on the backend against a store in memory that is thrown away with the request.

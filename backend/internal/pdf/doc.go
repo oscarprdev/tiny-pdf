@@ -36,6 +36,8 @@ type Doc struct {
 	xref         map[int]xrefEntry
 	trailer      Dict
 	startxref    int
+	lastTable    int  // where the oldest table that could be read starts
+	dangling     bool // and it points back to one that could not
 	xrefIsStream bool
 	cache        map[int]Object
 	stms         map[int]*objStm
@@ -44,8 +46,18 @@ type Doc struct {
 	widgetIdx    map[Ref]*field // widget annotation to its field, built on first use
 }
 
-// Open parses a PDF. Broken cross-reference tables are rebuilt by scanning.
+// Open parses a PDF. Broken cross-reference tables are rebuilt by scanning,
+// and so is what a file saved with an incomplete table no longer lists.
 func Open(data []byte) (*Doc, error) {
+	d, err := open(data)
+	if err == nil && !d.rebuilt {
+		d.recoverMissing()
+	}
+	return d, err
+}
+
+// open reads a PDF by its tables, or by scanning when they can't be used.
+func open(data []byte) (*Doc, error) {
 	if !bytes.Contains(data[:min(len(data), 1024)], []byte("%PDF-")) {
 		return nil, errors.New("pdf: not a PDF file")
 	}
@@ -109,11 +121,13 @@ func (d *Doc) loadXref() error {
 		if first {
 			d.trailer, d.xrefIsStream = trailer, isStream
 		}
+		d.lastTable = off
 		if xs, ok := trailer["XRefStm"].(int); ok && !seen[xs] {
 			seen[xs] = true
 			d.readXref(xs) // hybrid file, best effort
 		}
 		prev, ok := trailer["Prev"].(int)
+		d.dangling = ok
 		if !ok {
 			break
 		}
