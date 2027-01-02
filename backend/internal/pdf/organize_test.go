@@ -1024,6 +1024,8 @@ func TestPagesTakenKeepTheColorSpaceOfAGroup(t *testing.T) {
 		{"a soft mask", document("", "/G gs", shared, group), true},
 		{"an annotation appearance", document("/Annots [10 0 R]", "", "", group+" "+own), true},
 		{"a form that is not drawn", document("", "", shared, group), false},
+		{"a space nested too deeply to follow", document("/Group << /S /Transparency /CS "+
+			strings.Repeat("[/Indexed ", 10)+"/Used"+strings.Repeat(" 0 <00>]", 10)+" >>", "", shared, ""), false},
 	}
 	paths := []struct {
 		name string

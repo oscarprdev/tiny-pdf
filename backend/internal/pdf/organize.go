@@ -611,7 +611,7 @@ func (o *organizer) pageResources(pg page) Object {
 	}
 	used := map[resource]bool{}
 	o.names(bytes.Join(content, []byte("\n")), pg.resources, used, map[int]bool{}, 0)
-	o.colorSpaces(pg.resources, used)(o.groupSpace(pg.dict), 0)
+	o.keepGroupSpace(pg.dict, pg.resources, used)
 	return o.u.add(o.c.value(o.cut(pg.resources, used)))
 }
 
@@ -669,7 +669,7 @@ func (o *organizer) names(content []byte, res Dict, used map[resource]bool, seen
 		ref, ok := v.(Ref)
 		s, isStream := o.d.Resolve(v).(*Stream)
 		if isStream { // readers may look its group up where it is drawn from
-			space(o.groupSpace(s.Dict), 0)
+			o.keepGroupSpace(s.Dict, res, used)
 		}
 		if !ok || !isStream || seen[ref.Num] || s.Dict["Resources"] != nil ||
 			o.d.name(s.Dict["Subtype"]) == "Image" {
@@ -756,10 +756,13 @@ func (o *organizer) colorSpaces(res Dict, used map[resource]bool) func(Object, i
 	return mark
 }
 
-// groupSpace is the color space the transparency group of a page or a drawing
-// names, or nil.
-func (o *organizer) groupSpace(dict Dict) Object {
-	return o.d.dict(dict["Group"])["CS"]
+// keepGroupSpace marks as used what the transparency group of a page or a
+// drawing names in res. A group never gets the pages refused: a color space
+// that can't be followed to its end is left as it is.
+func (o *organizer) keepGroupSpace(dict, res Dict, used map[resource]bool) {
+	unread := o.unread
+	o.colorSpaces(res, used)(o.d.dict(dict["Group"])["CS"], 0)
+	o.unread = unread
 }
 
 // inlineSpace is the color space the entries of an inline image name, or nil.
@@ -800,7 +803,7 @@ func (o *organizer) trim(v Object) Object {
 		}
 		used := map[resource]bool{}
 		o.names(data, res, used, map[int]bool{}, 0)
-		o.colorSpaces(res, used)(o.groupSpace(v.Dict), 0)
+		o.keepGroupSpace(v.Dict, res, used)
 		dict := v.Dict.clone()
 		dict["Resources"] = o.cut(res, used)
 		return &Stream{Dict: dict, Data: v.Data}
