@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 )
 
@@ -67,6 +68,13 @@ type organizer struct {
 	unread    bool           // a page or a drawing could not be read
 	resources map[int]Object // source page -> its resources in the new file
 	visited   map[int]bool   // fields walked and widgets taken
+	buttons   map[Ref]button // new widget or field -> what it holds
+}
+
+// button is what is on the new pages of a button, or of a part of its field.
+type button struct {
+	states map[string]bool // its widgets can be set to
+	lost   bool            // some widget is left out
 }
 
 // organAnnot is an annotation of a new page: a copy of ref, or of the dictionary
@@ -90,7 +98,7 @@ func (d *Doc) build(picks []PagePick, grouped bool) ([]byte, error) {
 	o := &organizer{
 		d: d, pages: d.pages(), picks: picks,
 		copies: map[int][]Ref{}, parents: map[Ref]Ref{}, fields: map[int]Ref{}, dropped: map[int]bool{},
-		resources: map[int]Object{}, visited: map[int]bool{},
+		resources: map[int]Object{}, visited: map[int]bool{}, buttons: map[Ref]button{},
 	}
 	if len(picks) == 0 {
 		return nil, errors.New("pdf: there are no pages to take")
@@ -363,6 +371,7 @@ func (o *organizer) field(ref, parent Ref, kind Name, depth int) []Ref {
 			if parent.Num != 0 {
 				o.parents[copies[0]] = parent
 			}
+			o.buttons[copies[0]] = o.leaf(dict)
 			return copies
 		}
 		// Several copies show one field: it moves to a dictionary of its own.
@@ -375,6 +384,7 @@ func (o *organizer) field(ref, parent Ref, kind Name, depth int) []Ref {
 			}
 		}
 		fd["Kids"] = refArray(copies)
+		o.buttons[own] = o.leaf(dict)
 		if parent.Num != 0 {
 			fd["Parent"] = parent
 		}
@@ -391,6 +401,7 @@ func (o *organizer) field(ref, parent Ref, kind Name, depth int) []Ref {
 	var out []Ref
 	var values Array
 	lost := false // a kid has nothing on the new pages
+	taken := button{states: map[string]bool{}}
 	for i, k := range kids {
 		r, ok := k.(Ref)
 		kd := o.d.dict(k)
@@ -402,6 +413,10 @@ func (o *organizer) field(ref, parent Ref, kind Name, depth int) []Ref {
 		if _, parented := kd["Kids"]; named || parented {
 			below := o.field(r, own, kind, depth+1)
 			lost = lost || len(below) == 0
+			for _, b := range below {
+				taken.lost = taken.lost || o.buttons[b].lost
+				maps.Copy(taken.states, o.buttons[b].states)
+			}
 			out = append(out, below...)
 			continue
 		}
@@ -410,6 +425,9 @@ func (o *organizer) field(ref, parent Ref, kind Name, depth int) []Ref {
 		}
 		o.visited[r.Num] = true
 		lost = lost || len(o.copies[r.Num]) == 0
+		if len(o.copies[r.Num]) > 0 {
+			maps.Copy(taken.states, o.leaf(kd).states)
+		}
 		for _, w := range o.copies[r.Num] {
 			o.parents[w] = own
 			out = append(out, w)
@@ -431,6 +449,11 @@ func (o *organizer) field(ref, parent Ref, kind Name, depth int) []Ref {
 	if perWidget || kind == "Btn" && lost && o.removing {
 		delete(fd, "Opt")
 	}
+	taken.lost = taken.lost || lost
+	o.buttons[own] = taken
+	if taken.lost && o.removing {
+		o.unchoose(fd, kind, taken.states) // before the values are copied
+	}
 	fd, _ = o.c.value(fd).(Dict)
 	fd["Kids"] = refArray(out)
 	if perWidget {
@@ -441,6 +464,45 @@ func (o *organizer) field(ref, parent Ref, kind Name, depth int) []Ref {
 	}
 	o.u.objs[own.Num] = fd
 	return []Ref{own}
+}
+
+// leaf is what a widget that is on a new page holds. It is only looked at when
+// pages are left out.
+func (o *organizer) leaf(widget Dict) button {
+	states := map[string]bool{}
+	if !o.removing {
+		return button{states: states}
+	}
+	for _, s := range o.d.states(widget) {
+		states[s] = true
+	}
+	if as := o.d.name(widget["AS"]); as != "" {
+		states[string(as)] = true
+	}
+	return button{states: states}
+}
+
+// unchoose removes from a field the chosen values that none of its widgets has.
+// The value of any other kind of field belongs to all of its widgets.
+func (o *organizer) unchoose(field Dict, kind Name, states map[string]bool) {
+	for _, k := range []Name{"V", "DV"} {
+		v := o.d.Resolve(field[k])
+		switch v.(type) {
+		case Name:
+		case String:
+			if kind != "Btn" {
+				continue
+			}
+		default:
+			if kind == "Btn" {
+				delete(field, k)
+			}
+			continue
+		}
+		if s := o.d.textValue(v); s != "Off" && !states[s] {
+			delete(field, k)
+		}
+	}
 }
 
 // parts writes the pages under one node for each PDF they come from, and the
