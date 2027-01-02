@@ -288,3 +288,41 @@ func TestOpenLeavesASignedFileWithOldVersionsInAStream(t *testing.T) {
 	base := withPosition(merge(t, Sample(true), pagesPDF(2)), "0")
 	leftAlone(t, signedOver(base, 0))
 }
+
+// Tables are untrusted: none of these may break opening, or have anything added.
+func TestOpenLeavesMalformedChainsAlone(t *testing.T) {
+	const catalog = "<< /Type /Catalog /Pages 2 0 R >>"
+	// update adds the catalog to base, in a table that also has more.
+	update := func(base []byte, more string, prev func(table int) int) []byte {
+		off := len(base)
+		b := bytes.NewBuffer(bytes.Clone(base))
+		fmt.Fprintf(b, "1 0 obj\n%s\nendobj\n", catalog)
+		xref := b.Len()
+		fmt.Fprintf(b, "xref\n1 1\n%010d 00000 n\r\n%strailer\n<< /Root 1 0 R /Prev %d >>\nstartxref\n%d\n%%%%EOF\n",
+			off, more, prev(xref), xref)
+		return b.Bytes()
+	}
+	zero := func(int) int { return 0 }
+	base := withPosition(pagesPDF(2), "0")
+	with := func(more string) []byte { return append(bytes.Clone(base), more...) }
+	// Without anything wrong, such a file is recovered.
+	if !mustOpen(t, update(base, "", zero)).rebuilt {
+		t.Fatal("the fixture is not recovered")
+	}
+	for name, data := range map[string][]byte{
+		"an entry at zero":       update(base, "70 1\n0000000000 00000 n\r\n", zero),
+		"a negative entry":       update(base, "70 1\n-000000001 00000 n\r\n", zero),
+		"a table back to itself": update(base, "", func(table int) int { return table }),
+		"a base with no catalog": update([]byte("%PDF-1.4\n2 0 obj\nnull\nendobj\nstartxref\n0\n"), "", zero),
+		"an encrypted base":      update(with("trailer\n<< /Root 1 0 R /Encrypt 9 0 R >>\nstartxref\n0\n"), "", zero),
+		"an unreadable object stream": update(with("50 0 obj\n"+
+			streamObj("/Type /ObjStm /N 1 /First 4 /Filter /Unknown", "2 0 null")+"\nendobj\nstartxref\n0\n"), "", zero),
+	} {
+		t.Run(name, func(t *testing.T) {
+			leftAlone(t, data)
+		})
+	}
+	t.Run("entries past the end", func(t *testing.T) {
+		mustOpen(t, update(base, "70 2\n0099999999 00000 n\r\n9999999999 00000 n\r\n", zero))
+	})
+}
