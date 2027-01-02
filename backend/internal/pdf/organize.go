@@ -43,7 +43,8 @@ var pageKeys = []Name{"BleedBox", "TrimBox", "ArtBox", "UserUnit", "Group", "Tra
 var fieldKeys = []Name{"FT", "T", "TU", "TM", "Ff", "V", "DV", "MaxLen", "Opt", "Lock", "SV"}
 
 // Where each operator that takes a name looks it up in the resources. Images,
-// shadings and other color spaces name color spaces too: see colorSpaces.
+// shadings, other color spaces and transparency groups name color spaces too:
+// see colorSpaces.
 var looksIn = map[string]Name{
 	"Tf": "Font", "Do": "XObject", "gs": "ExtGState", "sh": "Shading",
 	"cs": "ColorSpace", "CS": "ColorSpace",
@@ -610,6 +611,7 @@ func (o *organizer) pageResources(pg page) Object {
 	}
 	used := map[resource]bool{}
 	o.names(bytes.Join(content, []byte("\n")), pg.resources, used, map[int]bool{}, 0)
+	o.keepGroupSpace(pg.dict, pg.resources, used)
 	return o.u.add(o.c.value(o.cut(pg.resources, used)))
 }
 
@@ -666,6 +668,9 @@ func (o *organizer) names(content []byte, res Dict, used map[resource]bool, seen
 	borrowed := func(v Object) {
 		ref, ok := v.(Ref)
 		s, isStream := o.d.Resolve(v).(*Stream)
+		if isStream { // readers may look its group up where it is drawn from
+			o.keepGroupSpace(s.Dict, res, used)
+		}
 		if !ok || !isStream || seen[ref.Num] || s.Dict["Resources"] != nil ||
 			o.d.name(s.Dict["Subtype"]) == "Image" {
 			return
@@ -751,6 +756,15 @@ func (o *organizer) colorSpaces(res Dict, used map[resource]bool) func(Object, i
 	return mark
 }
 
+// keepGroupSpace marks as used what the transparency group of a page or a
+// drawing names in res. A group never gets the pages refused: a color space
+// that can't be followed to its end is left as it is.
+func (o *organizer) keepGroupSpace(dict, res Dict, used map[resource]bool) {
+	unread := o.unread
+	o.colorSpaces(res, used)(o.d.dict(dict["Group"])["CS"], 0)
+	o.unread = unread
+}
+
 // inlineSpace is the color space the entries of an inline image name, or nil.
 func inlineSpace(raw []byte) Object {
 	p := &parser{b: raw[min(2, len(raw)):]} // past BI
@@ -789,6 +803,7 @@ func (o *organizer) trim(v Object) Object {
 		}
 		used := map[resource]bool{}
 		o.names(data, res, used, map[int]bool{}, 0)
+		o.keepGroupSpace(v.Dict, res, used)
 		dict := v.Dict.clone()
 		dict["Resources"] = o.cut(res, used)
 		return &Stream{Dict: dict, Data: v.Data}

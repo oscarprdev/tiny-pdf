@@ -985,6 +985,74 @@ func TestPagesTakenKeepOnlyTheColorSpacesDrawnWith(t *testing.T) {
 	})
 }
 
+// A transparency group names its color space outside any content, so the name
+// is kept along with the page or drawing that has the group.
+func TestPagesTakenKeepTheColorSpaceOfAGroup(t *testing.T) {
+	space := func(marker string) string {
+		return "[/CalRGB << /WhitePoint [0.95 1 1.09] /" + marker + " true >>]"
+	}
+	const group = "/Group << /S /Transparency /CS /Used >>"
+	shared := "/Used " + space("KEPT")
+	own := "/Resources << /ColorSpace << " + shared + " >> >>"
+	// Object 5 is the page taken and object 6 the other one. They come from
+	// two PDFs, so that either can be removed. Both draw with the list in
+	// object 7, object 9 is a form and object 10 an annotation showing it.
+	document := func(page, content, listed, form string) []byte {
+		return buildPDF("",
+			"<< /Type /Catalog /Pages 2 0 R >>",
+			"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /TinyParts true /Resources 7 0 R >>",
+			"<< /Type /Pages /Parent 2 0 R /Kids [5 0 R] /Count 1 >>",
+			"<< /Type /Pages /Parent 2 0 R /Kids [6 0 R] /Count 1 >>",
+			"<< /Type /Page /Parent 3 0 R /Contents 8 0 R "+page+" >>",
+			"<< /Type /Page /Parent 4 0 R /Group << /S /Transparency /CS /Other >> >>",
+			"<< /ColorSpace << /Other "+space("LEFT")+" "+listed+" >> /XObject << /X 9 0 R >>"+
+				" /ExtGState << /G << /SMask << /S /Luminosity /G 9 0 R >> >> >> >>",
+			streamObj("", content),
+			streamObj("/Type /XObject /Subtype /Form /BBox [0 0 9 9] "+form, ""),
+			"<< /Type /Annot /Subtype /Stamp /Rect [0 0 9 9] /AP << /N 9 0 R >> >>",
+		)
+	}
+	tests := []struct {
+		name  string
+		src   []byte
+		drawn bool // the group belongs to something the page taken shows
+	}{
+		{"a page", document(group, "", shared, ""), true},
+		{"a form with its own list", document("", "/X Do", "", group+" "+own), true},
+		{"a form with the name in the list of the page", document("", "/X Do", shared, group+" /Resources << >>"), true},
+		{"a form without a list", document("", "/X Do", shared, group), true},
+		{"a soft mask", document("", "/G gs", shared, group), true},
+		{"an annotation appearance", document("/Annots [10 0 R]", "", "", group+" "+own), true},
+		{"a form that is not drawn", document("", "", shared, group), false},
+		{"a space nested too deeply to follow", document("/Group << /S /Transparency /CS "+
+			strings.Repeat("[/Indexed ", 10)+"/Used"+strings.Repeat(" 0 <00>]", 10)+" >>", "", shared, ""), false},
+	}
+	paths := []struct {
+		name string
+		take func(*Doc) ([]byte, error)
+	}{
+		{"organize", func(d *Doc) ([]byte, error) { return d.Organize(pick(0)) }},
+		{"extract", func(d *Doc) ([]byte, error) { return d.ExtractPages([]int{0}) }},
+		{"remove a PDF", func(d *Doc) ([]byte, error) { return d.RemovePart(1) }},
+	}
+	for _, tt := range tests {
+		for _, path := range paths {
+			t.Run(tt.name+"/"+path.name, func(t *testing.T) {
+				out, err := path.take(mustOpen(t, tt.src))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := mentioned(t, out, "LEFT"); got != nil {
+					t.Errorf("should not be in the file: %q", got)
+				}
+				if got := mentioned(t, out, "KEPT") != nil; got != tt.drawn {
+					t.Errorf("the color space of the group is in the file: %v, want %v", got, tt.drawn)
+				}
+			})
+		}
+	}
+}
+
 // The title and author describe the whole document.
 func TestPagesTakenLeaveTheInformationBehind(t *testing.T) {
 	d, err := Open(pagesPDF(2))
