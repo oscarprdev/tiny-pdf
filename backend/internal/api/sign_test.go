@@ -520,3 +520,40 @@ func TestSignKeepsThePagesOfAPDFWithAWrongPosition(t *testing.T) {
 		t.Errorf("%d pages and %d signature fields", got.PageCount(), len(got.SignatureFields(maxSignatures).Fields))
 	}
 }
+
+// pagesReplaced is data with an update that gives its page tree, object 2, other
+// kids. Object 80 is one more page.
+func pagesReplaced(data []byte, kids string, count int) []byte {
+	var b bytes.Buffer
+	b.Write(data)
+	var before int
+	fmt.Sscanf(string(data[bytes.LastIndex(data, []byte("startxref\n"))+len("startxref\n"):]), "%d", &before)
+	pages := b.Len()
+	fmt.Fprintf(&b, "2 0 obj\n<< /Type /Pages /Kids [%s] /Count %d >>\nendobj\n", kids, count)
+	page := b.Len()
+	b.WriteString("80 0 obj\n<< /Type /Page /Parent 2 0 R >>\nendobj\n")
+	xref := b.Len()
+	fmt.Fprintf(&b, "xref\n2 1\n%010d 00000 n\r\n80 1\n%010d 00000 n\r\n", pages, page)
+	fmt.Fprintf(&b, "trailer\n<< /Size 81 /Root 1 0 R /Prev %d >>\nstartxref\n%d\n%%%%EOF\n", before, xref)
+	return b.Bytes()
+}
+
+func TestSignKeepsNothingWithAnotherNumberOfPages(t *testing.T) {
+	sample := pdf.Sample(false)
+	for name, out := range map[string][]byte{
+		"fewer": signatureAppended(pagesReplaced(sample, "", 0)),
+		"more":  signatureAppended(pagesReplaced(sample, "3 0 R 80 0 R", 2)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := signServer(t, &signer{out: out}, "sue-sign")
+			id := uploaded(t, c)
+			body := c.call("POST", "/api/pdfs/"+id+"/tools/sign", myCertificate, 422)
+			if !strings.Contains(string(body), "This PDF has errors, so it can’t be signed safely.") {
+				t.Errorf("answer = %s", body)
+			}
+			if listed(c) != 1 {
+				t.Error("a file was kept")
+			}
+		})
+	}
+}

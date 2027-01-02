@@ -124,6 +124,9 @@ func sign(ctx context.Context, in *ToolInput) (*ToolResult, error) {
 	if err != nil {
 		return nil, Refuse(cannotSign)
 	}
+	if made.PageCount() != in.Doc.PageCount() {
+		return nil, Refuse("This PDF has errors, so it can’t be signed safely.")
+	}
 	after := made.SignatureFields(maxSignatures)
 	if !after.Complete || after.Signed() != signed+1 {
 		return nil, Refuse(cannotSign)
