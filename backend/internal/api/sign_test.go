@@ -496,3 +496,27 @@ func TestSignWithPDFSig(t *testing.T) {
 		t.Errorf("log = %s", got)
 	}
 }
+
+// A position that does not lead to the table leaves nothing for the signature's
+// update to point back to.
+func TestSignKeepsThePagesOfAPDFWithAWrongPosition(t *testing.T) {
+	sample := pdf.Sample(false)
+	src := append(bytes.Clone(sample[:bytes.LastIndex(sample, []byte("startxref"))]), "startxref\n0\n%%EOF\n"...)
+	c := signServer(t, &signer{}, "sue-position")
+	var f File
+	if err := json.Unmarshal(c.call("POST", "/api/pdfs?name=a.pdf", src, 201), &f); err != nil {
+		t.Fatal(err)
+	}
+	raw := c.call("POST", "/api/pdfs/"+f.ID+"/tools/sign", myCertificate, 201)
+	var out struct{ Files []struct{ ID string } }
+	if err := json.Unmarshal(raw, &out); err != nil || len(out.Files) != 1 {
+		t.Fatalf("answer = %s", raw)
+	}
+	got, err := pdf.Open(c.call("GET", "/api/pdfs/"+out.Files[0].ID, nil, 200))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.PageCount() != 1 || len(got.SignatureFields(maxSignatures).Fields) != 1 {
+		t.Errorf("%d pages and %d signature fields", got.PageCount(), len(got.SignatureFields(maxSignatures).Fields))
+	}
+}

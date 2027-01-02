@@ -97,7 +97,12 @@ func sign(ctx context.Context, in *ToolInput) (*ToolResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	db["a.pdf"] = in.Data
+	// pdfsig points its update back to the table of the file it is given.
+	src, err := in.Doc.Repaired()
+	if err != nil {
+		return nil, err
+	}
+	db["a.pdf"] = src
 	res, err := in.Runner.Run(ctx, native.PDFSig{}, native.Job{
 		Args:  []string{"-nssdir", "sql:in", "-add-signature", "-nick", signerName, "-digest", "SHA256", "in/a.pdf", "out/a.pdf"},
 		Files: db,

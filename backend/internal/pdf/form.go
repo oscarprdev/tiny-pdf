@@ -462,6 +462,16 @@ func (u *update) markAcroForm() {
 	delete(af, "XFA")
 }
 
+// Repaired returns the file with a complete table appended when it had to be
+// rebuilt, for a program that adds its own update to it. Otherwise it returns
+// the file as it is.
+func (d *Doc) Repaired() ([]byte, error) {
+	if !d.rebuilt {
+		return d.data, nil
+	}
+	return d.newUpdate().bytes()
+}
+
 // bytes returns the document with the update appended. A rebuilt document has
 // no table an update could point back to, so it gets one of all its objects.
 func (u *update) bytes() ([]byte, error) {
