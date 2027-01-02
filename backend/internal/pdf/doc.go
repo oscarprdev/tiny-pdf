@@ -29,7 +29,10 @@ type objStm struct {
 
 // Doc is a parsed PDF file.
 type Doc struct {
-	data         []byte
+	data []byte
+	// rebuilt is set when Open found the objects by scanning the file, because
+	// its cross-reference table is broken.
+	rebuilt      bool
 	xref         map[int]xrefEntry
 	trailer      Dict
 	startxref    int
@@ -56,6 +59,7 @@ func Open(data []byte) (*Doc, error) {
 	}
 	if err != nil || d.dict(d.trailer["Root"]) == nil {
 		d.reset()
+		d.rebuilt = true
 		if err := d.reconstruct(); err != nil {
 			return nil, err
 		}
